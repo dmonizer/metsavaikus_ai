@@ -46,11 +46,29 @@ async function run() {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + prepareTitle + ')()' });
     await send('Page.navigate', { url: 'http://127.0.0.1:'+server.httpServer.address().port+'/?seed='+scenario.seed+'&quality='+scenario.qualityMode+'&lang=en' });
     await send('Page.bringToFront');
-    const readyDeadline = Date.now() + 180_000;
-    while (!await evaluate("!!document.querySelector('canvas[data-ready=true]')")) {
-      if (Date.now() >= readyDeadline) throw Error('World initialization exceeded three minutes');
-      await sleep(500, undefined, { signal: controller.signal });
+    async function waitFor(expression, label, timeoutMs) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const value = await evaluate(expression);
+        if (value) return value;
+        await sleep(100, undefined, { signal: controller.signal });
+      }
+      throw Error('Timed out waiting for ' + label);
     }
+    async function clickButton(selector, label, timeoutMs) {
+      const point = await waitFor(`(() => {
+        const button = document.querySelector(${JSON.stringify(selector)});
+        if (!button || button.disabled) return null;
+        button.scrollIntoView({ block: 'nearest' });
+        const rect = button.getBoundingClientRect();
+        const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+        return button.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+      })()`, label, timeoutMs);
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+      }
+    }
+    await waitFor("performance.getEntriesByName('mets-title-ready').length", 'world and title readiness', 180_000);
     const settings = await evaluate(`(() => {
       const c = document.querySelector('canvas[data-ready=true]');
       return { seed: c.dataset.worldSeed, quality: c.dataset.qualityTier, width: c.width, height: c.height,
@@ -59,10 +77,9 @@ async function run() {
     console.log('World ready:', settings);
     if (settings.width !== scenario.width || settings.height !== scenario.height || settings.storedScale !== '1' ||
         settings.quality !== scenario.quality || settings.seed !== String(scenario.seed)) throw Error('Unexpected render settings: '+JSON.stringify(settings));
-    console.log('Complete the title and rucksack screens. After entering, leave the game in the foreground.');
-    while (!await evaluate("!!document.querySelector('canvas[data-ready=true]') && window.__metsavaikusDebug?.getState().phase === 'playing'")) {
-      await sleep(500, undefined, { signal: controller.signal });
-    }
+    await clickButton('button[data-start]', 'Enter countryside', 30_000);
+    await clickButton('button[data-testid="packing-begin-btn"]', 'Begin exploration', 30_000);
+    await waitFor("window.__metsavaikusDebug?.getState().phase === 'playing'", 'playing phase', 30_000);
     const env = await evaluate(`(() => {
       const canvas = document.querySelector('canvas[data-ready=true]');
       const gl = canvas.getContext('webgl2'), ext = gl.getExtension('WEBGL_debug_renderer_info');

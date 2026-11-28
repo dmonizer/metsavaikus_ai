@@ -60,7 +60,7 @@ A production-game walk on seed 7013 used Chrome on a GTX 1650 Max-Q, fixed quali
 
 ## 9. Four-leg production walking replay
 
-Run `npm run perf:run` for a manual-entry hardware capture at Ultra. The road and forest legs cover streaming, drawing, sound and simulation from different locations. The mist and rain legs traverse the same bog shore under the same wind and starting light. The replay records actual mirror passes, with separate asynchronous GPU measurements for the mirror and main view. The [replay guide](perf-replay.md) lists the scene-specific CSVs, summaries and comparison command.
+Run `npm run perf:run` for an unattended hardware capture at Ultra. The runner clicks through the ready title and the default rucksack before starting the walks. The road and forest legs cover streaming, drawing, sound and simulation from different locations. The mist and rain legs traverse the same bog shore under the same wind and starting light. The replay records actual mirror passes, with separate asynchronous GPU measurements for the mirror and main view. The [replay guide](perf-replay.md) lists the scene-specific CSVs, summaries and comparison command.
 
 During verification the first runner wrote horizontal positions alongside normal locomotion. Recorded consecutive positions confirmed the reported forward/back motion, including a 0.79 m reverse step in the forest. The final controller supplies speed and bounded steering during physics substeps. Each leg checks the observed positions against its scheduled track and rejects a backward step over 10 cm. Earlier position-driven captures have a different protocol version.
 
