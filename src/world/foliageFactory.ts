@@ -1,3 +1,4 @@
+import { indexTreeGeometry } from './indexTreeGeometry';
 import * as THREE from 'three';
 import { ShelterGeometry, containsFootprint, excludeShelterVegetation } from './shelterGeometry';
 import {
@@ -555,6 +556,9 @@ export class WorldVegetationSystem {
     const spruce = buildSpruceGeometries();
     const loneSpruce = buildLoneSpruceGeometries();
     const sapling = buildSpruceSaplingGeometries();
+    for (const tree of [birch, pine, bogPine, spruce, loneSpruce, sapling]) {
+      for (const geometry of Object.values(tree)) indexTreeGeometry(geometry);
+    }
     const hazel = buildHazelBushGeometries();
     const juniperGeo = buildJuniperBushGeo();
     const deadfallGeo = buildFallenLogGeo();

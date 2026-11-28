@@ -13,7 +13,7 @@ Each leg spends five seconds at its starting point, then walks 100 metres in 25 
 
 ## Find the measurements
 
-Each invocation writes a new local directory under `perf-runs/`. Its `manifest.json` records the revision, built asset filename fingerprint, working-tree status, route, actual browser/GPU, CPU, loadout and available scene/section names. Completed scenes survive an interrupted run. Each scene has one CSV and one compact summary JSON per section. Per-frame CSVs share a frame number, elapsed interval end and frame start in milliseconds. Build and GPU event timestamps are relative to the measured leg start. Chrome events also retain their original microsecond timestamps.
+Each invocation writes a new local directory under `perf-runs/`. Its `manifest.json` records the revision, built asset filename fingerprint, working-tree status, route, actual browser/GPU, CPU, loadout and available scene/section names. The manifest field `titleReadyMs` measures milliseconds from navigation until the title button is enabled and the world canvas is ready. Manual time spent on the title and rucksack screens is excluded. Completed scenes survive an interrupted run. Each scene has one CSV and one compact summary JSON per section. Per-frame CSVs share a frame number, elapsed interval end and frame start in milliseconds. Build and GPU event timestamps are relative to the measured leg start. Chrome events also retain their original microsecond timestamps.
 
 | Section | Measurements |
 | --- | --- |

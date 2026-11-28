@@ -10,6 +10,17 @@ import { openChrome } from '../chrome-session.mjs';
 import { scenario, poseAt, playScene, createWalkingInput, verifyTrack } from './scenario.mjs';
 import { compareRuns, json, saveScene } from './results.mjs';
 
+function prepareTitle() {
+  localStorage.setItem('metsavaikus_resolution_scale', '1');
+  const observer = new MutationObserver(() => {
+    if (document.querySelector('button[data-start]:enabled') && document.querySelector('canvas[data-ready=true]')) {
+      performance.mark('mets-title-ready');
+      observer.disconnect();
+    }
+  });
+  observer.observe(document, { subtree: true, attributes: true, attributeFilter: ['disabled', 'data-ready'] });
+}
+
 async function run() {
   await build({ logLevel: 'warn' });
   const bundleHash = createHash('sha256').update((await readdir('dist/assets')).sort().join('\n')).digest('hex');
@@ -32,7 +43,7 @@ async function run() {
     }
     await send('Page.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: scenario.width, height: scenario.height, deviceScaleFactor: 1, mobile: false });
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('metsavaikus_resolution_scale','1')" });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + prepareTitle + ')()' });
     await send('Page.navigate', { url: 'http://127.0.0.1:'+server.httpServer.address().port+'/?seed='+scenario.seed+'&quality='+scenario.qualityMode+'&lang=en' });
     await send('Page.bringToFront');
     const readyDeadline = Date.now() + 180_000;
@@ -58,13 +69,15 @@ async function run() {
       return { gpu: gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER),
         wasm: canvas.dataset.wasmActive, inventory: window.__metsavaikusDebug.getState().inventory };
     })()`);
+    const titleReadyMs = await evaluate("performance.getEntriesByName('mets-title-ready')[0]?.startTime");
+    if (!Number.isFinite(titleReadyMs)) throw Error('Title readiness was not recorded');
     const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
     const { wasm, ...hardwareAndLoadout } = env;
     const protocol = { scenario, replayHash: createHash('sha256').update(String(poseAt)+String(createWalkingInput)+String(playScene)).digest('hex'),
       browser: (await send('Browser.getVersion')).product, cpu: cpus()[0].model, os: platform()+'-'+arch(), ...hardwareAndLoadout };
     await mkdir('perf-runs', { recursive: true });
     directory = await mkdtemp(join('perf-runs', new Date().toISOString().replaceAll(':','-')+'-'));
-    manifest = { status: 'recording', bundleHash, wasm, revision: git('rev-parse','HEAD'), workspace: git('status','--short'), protocol, scenes: {} };
+    manifest = { status: 'recording', titleReadyMs, bundleHash, wasm, revision: git('rev-parse','HEAD'), workspace: git('status','--short'), protocol, scenes: {} };
     const persist = () => writeFile(join(directory,'manifest.json'), json(manifest));
     await persist();
     for (const scene of scenario.scenes) {

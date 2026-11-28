@@ -36,3 +36,7 @@ The [production walking replay](perf-replay.md) covers the main road, forest and
 ## Rust compute kernels
 
 The batched 49×49 noise grid took 283 µs median in Rust versus 368 µs in the handwritten WASM. Culling 121 terrain slots, including copying inputs and results, took 0.78 versus 1.03 µs. The two original-build Ultra replays bracketed Rust's frame p95 in every scene, so these kernel savings have no established FPS effect. The terrain update was 0.2 ms p95 on the main thread for all four Rust legs. Full meshes matched the previous bytes. [Benchmark results and run IDs](perf-ledger.md#production-replay-after-both-rust-ports)
+
+## Tree vertex reuse
+
+Across all 28 production tree meshes, 14,868 triangle corners need only 6,348 distinct vertex records. Indexing after normals, UVs and colors are final cuts these geometry buffers by 52.8% including the indices. Expanding the indices reproduces every attribute byte for all 4,956 triangles. A fixed-camera, tree-only draw measured 0.523 → 0.285 ms GPU time at the median on the GTX 1650 Max-Q, with identical pixels. The four Ultra walks showed mixed frame-time changes. Indexing added 25 ms on first use in one isolated construction run. [Construction and Ultra replay measurements](perf-ledger.md#12-indexed-tree-geometry)

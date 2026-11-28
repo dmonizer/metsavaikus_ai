@@ -101,3 +101,38 @@ Rust's frame p95 fell between the original runs in every scene. Its main-thread 
 Local run IDs in execution order are `2026-11-28T09-08-25.863Z-FxReAG` (original), `2026-11-28T09-26-07.697Z-VShG0z` (Rust, revision `78611c5`), and `2026-11-28T09-30-49.779Z-50uQ1Z` (original repeat, revision `95e7220`). All are under `perf-runs/`.
 
 An exploratory Node comparison of twelve seed-7013 whole chunks measured 107.63 ms original vs 121.04 ms Rust with two separate JavaScript adapter implementations and six warmup batches. Repeating with the same adapter for both WASM binaries and twelve warmup batches measured 29.77 vs 28.96 ms across 36 measured pairs. The whole-chunk result is sensitive to the host and warmup. Use the isolated kernel comparison for attribution.
+
+## 12. Indexed tree geometry
+
+Birch, pine, bog pine, spruce, lone spruce and sapling trunk and crown meshes now share identical vertices within each finished geometry. Each index references a complete position, normal, UV and color record. The tree materials do not use vertex IDs. A regression test expands all 28 indexed meshes and compares every attribute byte, triangle order and material group to the original builders. A second test exercises a deliberate hash collision and signed zero.
+
+| All tree templates combined | Original | Indexed |
+| --- | ---: | ---: |
+| Triangles | 4,956 | 4,956 |
+| Stored vertices | 14,868 | 6,348 |
+| Attribute and index bytes | 654,192 | 309,048 |
+
+The 345,144 bytes saved are for the shared tree templates. Instancing reuses those buffers across the forest. Indexing gives the GPU the opportunity to reuse a transformed vertex within a draw. The extent of that reuse depends on the driver and triangle order.
+
+### Construction and fixed-camera draws
+
+In a fresh Node process, building the original 28 meshes took 77.86 ms on first use. Indexing them added 25.35 ms. After six warmups, the original build took 11.88 ms median and indexing added 2.06 ms across 18 measured sets. A separate process observed 39.88 ms for the first index pass and 4.11 ms warm.
+
+A fixed-camera Chrome fixture drew all 28 meshes at 96 instances each, 475,776 triangles per render, using a Lambert material and the production wind shader at fixed time. The 512 × 384 RGBA images matched in every pixel, with 83,868 pixels distinct from the background. On the GTX 1650 Max-Q, eight renders per GPU timer, eight warmup pairs and 64 measured pairs with alternating draw order gave **0.523 ms original and 0.285 ms indexed** per render at the median. The indexed version was faster in 62 of 64 paired batches. A second batched run measured 0.553 → 0.285 ms, again with zero differing pixels. A single-render-per-timer pilot was noisier, with medians of 1.79 and 1.35 ms. This fixture isolates tree drawing and excludes textures, terrain, shadows and water.
+
+The local indexed run directory also contains `tree-gpu-batches.json`, `tree-gpu-single.json` and `tree-construction.log`.
+
+### Production Ultra replay
+
+The two full production walks ran in fresh Chrome 156 profiles at 1280 × 720, seed 7013, on the GTX 1650 Max-Q. Both used the Rust terrain backend and the same local sound assets. All routes passed the position checks with zero backward steps.
+
+| Scene | Average FPS, original → indexed | Frame interval p95, ms | Main GPU p95, ms | Mirror GPU p95, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Village road, clear | 20.3 → 28.0 | 87.6 → 51.7 | 21.28 → 10.40 | 9.96 → 7.27 |
+| Forest, rain | 41.8 → 40.1 | 34.7 → 36.1 | 11.88 → 12.70 | — |
+| Bog shore, mist | 46.5 → 43.2 | 32.0 → 37.1 | 5.58 → 6.28 | 3.72 → 4.14 |
+| Bog shore, rain | 44.3 → 46.6 | 35.8 → 33.7 | 5.72 → 5.45 | 4.30 → 3.21 |
+
+Verification jobs overlapped the original road leg. An earlier unindexed run recorded 33.1 FPS on the road, 44.4 in the forest and 49.1 at the rainy bog. The road comparison is confounded, and the walks do not establish a general FPS gain. The forest main GPU median was 8.94 → 8.85 ms. The rainy bog mirror median was 1.74 → 1.72 ms across 1,104 and 1,162 valid samples.
+
+Navigation to the enabled title button and ready world canvas took 26.53 s original and 29.08 s indexed. Each figure is a single end-to-end observation that includes loading assets and preparing the world. Compare `titleReadyMs` in the run manifests. Local run IDs are `2026-11-28T10-01-15.121Z-BHCYaR` (unindexed) and `2026-11-28T10-05-42.956Z-vvCyx8` (indexed). The earlier unindexed run is `2026-11-28T09-26-07.697Z-VShG0z`.
