@@ -11,6 +11,7 @@ import {
   getDistanceToNearestVillage,
   getNearestSwampIsland,
   getRawBogMask,
+  getStreamSampleAt,
   getSwampFactor,
   getTerrainHeight,
   getThicketFactor,
@@ -838,3 +839,35 @@ test('Bog strictly contains ZERO stones/boulders while dry forest chunks spawn b
 
 
 
+
+
+test('stream segment cells preserve channel, bank and cell-edge samples from the full scan', () => {
+  for (const seed of [2026, 7013]) {
+    const bp = generateWorldBlueprint(seed);
+    const linear = { ...bp, streams: bp.streams.map(stream => ({ ...stream, segmentGrid: undefined })) };
+    const compare = (x: number, z: number) => {
+      const indexed = getStreamSampleAt(x, z, bp);
+      const reference = getStreamSampleAt(x, z, linear);
+      assert.deepEqual(indexed && { ...indexed, stream: indexed.stream.id },
+        reference && { ...reference, stream: reference.stream.id }, `seed ${seed} at ${x}, ${z}`);
+    };
+    assert.ok(bp.streams.length);
+    for (const stream of bp.streams) {
+      const grid = stream.segmentGrid;
+      assert.ok(grid);
+      for (const p of stream.points) {
+        for (const offset of [0, p.halfWidth, p.halfWidth + 4.5 - 1e-8, p.halfWidth + 4.5 + 1e-8]) {
+          compare(p.x + p.flowZ * offset, p.z - p.flowX * offset);
+          compare(p.x - p.flowZ * offset, p.z + p.flowX * offset);
+        }
+      }
+      for (let z = stream.minZ; z <= stream.maxZ; z += grid.cellSize / 2) {
+        for (let x = stream.minX; x <= stream.maxX; x += grid.cellSize / 2) {
+          compare(x, z);
+          compare(x - 1e-8, z + 1e-8);
+        }
+      }
+      compare(stream.maxX, stream.maxZ);
+    }
+  }
+});

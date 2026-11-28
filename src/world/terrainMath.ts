@@ -4,6 +4,7 @@ import {
   evalMainRoadX,
   LakeBlueprint,
   StreamBlueprint,
+  STREAM_SAMPLE_MARGIN,
   SwampIslandBlueprint,
   UniformSpatialGrid,
   VillageBlueprint,
@@ -289,7 +290,10 @@ export function getStreamSampleAt(
     if (x < st.minX || x > st.maxX || z < st.minZ || z > st.maxZ) continue;
     const pts = st.points;
     const segCount = pts.length - 1;
-    for (let i = 0; i < segCount; i++) {
+    const candidates = st.segmentGrid && getGridCell(st.segmentGrid, x, z);
+    const count = candidates?.length ?? segCount;
+    for (let j = 0; j < count; j++) {
+      const i = candidates ? candidates[j] : j;
       const a = pts[i];
       const b = pts[i + 1];
       const dx = b.x - a.x;
@@ -301,7 +305,7 @@ export function getStreamSampleAt(
       const dist = Math.hypot(x - cx, z - cz);
       const halfWidth = a.halfWidth + (b.halfWidth - a.halfWidth) * t;
       const margin = dist - halfWidth;
-      if (margin < 4.5 && margin < bestMargin) {
+      if (margin < STREAM_SAMPLE_MARGIN && margin < bestMargin) {
         bestMargin = margin;
         const depth = a.depth + (b.depth - a.depth) * t;
         const waterY = a.waterY + (b.waterY - a.waterY) * t;

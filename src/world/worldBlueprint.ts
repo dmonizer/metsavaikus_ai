@@ -173,6 +173,8 @@ export interface StreamCulvertBlueprint {
   isTrail: boolean;
 }
 
+export const STREAM_SAMPLE_MARGIN = 4.5;
+
 export interface StreamBlueprint {
   id: string;
   name: string;
@@ -180,6 +182,8 @@ export interface StreamBlueprint {
   targetKind: 'lake' | 'bog';
   targetId: string | null;
   points: StreamPointBlueprint[];
+  /** Segment indices in path order for each cell covering the stream banks. */
+  segmentGrid?: UniformSpatialGrid;
   /** Drainage pipes (culverts) wherever the stream passes under a road or forest trail. */
   culverts: StreamCulvertBlueprint[];
   /** Padded AABB covering stream channel + bank blend zone. */
@@ -371,12 +375,13 @@ function makeRoadSegment(
 function buildUniformGrid(
   itemCount: number,
   getBounds: (idx: number) => WorldBounds2D,
-  cellSize = 50
+  cellSize = 50,
+  bounds?: WorldBounds2D
 ): UniformSpatialGrid {
-  const cols = Math.ceil(WORLD_SIZE / cellSize);
-  const rows = Math.ceil(WORLD_SIZE / cellSize);
-  const originX = -WORLD_HALF;
-  const originZ = -WORLD_HALF;
+  const originX = bounds?.minX ?? -WORLD_HALF;
+  const originZ = bounds?.minZ ?? -WORLD_HALF;
+  const cols = bounds ? 1 + Math.floor((bounds.maxX - originX) / cellSize) : Math.ceil(WORLD_SIZE / cellSize);
+  const rows = bounds ? 1 + Math.floor((bounds.maxZ - originZ) / cellSize) : Math.ceil(WORLD_SIZE / cellSize);
   const buckets: number[][] = Array.from({ length: cols * rows }, () => []);
 
   for (let i = 0; i < itemCount; i++) {
@@ -1582,6 +1587,14 @@ function generateDownhillStreams(
       targetKind: target.kind,
       targetId: target.id,
       points,
+      segmentGrid: buildUniformGrid(points.length - 1, i => {
+        const a = points[i], b = points[i + 1];
+        const pad = Math.max(a.halfWidth, b.halfWidth) + STREAM_SAMPLE_MARGIN;
+        return {
+          minX: Math.min(a.x, b.x) - pad, maxX: Math.max(a.x, b.x) + pad,
+          minZ: Math.min(a.z, b.z) - pad, maxZ: Math.max(a.z, b.z) + pad,
+        };
+      }, 16, { minX, maxX, minZ, maxZ }),
       culverts: [],
       minX,
       maxX,

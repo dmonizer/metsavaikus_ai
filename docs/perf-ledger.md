@@ -136,3 +136,33 @@ The two full production walks ran in fresh Chrome 156 profiles at 1280 × 720, s
 Verification jobs overlapped the original road leg. An earlier unindexed run recorded 33.1 FPS on the road, 44.4 in the forest and 49.1 at the rainy bog. The road comparison is confounded, and the walks do not establish a general FPS gain. The forest main GPU median was 8.94 → 8.85 ms. The rainy bog mirror median was 1.74 → 1.72 ms across 1,104 and 1,162 valid samples.
 
 Navigation to the enabled title button and ready world canvas took 26.53 s original and 29.08 s indexed. Each figure is a single end-to-end observation that includes loading assets and preparing the world. Compare `titleReadyMs` in the run manifests. Local run IDs are `2026-11-28T10-01-15.121Z-BHCYaR` (unindexed) and `2026-11-28T10-05-42.956Z-vvCyx8` (indexed). The earlier unindexed run is `2026-11-28T09-26-07.697Z-VShG0z`.
+
+## 13. Stream segment lookup
+
+Terrain height, water and vegetation sampling project positions onto stream centerlines, then interpolate the nearest channel's width, bed depth, surface height and flow. The generated blueprint now places each segment in its overlapping 16 m cells, padded by the larger endpoint half-width plus the full 4.5 m bank margin. Candidates retain path order so ties pick the original winner. Blueprints without an index use the linear scan.
+
+Seed 7013 contains three streams with 75 segments in total. Their 125 local cells hold 236 segment references. Queries inside the stream bounds examine an average of 1.89 segments per cell when cells are weighted equally. The previous scan examined 21–28 segments depending on the stream.
+
+Run `node --import tsx scripts/bench-stream-sampling.mjs` to alternate indexed and linear lookups on seed 7013. The benchmark samples across both banks and hashes positions, normals, colors, UVs and splat weights for full-detail stream terrain.
+
+Six warmup pairs followed by 20 measured pairs, alternating execution order in Node 22, yielded the following medians. Full-chunk timings include mesh allocation, terrain evaluation, normals, UVs, splats and stitching.
+
+| Seed 7013 batch | Linear scan | Indexed |
+| --- | ---: | ---: |
+| 6,318 stream samples | 37.45 ms | 8.79 ms |
+| Six complete LOD 0 chunks | 628.15 ms | 284.82 ms |
+
+A separate comparison against the parent revision matched 150 complete terrain meshes byte for byte across seeds 7013 and 2026, all three LODs and both WASM and JavaScript compute. Mesh SHA-256 was `4529e805b463fa3f5ea8b546336e09e71b6229d1174e59f9373bea53c25a0911`. All 30 streamside grass tiles also matched, including every layer’s matrices, colors, culling bounds and the tile sphere. Grass SHA-256 was `033cc695b213a64b05cc8a57d18f87ebfb3f5b2d3d553c1ca51b5c3f8934f46a`.
+
+### Unattended Ultra replay
+
+Control `2026-11-28T10-29-19.681Z-4X57xX` and indexed `2026-11-28T10-33-30.480Z-fajmtN` completed all four walks with matching protocols, default inventory, Chrome 156 and GTX 1650 Max-Q. Both used the same local soundscape changes. The control's production bundle also matches the earlier manually entered indexed-tree baseline. One earlier unattended control (`2026-11-28T10-25-59.311Z-TdeDx2`) failed the 4 m forest route check at 4.60 m and is excluded.
+
+| Scene | Average FPS, control → indexed | Frame interval p95, ms | Worker build p95, ms |
+| --- | ---: | ---: | ---: |
+| Village road, clear | 16.8 → 15.4 | 85.8 → 87.1 | 85.3 → 110.7 |
+| Forest, rain | 21.3 → 22.4 | 67.1 → 61.8 | 71.4 → 52.5 |
+| Bog shore, mist | 24.6 → 23.5 | 63.5 → 62.3 | 88.5 → 77.8 |
+| Bog shore, rain | 25.2 → 26.0 | 59.0 → 57.0 | No worker builds |
+
+Filtering each scene's `terrain-worker.csv` to chunks intersecting stream bounds and matching coordinate and LOD across runs gives 20 shared keys in the forest. Their median worker time fell from **9.05 to 4.20 ms**. Three such keys on the road measured 1.90 → 1.00 ms. Neither bog leg built a stream-area chunk. The paired walks show mixed frame rates, including a slower road leg.

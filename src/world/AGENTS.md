@@ -55,6 +55,8 @@ The boardwalk deck and sleepers share a world-space bounding box computed from a
 
 World initialization awaits staged construction and routes async failures through the retry overlay. Check lifetime after yielding between construction stages.
 
+Generated streams index segments in 16 m cells local to each channel. Keep the full bank margin and original path order so queries preserve the nearest bank, flow and ties. Run `node --import tsx scripts/bench-stream-sampling.mjs` to compare indexed and linear samples and the resulting terrain meshes.
+
 Terrain chunk results carry the builder's elapsed wall time from the thread that built the mesh. The replay records accepted chunks with their coordinate/LOD key, vertex count and main/worker source at cache insertion.
 
 Regenerate the embedded module with `npm run build:wasm` after editing Rust. The [kernel build and benchmark guide](../../wasm/README.md) covers the toolchain and byte-parity checks.

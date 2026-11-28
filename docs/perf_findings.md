@@ -40,3 +40,7 @@ The batched 49×49 noise grid took 283 µs median in Rust versus 368 µs in the 
 ## Tree vertex reuse
 
 Across all 28 production tree meshes, 14,868 triangle corners need only 6,348 distinct vertex records. Indexing after normals, UVs and colors are final cuts these geometry buffers by 52.8% including the indices. Expanding the indices reproduces every attribute byte for all 4,956 triangles. A fixed-camera, tree-only draw measured 0.523 → 0.285 ms GPU time at the median on the GTX 1650 Max-Q, with identical pixels. The four Ultra walks showed mixed frame-time changes. Indexing added 25 ms on first use in one isolated construction run. [Construction and Ultra replay measurements](perf-ledger.md#12-indexed-tree-geometry)
+
+## Stream sampling during terrain construction
+
+Within a stream's bounds, every height or vegetation query used to project onto the entire centerline. The local segment grid reduced 6,318 bank and channel queries from 37.45 to 8.79 ms median. Six full-detail stream chunks took 628.15 → 284.82 ms in the same alternating benchmark. In the rainy forest replay, the 20 matching stream-area worker jobs took 9.05 → 4.20 ms median. Across the four full-game walks, FPS changes were mixed. [Method, fidelity checks and run IDs](perf-ledger.md#13-stream-segment-lookup)
