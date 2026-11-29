@@ -14,7 +14,7 @@ export const SOUNDSCAPE_MUSIC: MusicProfile[] = [
     },
     assets: [{ assetId: 'music_day_01', weight: 1 },{ assetId: 'music_day_02', weight: 1 },{ assetId: 'music_day_03', weight: 1 }],
     playback: {
-      volume: 0.5,
+      volume: 0.1,
       loop: { count: 1, pause: ['45s', '90s'] },
       fadeInMs: '4s',
       fadeOutMs: '4s',
@@ -39,7 +39,7 @@ export const SOUNDSCAPE_MUSIC: MusicProfile[] = [
     },
     assets: [{ assetId: 'music_mist_01', weight: 1 },{ assetId: 'music_mist_02', weight: 1 },{ assetId: 'music_mist_03', weight: 1 },{ assetId: 'music_mist_04', weight: 1 }],
     playback: {
-      volume: 0.5,
+      volume: 0.1,
       loop: { count: 1, pause: ['45s', '90s'] },
       fadeInMs: '4s',
       fadeOutMs: '4s',
@@ -63,7 +63,7 @@ export const SOUNDSCAPE_MUSIC: MusicProfile[] = [
     },
     assets: [{ assetId: 'music_rain_01', weight: 1 },{ assetId: 'music_rain_02', weight: 1 }],
     playback: {
-      volume: 0.5,
+      volume: 0.1,
       loop: { count: 1, pause: ['45s', '90s'] },
       fadeInMs: '4s',
       fadeOutMs: '4s',
@@ -90,7 +90,7 @@ export const SOUNDSCAPE_MUSIC: MusicProfile[] = [
       { assetId: 'music_night_02', weight: 1 },
       { assetId: 'music_night_03', weight: 1 }],
     playback: {
-      volume: 0.5,
+      volume: 0.1,
       loop: { count: 1, pause: ['60s', '110s'] },
       fadeInMs: '5s',
       fadeOutMs: '5s',

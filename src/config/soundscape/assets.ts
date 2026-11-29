@@ -135,8 +135,22 @@ export const SOUNDSCAPE_ASSETS: AssetDefinition[] = [
     tags: ['rain', 'embedded_thunder'],
   },
 
+  { id: 'breathing-rest-loop', file: 'player/breathing/breathing-rest-loop.mp3', preload: true, loopable: true, durationSec: 5.496000 },
+  { id: 'breathing-walk-loop', file: 'player/breathing/breathing-walk-loop.mp3', preload: true, loopable: true, durationSec: 11.493878 },
+  { id: 'breathing-exerted-loop', file: 'player/breathing/breathing-exerted-loop.mp3', preload: true, loopable: true, durationSec: 15.882449 },
+
+  { id: 'grass-step-01', file: 'player/footsteps/grass-step-01.mp3', preload: true, durationSec: 0.653061 },
+  { id: 'grass-step-02', file: 'player/footsteps/grass-step-02.mp3', preload: true, durationSec: 0.522449 },
+  { id: 'grass-step-03', file: 'player/footsteps/grass-step-03.mp3', preload: true, durationSec: 0.653061 },
+  { id: 'grass-step-04', file: 'player/footsteps/grass-step-04.mp3', preload: true, durationSec: 0.522449 },
+  { id: 'grass-step-05', file: 'player/footsteps/grass-step-05.mp3', preload: true, durationSec: 0.522449 },
+
   { id: 'wooden-floor-step-01', file: 'player/footsteps/wooden-floor-step-01.mp3', preload: true, durationSec: 0.432000 },
+  { id: 'wooden-floor-step-02', file: 'player/footsteps/wooden-floor-step-02.mp3', preload: true, durationSec: 0.552000 },
+  { id: 'wooden-floor-step-03', file: 'player/footsteps/wooden-floor-step-03.mp3', preload: true, durationSec: 0.600000 },
+  { id: 'wooden-floor-step-04', file: 'player/footsteps/wooden-floor-step-04.mp3', preload: true, durationSec: 0.624000 },
   { id: 'wind-open-loop', file: 'weather/wind/wind-open-loop.mp3', preload: true, loopable: true, durationSec: 10.135510 },
+
   { id: 'wind-forest-trees-loop', file: 'weather/wind/wind-forest-trees-loop.mp3', preload: true, loopable: true, durationSec: 45.264000 },
   { id: 'rain-clean-loop', file: 'weather/rain/rain-clean-loop.mp3', preload: true, loopable: true, durationSec: 37.067755 },
   { id: 'rain-on-tent-loop', file: 'weather/rain/rain-on-tent-loop.mp3', preload: true, loopable: true, durationSec: 18.888000 },
@@ -146,10 +160,7 @@ export const SOUNDSCAPE_ASSETS: AssetDefinition[] = [
   { id: 'forest-night-ambience', file: 'ambience/forest/forest-night-ambience.mp3', preload: true, loopable: true, durationSec: 25.368000 },
   { id: 'marsh-ambience', file: 'ambience/marsh/marsh-ambience.mp3', preload: true, loopable: true, durationSec: 19.826939 },
   { id: 'songbird-chirp-01', file: 'wildlife/birds/songbird-chirp-01.mp3', preload: true, durationSec: 1.776000 },
-  { id: 'breathing-rest-loop', file: 'player/breathing/breathing-rest-loop.mp3', preload: true, loopable: true, durationSec: 5.496000 },
-  { id: 'breathing-walk-loop', file: 'player/breathing/breathing-walk-loop.mp3', preload: true, loopable: true, durationSec: 11.493878 },
-  { id: 'breathing-exerted-loop', file: 'player/breathing/breathing-exerted-loop.mp3', preload: true, loopable: true, durationSec: 15.882449 },
-  { id: 'grass-step-01', file: 'player/footsteps/grass-step-01.mp3', preload: true, durationSec: 0.653061 },
+
   { id: 'wood-impact-solid-01', file: 'objects/wood/wood-impact-solid-01.mp3', preload: true, durationSec: 0.792000 },
   { id: 'marsh-ambience-01', file: 'ambience/marsh/marsh-ambience-01.mp3', preload: true, loopable: true, durationSec: 44.251429 },
   { id: 'marsh-ambience-02', file: 'ambience/marsh/marsh-ambience-02.mp3', preload: true, loopable: true, durationSec: 28.264490 },
@@ -161,10 +172,6 @@ export const SOUNDSCAPE_ASSETS: AssetDefinition[] = [
   { id: 'songbird-chirp-07', file: 'wildlife/birds/songbird-chirp-07.mp3', preload: true, durationSec: 2.904000 },
   { id: 'songbird-chirp-08', file: 'wildlife/birds/songbird-chirp-08.mp3', preload: true, durationSec: 2.976000 },
   { id: 'songbird-chirp-09', file: 'wildlife/birds/songbird-chirp-09.mp3', preload: true, durationSec: 2.496000 },
-  { id: 'wooden-floor-step-02', file: 'player/footsteps/wooden-floor-step-02.mp3', preload: true, durationSec: 0.552000 },
-  { id: 'wooden-floor-step-03', file: 'player/footsteps/wooden-floor-step-03.mp3', preload: true, durationSec: 0.600000 },
-  { id: 'wooden-floor-step-04', file: 'player/footsteps/wooden-floor-step-04.mp3', preload: true, durationSec: 0.624000 },
-  { id: 'grass-step-02', file: 'player/footsteps/grass-step-02.mp3', preload: true, durationSec: 0.522449 },
   { id: 'crate_breaking_01_mp3', file: 'objects/crates/crate-breaking-01.mp3', preload: true, durationSec: 1.752000 },
   { id: 'red_fox_screech_02_mp3', file: 'wildlife/mammals/red-fox-screech-02.mp3', preload: true, durationSec: 5.352000, gainScale: 3.2, tags: ['wildlife', 'mammals'] },
 

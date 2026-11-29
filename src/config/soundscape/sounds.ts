@@ -937,6 +937,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     assets: [
       { assetId: 'grass-step-01' },
       { assetId: 'grass-step-02' },
+      { assetId: 'grass-step-03' },
+      { assetId: 'grass-step-04' },
+      { assetId: 'grass-step-05' },
     ],
     playback: {
       volume: 0.44,
