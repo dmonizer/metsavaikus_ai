@@ -2109,7 +2109,6 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
           gpu.isLowPowerGpu,
           propsCtx.shelters
         );
-        vegetation.prewarmAround(player.pos.x, player.pos.z);
         scene.add(vegetation.group);
 
         terrainMgr = new TerrainChunkManager(
@@ -2131,8 +2130,11 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
           bogShoreDepth.radius
         );
         const distances = qualityCtrl.smoothedQuality;
-        await terrainMgr.prewarmAround(player.pos.x, player.pos.z, distances.maxRenderDist,
-          distances.terrainLod0Dist, distances.terrainLod1Dist);
+        await Promise.all([
+          vegetation.prewarmAround(player.pos.x, player.pos.z, qualityCtrl.governor.getProfile()),
+          terrainMgr.prewarmAround(player.pos.x, player.pos.z, distances.maxRenderDist,
+            distances.terrainLod0Dist, distances.terrainLod1Dist),
+        ]);
         if (disposed || cleanedUp) return;
         scene.add(terrainMgr.group);
         renderer.shadowMap.needsUpdate = true;

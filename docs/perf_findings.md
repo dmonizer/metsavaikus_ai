@@ -44,3 +44,7 @@ Across all 28 production tree meshes, 14,868 triangle corners need only 6,348 di
 ## Stream sampling during terrain construction
 
 Within a stream's bounds, every height or vegetation query used to project onto the entire centerline. The local segment grid reduced 6,318 bank and channel queries from 37.45 to 8.79 ms median. Six full-detail stream chunks took 628.15 → 284.82 ms in the same alternating benchmark. In the rainy forest replay, the 20 matching stream-area worker jobs took 9.05 → 4.20 ms median. Across the four full-game walks, FPS changes were mixed. [Method, fidelity checks and run IDs](perf-ledger.md#13-stream-segment-lookup)
+
+## Grass streaming hitches
+
+The synchronous grass baker accounted for 96% of vegetation update time on frames where that update exceeded 50 ms in the initial Ultra control. Worker prefetch brought synchronous grass bakes from 170 to zero on the four matched walks. Frames over 50 ms fell from 27 to 3, with zero deferred visible tile requests. Average FPS on the road was 48.2 → 47.5. [Per-scene results, startup and fidelity checks](perf-ledger.md#14-grass-tile-prefetch)

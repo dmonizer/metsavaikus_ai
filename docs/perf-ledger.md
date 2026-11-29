@@ -166,3 +166,26 @@ Control `2026-11-28T10-29-19.681Z-4X57xX` and indexed `2026-11-28T10-33-30.480Z-
 | Bog shore, rain | 25.2 → 26.0 | 59.0 → 57.0 | No worker builds |
 
 Filtering each scene's `terrain-worker.csv` to chunks intersecting stream bounds and matching coordinate and LOD across runs gives 20 shared keys in the forest. Their median worker time fell from **9.05 to 4.20 ms**. Three such keys on the road measured 1.90 → 1.00 ms. Neither bog leg built a stream-area chunk. The paired walks show mixed frame rates, including a slower road leg.
+
+## 14. Grass tile prefetch
+
+The instrumented synchronous control on 29 November (`2026-11-29T12-48-33.741Z-x0SSW1`) recorded 56 tile bakes on the village road, 60 in the rainy forest, 54 at the misty bog and zero on the warm rainy bog. Across the 22 vegetation updates above 50 ms, the synchronous baker accounted for 1,981 of 2,068 ms. Selection and instance packing peaked at 2.4 ms in that run.
+
+A dedicated worker uses the same seeded baker and permanent shelter footprints as the synchronous path. It transfers the matrices and colors for blades, short grass, moss and tall undergrowth. The world prewarms grass alongside terrain before enabling entry. During play the main thread keeps the existing distance, frustum, ring density, selection order and upload rules. It can build a missing tile immediately within the existing per-update budget.
+
+The first worker attempt (`2026-11-29T12-51-27.483Z-chvsyn`) was interrupted before saving a scene. A subsequent attempt (`2026-11-29T12-55-32.732Z-bQejUm`) failed the village route check after advancing about four metres. The replay formerly stored its forward input in the keyboard state cleared on window blur. The matched runs below drive forward directly from the replay input at each physics step. The control passed with a deliberately dispatched blur during the village walk. The original route tolerance and hidden-tab check apply to both runs.
+
+### Matched Ultra walks
+
+The synchronous control is `2026-11-29T12-57-44.512Z-r1TboB`. The worker candidate is `2026-11-29T13-00-36.243Z-WRaOYc`. Both completed all four seed-7013 routes on the GTX 1650 Max-Q, Chrome 156, at 1280 × 720 and pixel ratio 1 in the same desktop session.
+
+| Scene | Frames over 50 ms, control → worker | Worst vegetation update, ms | Average FPS | Worker tiles accepted |
+| --- | ---: | ---: | ---: | ---: |
+| Village road, clear | 14 → 3 | 98.9 → 38.6 | 48.2 → 47.5 | 57 |
+| Forest, rain | 6 → 0 | 89.4 → 7.1 | 58.3 → 59.2 | 88 |
+| Bog shore, mist | 6 → 0 | 74.8 → 7.1 | 59.0 → 59.7 | 66 |
+| Bog shore, rain | 1 → 0 | 1.5 → 1.5 | 59.7 → 59.9 | 0 |
+
+Over 100 measured seconds, 20 control vegetation updates exceeded 50 ms. None did in the candidate. The control baked 170 tiles during the measured walks. The worker accepted 211 tiles, including the extra ring, with zero synchronous bakes and zero deferred admitted tiles on all four legs. Startup to title readiness was 20.3 s vs 21.8 s for this pair. The earlier 55.2 s control was in a different desktop session. The clearest measured improvement is in long frames on cold traversals.
+
+The browser fixture compared all four layers and the tile sphere for ten worker outputs across two seeds, including permanent and temporary footprints, bog and empty tiles. With worker creation deliberately denied, the synchronous path produced byte-identical packed matrices and colors for all 7,628 active grass instances at the same spawn and quality settings. The fixture also retired a worker with a tile in flight and verified the shared queue against 18 terrain meshes.

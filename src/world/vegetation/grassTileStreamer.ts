@@ -13,7 +13,7 @@ import {
   shouldKeepMossCarpet,
   shouldKeepTallUndergrowth,
 } from '../grassScatter';
-import { ShelterGeometry, containsFootprint } from '../shelterGeometry';
+import { type ShelterGeometry, containsFootprint } from '../shelterGeometry';
 import {
   SWAMP_WATER_Y,
   WORLD_HALF,
@@ -61,7 +61,7 @@ const tallScratch = createLayerScratch(TALL_TILE_SAMPLES);
 export function bakeGrassTile(
   tx: number,
   tz: number,
-  shelters: ShelterGeometry
+  shelters: Pick<ShelterGeometry, 'footprints'>
 ): GrassTileBaked {
   const minX = tx * GRASS_TILE_SIZE;
   const minZ = tz * GRASS_TILE_SIZE;

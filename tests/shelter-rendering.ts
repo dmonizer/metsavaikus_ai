@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { verifyGrassWorker, verifyPackedGrass } from './grass-worker';
 import { verifyTerrainWorker } from './terrain-worker';
 import { ShelterGeometry, excludeShelterVegetation } from '../src/world/shelterGeometry';
 import { extractFrustumPlanes } from '../src/world/forestFrustumCuller';
@@ -225,8 +226,10 @@ async function verify() {
   shelters.dispose();
   renderer.dispose();
   const workerTerrainMeshes = await verifyTerrainWorker();
+  const workerGrassTiles = await verifyGrassWorker();
+  const packedGrassInstances = await verifyPackedGrass();
   const result = {
-    workerTerrainMeshes, deckNW, deckSE, shoreCalm, shoreWind, waterDown, waterSky, waterDrawn, downReflection, skyReflection, edgeReflection,
+    packedGrassInstances, workerGrassTiles, workerTerrainMeshes, deckNW, deckSE, shoreCalm, shoreWind, waterDown, waterSky, waterDrawn, downReflection, skyReflection, edgeReflection,
     grassBefore,
     grassPitched,
     grassPacked,

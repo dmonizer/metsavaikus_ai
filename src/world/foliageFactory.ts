@@ -2,10 +2,10 @@ import { indexTreeGeometry } from './indexTreeGeometry';
 import * as THREE from 'three';
 import { ShelterGeometry, containsFootprint, excludeShelterVegetation } from './shelterGeometry';
 import {
-  ACTIVE_GRID,
   CHUNK_COUNT,
   CHUNK_SIZE,
   getTerrainHeight,
+  getActiveBlueprint,
 } from './terrainMath';
 import { ActiveChunkSlot } from './terrainChunkManager';
 import { WorldTextures } from './proceduralTextures';
@@ -83,6 +83,7 @@ import {
   WindUniformSet,
 } from './vegetation/foliageShaders';
 import { bakeVegetationChunk } from './vegetation/vegetationChunkBaker';
+import { GrassTilePrefetch } from './vegetation/grassTilePrefetch';
 import { appendShuffledSlab, bakeGrassTile } from './vegetation/grassTileStreamer';
 
 export { buildConnectedTube, createBogPineSegments };
@@ -120,6 +121,8 @@ export class WorldVegetationSystem {
   private readonly tallGrassFadeUniforms: FadeUniformPair = { start: { value: 22 }, end: { value: 38 } };
 
   private readonly chunkCache = new Map<string, ChunkBucketBaked>();
+  private readonly grassPrefetch: GrassTilePrefetch;
+  private disposed = false;
   private readonly grassTileCache = new Map<string, GrassTileBaked>();
   private readonly indexedColliderChunks = new Set<string>();
   private readonly colliderGrid = new Map<string, CircleCollider[]>();
@@ -204,6 +207,7 @@ export class WorldVegetationSystem {
   private diagChunkEvictions = 0;
   private diagVisRebuilds = 0;
   private diagGrassRebuilds = 0;
+  private grassMetrics = { grassWorkerBakes: 0, grassMainBakes: 0, grassMainBakeMs: 0, grassPackMs: 0, grassDeferredTiles: 0 };
 
   readonly dynamicPropsGroup = new THREE.Group();
   readonly inspectableMeshes: THREE.Object3D[] = [];
@@ -257,6 +261,11 @@ export class WorldVegetationSystem {
         excludeShelterVegetation(material, shelters);
       }
     }
+    this.grassPrefetch = new GrassTilePrefetch(getActiveBlueprint().seed, shelters.footprints,
+      key => this.grassTileCache.has(key), (job, tile) => {
+        this.cacheGrassTile(job.key, tile);
+        this.grassMetrics.grassWorkerBakes++;
+      });
   }
 
   private tagInspectableLayers(): void {
@@ -1192,6 +1201,14 @@ export class WorldVegetationSystem {
     this.boulderOutcropMesh = this.createInstanced(boulderGeo1, boulderMat, CAP_BOULDER, shadows, true);
   }
 
+  private cacheGrassTile(key: string, tile: GrassTileBaked): void {
+    this.grassTileCache.set(key, tile);
+    if (this.grassTileCache.size > MAX_GRASS_TILE_CACHE) {
+      const oldest = this.grassTileCache.keys().next().value;
+      if (oldest !== undefined) this.grassTileCache.delete(oldest);
+    }
+  }
+
   private updateGrassCarpet(
     camX: number,
     camZ: number,
@@ -1242,6 +1259,7 @@ export class WorldVegetationSystem {
       }
     }
 
+    if (tileMoved) this.grassPrefetch.around(ptx, ptz, maxRing);
     if (!tileMoved && !rotChanged && !this.grassHasPendingTiles) return;
 
     this.lastGrassTileX = ptx;
@@ -1249,6 +1267,8 @@ export class WorldVegetationSystem {
     this.lastGrassMaxRing = maxRing;
     this.lastGrassQualitySig = grassQualitySig;
 
+    const packStart = performance.now();
+    let bakeMs = 0;
     let bakedThisCall = 0;
     let missingTiles = 0;
     const matArr = this.grassBladeMesh.instanceMatrix.array as Float32Array;
@@ -1315,13 +1335,11 @@ export class WorldVegetationSystem {
           this.grassTileCache.delete(key);
           this.grassTileCache.set(key, tile);
         } else if (bakedThisCall < bakeBudget) {
+          const start = performance.now();
           tile = bakeGrassTile(tx, tz, this.shelters);
-          this.grassTileCache.set(key, tile);
+          bakeMs += performance.now() - start;
+          this.cacheGrassTile(key, tile);
           bakedThisCall++;
-          if (this.grassTileCache.size > MAX_GRASS_TILE_CACHE) {
-            const oldest = this.grassTileCache.keys().next().value;
-            if (oldest !== undefined) this.grassTileCache.delete(oldest);
-          }
         } else {
           missingTiles++;
           continue;
@@ -1344,6 +1362,10 @@ export class WorldVegetationSystem {
     commitCompactedInstancedMesh(this.mossCarpetMesh);
     this.tallUndergrowthMesh.count = tallCount;
     commitCompactedInstancedMesh(this.tallUndergrowthMesh);
+    this.grassMetrics.grassMainBakes += bakedThisCall;
+    this.grassMetrics.grassMainBakeMs += bakeMs;
+    this.grassMetrics.grassPackMs += performance.now() - packStart - bakeMs;
+    this.grassMetrics.grassDeferredTiles += missingTiles;
   }
 
   private appendSlabBulk(slab: BakedSlab, primary: THREE.InstancedMesh, maxCap: number): number {
@@ -1439,8 +1461,7 @@ export class WorldVegetationSystem {
     apply(this.tallUndergrowthMesh);
   }
 
-  prewarmAround(x: number, z: number): void {
-    const half = Math.floor(ACTIVE_GRID / 2);
+  async prewarmAround(x: number, z: number, qualityOpts?: VegetationQualityOptions): Promise<void> {
     const pcx = Math.floor(x / CHUNK_SIZE);
     const pcz = Math.floor(z / CHUNK_SIZE);
     for (let dz = -1; dz <= 1; dz++) {
@@ -1448,8 +1469,10 @@ export class WorldVegetationSystem {
         this.getOrBakeChunk(pcx + dx, pcz + dz);
       }
     }
-    this.updateGrassCarpet(x, z, undefined, undefined, 25);
-    void half;
+    this.grassPrefetch.around(Math.floor(x / GRASS_TILE_SIZE), Math.floor(z / GRASS_TILE_SIZE),
+      qualityOpts?.grassMaxRing ?? GRASS_TILE_RADIUS);
+    await this.grassPrefetch.whenIdle();
+    if (!this.disposed) this.updateGrassCarpet(x, z, undefined, undefined, 25, 225, qualityOpts);
   }
 
   update(
@@ -1873,21 +1896,14 @@ export class WorldVegetationSystem {
       this.mossCarpetMesh.count + this.tallUndergrowthMesh.count;
   }
 
-  consumeDiagnostics(): {
-    chunkCacheSize: number;
-    chunkBakes: number;
-    chunkEvictions: number;
-    visRebuilds: number;
-    grassRebuilds: number;
-    grassCount: number;
-    colliderCells: number;
-  } {
+  consumeDiagnostics() {
     const out = {
       chunkCacheSize: this.chunkCache.size,
       chunkBakes: this.diagChunkBakes,
       chunkEvictions: this.diagChunkEvictions,
       visRebuilds: this.diagVisRebuilds,
       grassRebuilds: this.diagGrassRebuilds,
+      ...this.grassMetrics,
       grassCount: this.grassCount,
       colliderCells: this.colliderGrid.size,
     };
@@ -1895,10 +1911,17 @@ export class WorldVegetationSystem {
     this.diagChunkEvictions = 0;
     this.diagVisRebuilds = 0;
     this.diagGrassRebuilds = 0;
+    this.grassMetrics.grassWorkerBakes = 0;
+    this.grassMetrics.grassMainBakes = 0;
+    this.grassMetrics.grassMainBakeMs = 0;
+    this.grassMetrics.grassPackMs = 0;
+    this.grassMetrics.grassDeferredTiles = 0;
     return out;
   }
 
   dispose(): void {
+    this.disposed = true;
+    this.grassPrefetch.dispose();
     this.chunkCache.clear();
     this.grassTileCache.clear();
     this.colliderGrid.clear();
