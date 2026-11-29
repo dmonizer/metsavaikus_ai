@@ -147,6 +147,7 @@ export interface MetsavaikusDebugApi {
 }
 
 export interface DebugControllerDeps {
+  scene: THREE.Scene;
   worldSeed: number;
   renderer: THREE.WebGLRenderer;
   camera: THREE.PerspectiveCamera;
@@ -1058,7 +1059,7 @@ export class DebugController {
         }
         terrain.consumeDiagnostics();
         vegetation.consumeDiagnostics();
-        this.replayProbe = new ReplayProbe(this.deps.renderer, this.deps.camera, vegetation.group, terrain, this.deps.perfLogger);
+        this.replayProbe = new ReplayProbe(this.deps.renderer, this.deps.scene, this.deps.camera, vegetation.group, terrain, this.deps.perfLogger);
         this.deps.player.replayWalkingInput = input;
         this.perfCapture.start();
       },

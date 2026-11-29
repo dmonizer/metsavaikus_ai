@@ -9,7 +9,7 @@ const groups = {
   frame: 'rawDtMs fpsEma fpsInstant tickCpuMs externalWaitMs',
   terrain: 'terrainMs visibleChunks lodCounts terrainCacheSize terrainBuilds terrainWorkerBuilds terrainEvictions terrainRecenters terrainDelta',
   foliage: 'vegMs treesRendered foliageRendered grassCount foliageCacheSize foliageBakes foliageEvictions foliageVisRebuilds grassRebuilds colliderCells culledInstances candidateInstances foliageDelta foliageDrawCalls foliageDrawTriangles foliageSubmitMs',
-  renderer: 'renderMs calls triangles points geometries textures',
+  renderer: 'mainMatrixMs mainMatrixWalks reflectionMatrixMs reflectionMatrixWalks renderMs calls triangles points geometries textures',
   shaders: 'programs programsDelta',
   quality: 'pixelRatio backbufferPx fogCullDist drsMs antialias lowPowerGpu isSoftwareGl gpuRenderer',
   shadows: 'shadowUpdates sunCastShadow',

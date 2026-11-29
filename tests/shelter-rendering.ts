@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { verifyGrassWorker, verifyPackedGrass } from './grass-worker';
+import { verifyReflectedTransforms } from './reflected-transforms';
 import { verifyTerrainWorker } from './terrain-worker';
 import { ShelterGeometry, excludeShelterVegetation } from '../src/world/shelterGeometry';
 import { extractFrustumPlanes } from '../src/world/forestFrustumCuller';
@@ -159,6 +160,8 @@ async function verify() {
   waterCamera.lookAt(waterCamera.position.x, 1, centerZ - 10);
   props.renderWaterReflection(renderer, waterScene, waterCamera, false);
   const edgeReflection = props.renderWaterReflection(renderer, waterScene, waterCamera, true);
+  const reflectedTransforms = verifyReflectedTransforms(renderer, waterScene, waterCamera, pool.x, pool.z,
+    water as THREE.Mesh, enabled => props.renderWaterReflection(renderer, waterScene, waterCamera, enabled));
   world.add(water);
   props.dispose();
   const propsMemoryAfter = { ...renderer.info.memory };
@@ -229,7 +232,7 @@ async function verify() {
   const workerGrassTiles = await verifyGrassWorker();
   const packedGrassInstances = await verifyPackedGrass();
   const result = {
-    packedGrassInstances, workerGrassTiles, workerTerrainMeshes, deckNW, deckSE, shoreCalm, shoreWind, waterDown, waterSky, waterDrawn, downReflection, skyReflection, edgeReflection,
+    reflectedTransforms, packedGrassInstances, workerGrassTiles, workerTerrainMeshes, deckNW, deckSE, shoreCalm, shoreWind, waterDown, waterSky, waterDrawn, downReflection, skyReflection, edgeReflection,
     grassBefore,
     grassPitched,
     grassPacked,

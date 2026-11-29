@@ -189,3 +189,28 @@ The synchronous control is `2026-11-29T12-57-44.512Z-r1TboB`. The worker candida
 Over 100 measured seconds, 20 control vegetation updates exceeded 50 ms. None did in the candidate. The control baked 170 tiles during the measured walks. The worker accepted 211 tiles, including the extra ring, with zero synchronous bakes and zero deferred admitted tiles on all four legs. Startup to title readiness was 20.3 s vs 21.8 s for this pair. The earlier 55.2 s control was in a different desktop session. The clearest measured improvement is in long frames on cold traversals.
 
 The browser fixture compared all four layers and the tile sphere for ten worker outputs across two seeds, including permanent and temporary footprints, bog and empty tiles. With worker creation deliberately denied, the synchronous path produced byte-identical packed matrices and colors for all 7,628 active grass instances at the same spawn and quality settings. The fixture also retired a worker with a tile in flight and verified the shared queue against 18 terrain meshes.
+
+## 15. Shared scene transforms for the mirror and main view
+
+The replay probe times the root scene's `updateMatrixWorld` calls separately for the mirror and main view. In the Ultra village-road control each of the 630 measured frames performed both walks. The second walk cost 0.75 ms on average and 1.1 ms at p95. The mirror draw already incorporates simulation changes for the current frame. The main draw can reuse those matrices until the next simulation update. Each camera still performs its own culling, shading and draw submission. Frames without a mirror pass use the normal scene update.
+
+The instrumented control is `2026-11-29T13-14-29.129Z-D3BSJF`. The candidate is `2026-11-29T13-17-18.140Z-2udzcE`. Both completed the four seed-7013 Ultra walks on the GTX 1650 Max-Q at 1280 × 720. Every measured village and bog frame rendered a reflection. The forest performed one main scene walk and zero mirror passes on both builds.
+
+| Scene | Total render wall time p95, control → shared | Main render wall time p95 | Average FPS |
+| --- | ---: | ---: | ---: |
+| Village road, clear | 9.6 → 10.7 ms | 4.6 → 4.7 ms | 25.2 → 20.8 |
+| Forest, rain | 4.6 → 4.8 ms | 4.6 → 4.8 ms | 43.1 → 38.1 |
+| Bog shore, mist | 6.0 → 4.4 ms | 2.9 → 1.6 ms | 37.0 → 36.7 |
+| Bog shore, rain | 5.7 → 4.5 ms | 2.8 → 1.6 ms | 37.0 → 35.3 |
+
+The village-road median total render time fell from 6.3 to 5.6 ms. Its p95 rose in the separate candidate run, and the forest also ran more slowly despite retaining the same update path. These full runs show no overall FPS gain.
+
+To control for differences between runs, a temporary benchmark build alternated the policies on successive reflected frames in blocks of four (shared, original, original, shared). It used the same scene, weather, cameras, production shaders and replay controller. For each reflected frame, `mainMatrixWalks` in `renderer.csv` identifies the path. The run is `2026-11-29T13-20-08.326Z-gLOBml`.
+
+| Alternating run | Measured original / shared frames | Total render p50, original → shared | Total render p95, original → shared |
+| --- | ---: | ---: | ---: |
+| Village road, clear | 267 / 268 | 6.8 → 6.0 ms | 11.0 → 9.0 ms |
+| Bog shore, mist | 466 / 468 | 4.2 → 3.3 ms | 6.1 → 5.1 ms |
+| Bog shore, rain | 449 / 449 | 3.9 → 3.1 ms | 5.3 → 4.6 ms |
+
+The browser fixture rendered the production water pass at two fixed positions of a moving shadow caster. Comparing every RGBA byte gave zero differing pixels in the main target and in the mirror target at both positions. Moving the caster changed 1,216 main-view pixels and 958 mirror pixels. Turning off its shadow changed 52 main-view pixels.

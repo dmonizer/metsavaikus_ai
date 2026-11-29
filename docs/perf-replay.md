@@ -20,7 +20,7 @@ Each invocation writes a new local directory under `perf-runs/`. Its `manifest.j
 | `frame` | Start-to-start frame time, tick, time outside the tick, instantaneous and smoothed FPS |
 | `terrain`, `terrain-builds`, `terrain-main`, `terrain-worker` | Update time, cache/LOD/counters, and accepted chunk build duration, coordinate/LOD key, vertices and execution thread |
 | `foliage` | Vegetation update, culling, bakes, evictions, grass rebuilds, instance counts and primary-camera foliage draw calls, submitted triangles and CPU submission time |
-| `renderer`, `gpu`, `reflection`, `shadows` | CPU submission, total draws and resources, asynchronous GPU times for the mirror and main view, their sum, reflection decisions and shadow updates. `reflection-passes` and `reflection-gpu` contain only executed mirror passes |
+| `renderer`, `gpu`, `reflection`, `shadows` | CPU submission, main and reflection scene-root matrix walk counts and wall times, total draws and resources, asynchronous GPU times for the mirror and main view, their sum, reflection decisions and shadow updates. `reflection-passes` and `reflection-gpu` contain only executed mirror passes |
 | `shaders`, `shader-events` | Live program count and growth, individual WebGL compile/link call wall times |
 | `player`, `props`, `world`, `minimap` | Player step and vitals, prop interaction/physics, actual position, heading, biome, chunk and minimap cost |
 | `quality`, `weather` | Render scale, visibility distance, resolution changes, sky update, weather, wind and overlays |

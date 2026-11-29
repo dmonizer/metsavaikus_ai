@@ -1,3 +1,4 @@
+import { renderMainView } from './runtime/renderMainView';
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import {
@@ -549,6 +550,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
     });
 
     const debugCtrl = new DebugController({
+      scene,
       worldSeed,
       renderer,
       camera,
@@ -1665,7 +1667,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       const reflectionEnd = captureFrame ? performance.now() : 0;
       probe?.beginMainRender(reflected);
       const mainRenderStart = probe ? performance.now() : reflectionEnd;
-      renderer.render(scene, camera);
+      renderMainView(renderer, scene, camera, reflected);
       const tr1 = performance.now();
       probe?.endRender();
       renderer.domElement.dataset.ready = 'true';

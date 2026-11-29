@@ -48,3 +48,7 @@ Within a stream's bounds, every height or vegetation query used to project onto 
 ## Grass streaming hitches
 
 The synchronous grass baker accounted for 96% of vegetation update time on frames where that update exceeded 50 ms in the initial Ultra control. Worker prefetch brought synchronous grass bakes from 170 to zero on the four matched walks. Frames over 50 ms fell from 27 to 3, with zero deferred visible tile requests. Average FPS on the road was 48.2 → 47.5. [Per-scene results, startup and fidelity checks](perf-ledger.md#14-grass-tile-prefetch)
+
+## Scene transforms on reflection frames
+
+On the village road, Three.js traversed the same scene twice per frame to update world transforms. The second walk averaged 0.75 ms. Sharing the first update across the mirror and main cameras reduced total render-call p95 from 11.0 to 9.0 ms when alternating both paths in one walk. Both bog legs also improved in that comparison. Separate full runs had mixed render timings and showed no FPS gain. [Per-pass timings and run IDs](perf-ledger.md#15-shared-scene-transforms-for-the-mirror-and-main-view)

@@ -23,11 +23,14 @@ export class ReplayProbe {
   private queries: RenderQueries[] = [];
   private active: RenderQueries | null = null;
   private restoreDraw: () => void;
+  private restoreTransforms: () => void;
+  private matrixPass: 'main' | 'reflection' | null = null;
+  private matrixStats = { mainMatrixMs: 0, mainMatrixWalks: 0, reflectionMatrixMs: 0, reflectionMatrixWalks: 0 };
   private calls = 0;
   private triangles = 0;
   private submitMs = 0;
 
-  constructor(renderer: WebGLRenderer, camera: PerspectiveCamera, foliage: Object3D,
+  constructor(renderer: WebGLRenderer, scene: Object3D, camera: PerspectiveCamera, foliage: Object3D,
     private terrain: TerrainChunkManager, private logger: FpsDropLogger) {
     logger.onRecordedEvent = (label, now) => this.events.push({ elapsedMs: now - this.startMs, label });
     this.gl = renderer.getContext() as WebGL2RenderingContext;
@@ -51,6 +54,21 @@ export class ReplayProbe {
     this.terrain.onMeasuredBuild = (key, source, buildMs, vertices) => {
       this.builds.push({ elapsedMs: performance.now() - this.startMs, key, source, buildMs, vertices });
     };
+    const update = scene.updateMatrixWorld;
+    scene.updateMatrixWorld = force => {
+      const pass = this.matrixPass;
+      if (!pass) return update.call(scene, force);
+      const start = performance.now();
+      update.call(scene, force);
+      if (pass === 'main') {
+        this.matrixStats.mainMatrixWalks++;
+        this.matrixStats.mainMatrixMs += performance.now() - start;
+      } else {
+        this.matrixStats.reflectionMatrixWalks++;
+        this.matrixStats.reflectionMatrixMs += performance.now() - start;
+      }
+    };
+    this.restoreTransforms = () => { scene.updateMatrixWorld = update; };
     const draw = renderer.renderBufferDirect;
     const foliageObjects = new WeakSet<Object3D>();
     foliage.traverse(object => foliageObjects.add(object));
@@ -71,6 +89,9 @@ export class ReplayProbe {
   }
 
   beginRender(frameStart: number) {
+    this.matrixPass = 'reflection';
+    this.matrixStats.mainMatrixMs = this.matrixStats.reflectionMatrixMs = 0;
+    this.matrixStats.mainMatrixWalks = this.matrixStats.reflectionMatrixWalks = 0;
     this.calls = this.triangles = this.submitMs = 0;
     if (!this.timer) return;
     const gl = this.gl;
@@ -102,6 +123,7 @@ export class ReplayProbe {
   }
 
   beginMainRender(reflected: boolean) {
+    this.matrixPass = 'main';
     if (!this.active) return;
     this.active.reflected = reflected;
     this.gl.endQuery(this.timer!.TIME_ELAPSED_EXT);
@@ -109,6 +131,7 @@ export class ReplayProbe {
   }
 
   endRender() {
+    this.matrixPass = null;
     if (this.active) this.gl.endQuery(this.timer!.TIME_ELAPSED_EXT);
     this.active = null;
   }
@@ -122,12 +145,13 @@ export class ReplayProbe {
   }
 
   drawStats() {
-    return { foliageDrawCalls: this.calls, foliageDrawTriangles: this.triangles, foliageSubmitMs: this.submitMs };
+    return { ...this.matrixStats, foliageDrawCalls: this.calls, foliageDrawTriangles: this.triangles, foliageSubmitMs: this.submitMs };
   }
 
   finish() {
     this.logger.onRecordedEvent = undefined;
     this.terrain.onMeasuredBuild = undefined;
+    this.restoreTransforms();
     this.restoreDraw();
     this.restoreShaderCalls();
     this.endRender();
