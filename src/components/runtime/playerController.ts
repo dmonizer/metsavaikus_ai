@@ -412,10 +412,14 @@ export class PlayerController {
     _right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     _move.set(0, 0, 0);
 
-    if (keysHeld.has('KeyW')) _move.add(_fwd);
-    if (keysHeld.has('KeyS')) _move.sub(_fwd);
-    if (keysHeld.has('KeyD')) _move.add(_right);
-    if (keysHeld.has('KeyA')) _move.sub(_right);
+    if (replayInput) {
+      _move.copy(_fwd);
+    } else {
+      if (keysHeld.has('KeyW')) _move.add(_fwd);
+      if (keysHeld.has('KeyS')) _move.sub(_fwd);
+      if (keysHeld.has('KeyD')) _move.add(_right);
+      if (keysHeld.has('KeyA')) _move.sub(_right);
+    }
 
     const moving = _move.lengthSq() > 0.01;
     if (moving) _move.normalize();

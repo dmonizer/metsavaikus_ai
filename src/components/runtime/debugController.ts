@@ -185,8 +185,6 @@ export interface DebugControllerDeps {
   onBeginCollapse: () => void;
   getCallbacks: () => WorldCallbacks;
   getActions: () => WorldActions | null;
-  keysHeld: Set<string>;
-  keysJustPressed: Set<string>;
 }
 
 const inspectNdc = new THREE.Vector2();
@@ -1062,12 +1060,10 @@ export class DebugController {
         vegetation.consumeDiagnostics();
         this.replayProbe = new ReplayProbe(this.deps.renderer, this.deps.camera, vegetation.group, terrain, this.deps.perfLogger);
         this.deps.player.replayWalkingInput = input;
-        this.deps.keysHeld.add('KeyW');
         this.perfCapture.start();
       },
       finishReplayCapture: () => {
         this.deps.player.replayWalkingInput = undefined;
-        this.deps.keysHeld.delete('KeyW');
         if (!this.replayProbe) throw new Error('No active replay.');
         const result = this.replayProbe.finish();
         this.replayProbe = null;

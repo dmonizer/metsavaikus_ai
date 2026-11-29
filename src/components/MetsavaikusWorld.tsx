@@ -601,8 +601,6 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       onBeginCollapse: beginCollapse,
       getCallbacks: () => callbacksRef.current,
       getActions: () => actionsRef.current,
-      keysHeld,
-      keysJustPressed,
     });
     const { perfCapture } = debugCtrl;
 
