@@ -28,6 +28,97 @@ import type { SoundDefinition } from '../../soundscape/types';
  *   GaitType      : 'walk' | 'run' | 'sprint' | 'crouch' | 'wade' | 'swim' | 'jump' | 'land' | 'slide'
  *
  * ----------------------------------------------------------------------------
+ * Plain-English Glossary: What Each Option Actually Means
+ * ----------------------------------------------------------------------------
+ *
+ * CLOCKS (`clock`)
+ *   'simulation' : Uses in-game world clock (speeds up during sleep/time-scale, pauses when sim is paused).
+ *   'real'       : Uses real wall-clock time in seconds/ms (best for UI, impacts, cooldowns).
+ *
+ * TRIGGER TYPES (`trigger.type`)
+ *   'event'        : Fires only when the game emits a specific event (e.g. 'water.impact.stone', 'player.jump').
+ *   'continuous'   : Always-on bed/layer (like forest ambience or rain); starts when conditions are true, stops when false.
+ *   'state_driven' : Like 'continuous', but controlled by live player/material state (footsteps, wading, swimming, breathing).
+ *   'stochastic'   : Random wildlife/nature one-shots checked on an interval or rate with a probability roll (e.g. occasional owl/splash).
+ *   'scheduled'    : Plans a target count of occurrences (`occurrencesPerWindow`) spread across a time window (e.g. 2–4 cuckoos per morning).
+ *   'repeating'    : Repeats on a timer (`interval`) while conditions remain true.
+ *
+ * ASSET SELECTION (`playback.selection`) - how a clip is picked when `assets` has multiple entries:
+ *   'weighted'    : Random roll biased by each asset's `weight` (weight 2 plays ~2x as often as weight 1). Repeats can happen back-to-back.
+ *   'random'      : Pure uniform coin-flip across all assets (ignores weights; can play the same clip twice in a row).
+ *   'sequential'  : Plays in strict order 0 -> 1 -> 2 -> 0 -> 1...
+ *   'shuffle_bag' : Like drawing cards from a shuffled deck — plays EVERY clip once in random order before reshuffling,
+ *                   so you get variety without hearing the same clip 3 times in a row while another never plays.
+ *   avoidConsecutiveRepetition : Extra guard that tries not to pick the exact same clip twice in a row (even across reshuffles).
+ *
+ * CONCURRENCY POLICY (`playback.concurrencyPolicy`) - what happens if a sound hits `maxInstances` (or its bus cap):
+ *   'allow'                   : Ignore the cap and layer the new sound on top anyway.
+ *   'reject_new'              : Drop/ignore the new sound; keep existing ones playing.
+ *   'restart'                 : Cut off the existing instance and start the new one from 0:00 (good for UI clicks / rapid re-triggers).
+ *   'replace_oldest'          : Stop the oldest playing instance so the newest one can play (good for splashes/impacts).
+ *   'replace_quietest'        : Stop the quietest playing instance (only if its priority <= new priority) to make room.
+ *   'replace_lowest_priority' : Stop the lowest-priority playing instance (only if strictly lower priority than the new sound).
+ *   'queue'                   : Wait until a slot frees up and play it then, unless it waited longer than `maxQueueAgeMs`.
+ *   'virtualise'              : Track the sound silently in the engine (keeps its timer/phase alive without using an audio voice)
+ *                               and resume audible playback if a voice slot opens later.
+ *
+ * CONDITION LOSS (`playback.onConditionLost`) - what happens to a playing sound when `conditions` become false:
+ *   'finish'           : Let the current clip play out naturally to the end, then don't restart it.
+ *   'fade_out'         : Smoothly fade volume to 0 over `fadeOutMs`, then stop.
+ *   'crossfade'        : Fade out over `crossfadeMs` while transitioning to another layer (e.g. day -> night ambience).
+ *   'pause'            : Freeze playback where it is so it can resume seamlessly if conditions return (`preserveOffsetOnResume`).
+ *   'stop_immediately' : Hard cut right away (0 ms).
+ *
+ * SPATIAL MODES (`spatial.mode`) - where the sound comes from in 3D space:
+ *   'non_spatial'       : Pure stereo / in-your-head (music, UI, global ambience beds — no 3D panning or distance fade).
+ *   'world'             : Fixed 3D point in the world (a splash, campfire, or stone clack at exact x/y/z coordinates).
+ *   'listener_relative' : Positioned at a fixed offset relative to your ears/head.
+ *   'player_attached'   : Moves with the player (footsteps, clothing rustle, breathing, falls).
+ *   'moving_entity'     : Tracks a moving world object/entity over time.
+ *   'linear_feature'    : Positioned along the nearest point of a line feature like a stream or road (`onFeature`).
+ *   'area' / 'volume'   : Spread across a 2D area or 3D volume (e.g. bog basin or forest canopy).
+ *   'generated_point'   : Engine picks a random 3D point around the player within `spawnDistanceM` & `elevationOffsetM` (e.g. distant bird).
+ *
+ * SPATIAL ACOUSTICS & DISTANCE FIELDS (`spatial.*`)
+ *   attenuation            : How volume drops with distance:
+ *                              'none'             = same volume at any distance.
+ *                              'inverse_distance' = realistic natural falloff (drops fast near you, lingers quietly far away).
+ *                              'linear'           = straight-line fade from full volume at `referenceDistanceM` to 0 at `maximumDistanceM`.
+ *   referenceDistanceM     : Distance (meters) inside which the sound stays at full 100% volume before fading out.
+ *   maximumDistanceM       : Distance (meters) beyond which the sound is culled / inaudible.
+ *   rolloffFactor          : Steepness multiplier for distance falloff (1.0 = normal, >1 = fades faster, <1 = carries farther).
+ *   occlusion              : If true, walls/roofs/structures between the sound and you muffle it (lower volume & treble).
+ *   environmentalAcoustics : If true, being inside a hut/tent applies indoor muffled filtering, roof attenuation, and room reverb.
+ *   doppler                : Pitch-shift as a fast sound moves toward/away from you (like a passing siren).
+ *                            Note: parsed by config, but currently unsupported / no-op in WebAudioHybridBackend.
+ *   spawnDistanceM         : [min, max] distance from the player when placing a random world sound (e.g. ['15m', '60m']).
+ *   elevationOffsetM       : Vertical height offset in meters above ground/water (e.g. [4, 14] puts bird calls up in treetops).
+ *   onFeature              : Anchors spawned position onto the nearest matching map feature ('water', 'river', 'bog', 'campfire', etc.).
+ *   attachTo               : Binds the sound to a named runtime emitter (e.g. 'campfire').
+ *
+ * CONDITIONS TIMING (`conditions.*`)
+ *   durationMs   : Debounce / sustain time — condition must stay TRUE continuously for this long before triggering.
+ *   hysteresisMs : Anti-flicker hold — once true, stays considered true for this long after turning false (stops rapid on/off jitter).
+ *
+ * SCHEDULE & LIMITS (`schedule.*`, `limits.*`)
+ *   interval              : [min, max] time between attempts or repeats.
+ *   ratePerMinute         : Average random attempts per minute (alternative to fixed `interval`).
+ *   probabilityPerAttempt : 0..1 chance each attempt actually plays (0.35 = plays 35% of the time).
+ *   occurrencesPerWindow  : [min, max] total times a 'scheduled' sound plans to fire inside its active time window.
+ *   windowProbability     : 0..1 chance the sound participates at all in a given time window (e.g. 0.5 = some mornings silent).
+ *   minInterval           : Hard minimum gap between two plays of this sound (never fires faster than this).
+ *   cooldown              : Lockout duration after playing before the sound can trigger again.
+ *   quotaScope            : Where the occurrence counter is tracked ('global', 'biome', 'region', 'player', 'emitter', 'entity').
+ *   quotaPeriod           : When the occurrence counter resets ('day', 'night', 'window', 'rolling', 'all_time').
+ *   quotaGroup            : Shared bucket name so several different sounds share one combined quota limit.
+ *   missedOccurrence      : If a scheduled time passed while conditions were false: 'skip' drops it, 'play_latest' catches up once.
+ *
+ * OTHER FIELDS
+ *   extends / $remove         : Copy all fields from another sound id, override what you change, and optionally delete parent keys.
+ *   isLongGaitLoop / gaitRole : Marks a continuous footstep/swim recording so the engine crossfades it smoothly with player movement.
+ *   embeddedThunderSuppressed : Silences thunder baked into a rain recording when separate dynamic thunder is already handling it.
+ *
+ * ----------------------------------------------------------------------------
  * Example 1: Full kitchen-sink reference showing EVERY field & option
  * ----------------------------------------------------------------------------
  * {
