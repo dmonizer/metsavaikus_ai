@@ -1,7 +1,7 @@
 # Realistic Water Simulation & Interaction — Requirements & Features Overview
 
 > [!NOTE]
-> **Status: Phases 01–05 Implemented; Phases 06–07 Specified.** All 7 phases are documented below. This directory captures the water architecture plan and delivery status alongside established subsystem guides in `AGENTS.md`.
+> **Status: Phases 01–06 Implemented; Phase 07 Specified.** All 7 phases are documented below. This directory captures the water architecture plan and delivery status alongside established subsystem guides in `AGENTS.md`.
 
 ---
 
@@ -151,5 +151,5 @@ Upgrade water across the entire Estonian wilderness map to a **consistent, equal
 | 03 | [`phase-03-unified-standing-water-and-reflections.md`](./phase-03-unified-standing-water-and-reflections.md) | **Implemented** | Shared standing-water GLSL core (bog pools, lakes, `trailPuddle` preset with `windWaveScale = 0`), strictly organic shorelines, dynamic single-pass planar reflections, shelter-occluded rain ripples, live heightfield + stream-mouth inflow |
 | 04 | [`phase-04-movable-stream-boulders.md`](./phase-04-movable-stream-boulders.md) | **Implemented** | Lazy promotion of stream/shoreline boulders (`<= 0.22 m` carry+kick, `0.22–0.32 m` heavy-kick/roll), live obstacle stamping, immediate wake updates |
 | 05 | [`phase-05-player-and-prop-water-coupling.md`](./phase-05-player-and-prop-water-coupling.md) | **Implemented** | Wire `waterPhysics.ts`, wading footsteps, swim strokes, and thrown-prop splash impulses into the live sim bubble |
-| 06 | [`phase-06-3d-splashes-and-audio-hooks.md`](./phase-06-3d-splashes-and-audio-hooks.md) | **Specified** | `three.quarks` batched 3D droplets/mist for footsteps, swimming, thrown impacts, cascades, and rain, wired to soundscape events |
+| 06 | [`phase-06-3d-splashes-and-audio-hooks.md`](./phase-06-3d-splashes-and-audio-hooks.md) | **Implemented** | `three.quarks` batched 3D droplets/mist for footsteps, swimming, thrown impacts, cascades, and rain, wired to soundscape events |
 | 07 | [`phase-07-quality-fixtures-and-perf.md`](./phase-07-quality-fixtures-and-perf.md) | **Specified** | `qualityGovernor.ts` integration, deterministic browser rendering fixtures, and `perf:run` / `perf:compare` ledger verification |

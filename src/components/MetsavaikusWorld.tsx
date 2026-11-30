@@ -69,6 +69,10 @@ import {
 import { collectDynamicWaterObstacles } from '../world/streamBoulderPromotion';
 import { StreamBaseFlowField } from '../world/waterFlow';
 import { StormWaterDripEmitter, WaterDisturbanceQueue } from '../world/waterInteraction';
+import {
+  createWaterSplashVfx,
+  type WaterSplashVfxSystem,
+} from '../world/waterSplashVfx';
 import type { WaterObstacle } from '../world/waterSimulationMath';
 import {
   AmbientShelter,
@@ -583,6 +587,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
     let waterSimDebug: WaterSimulationDebugOverlay | null =
       createWaterSimulationDebugOverlay(waterSim.uniforms);
     let streamBaseFlow: StreamBaseFlowField | null = new StreamBaseFlowField();
+    let waterSplashVfx: WaterSplashVfxSystem | null = null;
     const streamObstacleScratch: WaterObstacle[] = [];
 
     const debugCtrl = new DebugController({
@@ -1637,7 +1642,20 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
           }
           waterSim.step(player.pos.x, player.pos.z, simStepDt);
         }
-        waterDisturbances.clear();
+        if (waterSplashVfx) {
+          waterSplashVfx.setQualityTier(qualityProfile.tier);
+          waterSplashVfx.setLighting({
+            skyColor: skyInfo.skyHorizonColor,
+            sunColor: skyInfo.sunColor,
+            dayFactor: skyInfo.dayFactor,
+          });
+          waterDisturbances.drain((event) => {
+            waterSplashVfx?.emitSplash(event);
+          });
+          waterSplashVfx.update(simStepDt, camera.position.x, camera.position.z);
+        } else {
+          waterDisturbances.clear();
+        }
 
         if (propsCtx?.needsLightShadowUpdate()) renderer.shadowMap.needsUpdate = true;
 
@@ -2048,6 +2066,8 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       propsCtx = null;
       waterSimDebug?.dispose();
       waterSimDebug = null;
+      waterSplashVfx?.dispose();
+      waterSplashVfx = null;
       streamBaseFlow?.dispose();
       streamBaseFlow = null;
       waterSim?.dispose();
@@ -2145,6 +2165,11 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
         weatherSky.setShelterGeometry(propsCtx.shelters);
         propCircleColliders = propsCtx.circleColliders;
         const activeBp = getActiveBlueprint();
+        waterSplashVfx = createWaterSplashVfx({
+          initialTier: qualityCtrl.governor.getProfile().tier,
+          isSoftwareGl: gpu.isSoftwareGl,
+        });
+        scene.add(waterSplashVfx.group);
         minimap = createMinimapRenderer(activeBp, propsCtx.boardwalkZones, fogOfWar);
 
         const searchParams = new URLSearchParams(window.location.search);
