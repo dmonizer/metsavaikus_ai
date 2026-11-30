@@ -204,6 +204,22 @@ async function verify(): Promise<void> {
     `scroll-stability: before=${beforeScroll.peakH.toFixed(4)} -> after=${afterScroll.peakH.toFixed(4)}`
   );
 
+  // 5. Realistic thrown stone / swimmer wake radiates waves well beyond 2m
+  sim.reset();
+  sim.step(0, 0, 1 / 60);
+  sim.pushImpulse({ x: 0, z: 0, radius: 0.42, strength: -1.65, foam: 0.9 });
+  for (let i = 0; i < 16; i++) sim.step(0, 0, 1 / 60);
+  const stoneEarly = sampleWaveMetrics();
+  for (let i = 0; i < 128; i++) sim.step(0, 0, 1 / 60);
+  const stoneLate = sampleWaveMetrics();
+  assert(
+    stoneLate.frontR > stoneEarly.frontR + 1.4 && stoneLate.peakH > 0.008,
+    `Expected thrown-stone wave ring to travel outward with clear amplitude: early=(front ${stoneEarly.frontR.toFixed(2)}m, h ${stoneEarly.peakH.toFixed(4)}) late=(front ${stoneLate.frontR.toFixed(2)}m, h ${stoneLate.peakH.toFixed(4)})`
+  );
+  lines.push(
+    `stone-ring: frontR ${stoneEarly.frontR.toFixed(2)}m -> ${stoneLate.frontR.toFixed(2)}m, peakH ${stoneEarly.peakH.toFixed(4)} -> ${stoneLate.peakH.toFixed(4)}`
+  );
+
   readTarget.dispose();
   sim.dispose();
   renderer.dispose();

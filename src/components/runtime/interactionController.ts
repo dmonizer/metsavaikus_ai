@@ -25,6 +25,7 @@ import type { SimulatorSoundscape } from '../../world/soundscapeAdapter';
 import { findNearestColliderObstructionDistance, moveSphere, sweepSphere } from '../../world/spatialPhysics';
 import {
   computePropSplashImpulse,
+  isHeavySinkingProp,
   type WaterDisturbanceQueue,
 } from '../../world/waterInteraction';
 import type { WaterImpulse } from '../../world/waterSimulationMath';
@@ -605,6 +606,7 @@ export class InteractionController {
         objWater.depth > 0.02 &&
         obj.mesh.position.y - obj.radius <= objWater.waterY + 0.03;
       const wasInWater = this.propInWater.has(obj);
+      const sinksInWater = isHeavySinkingProp(obj.materialType, obj.mass);
 
       if (inWaterNow && !wasInWater) {
         this.propInWater.add(obj);
@@ -648,7 +650,7 @@ export class InteractionController {
               energy: splash.energy,
             },
           });
-          if (obj.vel.y < -0.5) obj.vel.y *= 0.45;
+          if (obj.vel.y < -0.5) obj.vel.y *= sinksInWater ? 0.55 : 0.4;
           obj.vel.x *= 0.72;
           obj.vel.z *= 0.72;
         }
@@ -656,9 +658,22 @@ export class InteractionController {
         this.propInWater.delete(obj);
       }
 
-      const floorY =
-        Math.max(objSurfY, objWater.hasWater ? objWater.waterY - 0.15 : -999) +
-        obj.onGroundYOffset;
+      if (inWaterNow && sinksInWater && obj.mesh.position.y < objWater.waterY) {
+        obj.vel.y += 7.4 * dt;
+        if (obj.vel.y < -2.4) {
+          obj.vel.y = THREE.MathUtils.lerp(obj.vel.y, -2.4, Math.min(1, dt * 6));
+        }
+        obj.vel.x *= Math.pow(0.14, dt);
+        obj.vel.z *= Math.pow(0.14, dt);
+        obj.angVel.multiplyScalar(Math.pow(0.16, dt));
+      }
+
+      const floorY = sinksInWater
+        ? objSurfY + obj.onGroundYOffset
+        : Math.max(
+            objSurfY,
+            objWater.hasWater ? objWater.waterY - Math.min(0.16, obj.radius * 0.45) : -999
+          ) + obj.onGroundYOffset;
       if (obj.mesh.position.y <= floorY) {
         if (obj.vel.y < -2.2 && !inWaterNow) {
           const impactIntensity = Math.min(1.0, Math.abs(obj.vel.y) / 8);
@@ -677,7 +692,7 @@ export class InteractionController {
           });
         }
         obj.mesh.position.y = floorY;
-        obj.vel.y = Math.abs(obj.vel.y) > 1.8 ? -obj.vel.y * 0.3 : 0;
+        obj.vel.y = !inWaterNow && Math.abs(obj.vel.y) > 1.8 ? -obj.vel.y * 0.3 : 0;
         obj.vel.x *= Math.pow(0.05, dt);
         obj.vel.z *= Math.pow(0.05, dt);
         obj.angVel.multiplyScalar(Math.pow(0.08, dt));

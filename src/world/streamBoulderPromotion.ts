@@ -238,6 +238,7 @@ export function collectDynamicWaterObstacles(
     const water = getWaterSurfaceAt(pos.x, pos.z);
     if (!water.hasWater) continue;
     if (pos.y - obj.radius > water.waterY + 0.08) continue;
+    if (pos.y + obj.radius < water.waterY - 0.16) continue;
 
     out.push({
       x: pos.x,

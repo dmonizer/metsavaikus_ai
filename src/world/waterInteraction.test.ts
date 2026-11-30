@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   computePropSplashImpulse,
   emitPlayerPlungeDisturbance,
+  isHeavySinkingProp,
   PlayerWaterWaker,
   StormWaterDripEmitter,
   WaterDisturbanceQueue,
@@ -156,7 +157,14 @@ test('computePropSplashImpulse and emitPlayerPlungeDisturbance scale monotonical
   assert.ok(heavy.energy > small.energy);
   assert.ok(heavy.impulse.radius > small.impulse.radius);
   assert.ok(Math.abs(heavy.impulse.strength) > Math.abs(small.impulse.strength));
-  assert.ok(heavy.energy <= 1 && heavy.impulse.radius <= 0.75);
+  assert.ok(Math.abs(small.impulse.strength) >= 0.75);
+  assert.ok(heavy.energy <= 1 && heavy.impulse.radius <= 0.8);
+
+  assert.equal(isHeavySinkingProp('stone', 1.2), true);
+  assert.equal(isHeavySinkingProp('metal', 0.8), true);
+  assert.equal(isHeavySinkingProp('wood', 4.5), false);
+  assert.equal(isHeavySinkingProp(undefined, 3.0), true);
+  assert.equal(isHeavySinkingProp(undefined, 0.5), false);
 
   const queue = new WaterDisturbanceQueue();
   const impulses: WaterImpulse[] = [];

@@ -160,12 +160,13 @@ test('collectDynamicWaterObstacles stamps submerged dynamic props and excludes c
   };
 
   const inStream = makeEntry(mid.x, mid.waterY - 0.02, mid.z, 0.18);
+  const deepOnLakebed = makeEntry(mid.x, mid.waterY - 1.4, mid.z, 0.18);
   const carried = makeEntry(mid.x, mid.waterY - 0.02, mid.z, 0.18);
   const flyingHigh = makeEntry(mid.x, mid.waterY + 2.5, mid.z, 0.18);
 
   const out: WaterObstacle[] = [];
   const added = collectDynamicWaterObstacles(
-    [inStream, carried, flyingHigh],
+    [inStream, deepOnLakebed, carried, flyingHigh],
     carried,
     mid.x - 8,
     mid.z - 8,

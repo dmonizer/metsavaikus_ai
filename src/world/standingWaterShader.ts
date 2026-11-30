@@ -46,7 +46,7 @@ export const STANDING_WATER_PRESETS: Record<StandingWaterPresetId, StandingWater
     swashScale: 1.0,
     organicEdgeAmp: 0.018,
     rainRippleScale: 1.0,
-    simNormalScale: 1.0,
+    simNormalScale: 1.65,
     shallowColor: [0.062, 0.031, 0.011],
     midColor: [0.028, 0.014, 0.005],
     deepColor: [0.013, 0.007, 0.003],
@@ -66,7 +66,7 @@ export const STANDING_WATER_PRESETS: Record<StandingWaterPresetId, StandingWater
     swashScale: 0.65,
     organicEdgeAmp: 0.046,
     rainRippleScale: 1.0,
-    simNormalScale: 1.0,
+    simNormalScale: 1.85,
     shallowColor: [0.072, 0.118, 0.092],
     midColor: [0.036, 0.076, 0.074],
     deepColor: [0.018, 0.048, 0.062],
@@ -86,7 +86,7 @@ export const STANDING_WATER_PRESETS: Record<StandingWaterPresetId, StandingWater
     swashScale: 0.0,
     organicEdgeAmp: 0.025,
     rainRippleScale: 1.15,
-    simNormalScale: 1.15,
+    simNormalScale: 1.9,
     shallowColor: [0.095, 0.074, 0.048],
     midColor: [0.056, 0.044, 0.030],
     deepColor: [0.034, 0.028, 0.020],
@@ -380,8 +380,7 @@ void main() {
   vec3 reflCol = skyFallback;
   if (uHasReflection > 0.5 && vReflClip.w > 0.001) {
     vec2 baseUv = vReflClip.xy / vReflClip.w;
-    // Respond to BOTH wind swells AND live GPU wake/splash/rain slopes (even in dead-calm puddles!)
-    float simDistort = clamp(length(simGrad) * 0.16, 0.0, 0.14);
+    float simDistort = clamp(length(simGrad) * 0.30, 0.0, 0.24);
     float rainDistort = uRainIntensity * 0.014;
     float distortMag = max(mix(0.007, 0.095, clamp(windNorm, 0.0, 1.0)), max(simDistort, rainDistort));
     vec2 uvDistort = vec2(nrm.x, nrm.z * 0.75) * distortMag / (0.35 + dist * 0.015);
@@ -412,8 +411,11 @@ void main() {
   waterBody = mix(waterBody, uDeepColor, deepMix);
   waterBody += uSkyHorizon * (0.008 * (1.0 - deepMix * 0.72));
 
-  float troughShade = mix(1.0, 0.76 + 0.32 * waveCrest, clamp(windNorm, 0.0, 1.0));
-  vec3 col = mix(waterBody * troughShade, reflCol, fresnel * uReflectionWeight);
+  float liveRingCrest = clamp(simH.r * 16.0, -0.35, 0.55) * simFade;
+  float liveSlopeMag = clamp(length(simGrad), 0.0, 1.2);
+  float troughShade = mix(1.0, 0.76 + 0.32 * waveCrest, clamp(windNorm, 0.0, 1.0))
+    * (1.0 + liveRingCrest * 0.42);
+  vec3 col = mix(waterBody * troughShade, reflCol, clamp(fresnel * uReflectionWeight + liveSlopeMag * 0.16, 0.0, 0.96));
 
   // Crisp solar specular sparkles across swells, rain, and live wakes
   float sunVis = smoothstep(0.02, 0.22, uSunDir.y);
@@ -438,13 +440,13 @@ void main() {
   float shoreRipple = smoothstep(0.01, 0.15, depth) * (1.0 - smoothstep(0.15, 0.34, depth));
   float shoreFoam = shoreRipple * smoothstep(0.35, 0.82, foamNoise)
     * smoothstep(0.32, 1.05, windNorm) * 0.20 * uWindWaveScale;
-  float liveWakeFoam = simF.a * simFade * (0.45 + 0.55 * fn2) * 0.52;
+  float liveWakeFoam = simF.a * simFade * (0.45 + 0.55 * fn2) * 0.55
+    + smoothstep(0.012, 0.065, simH.r * simFade) * (0.45 + 0.55 * fn2) * 0.36;
 
-  // Scale foam luminance by ambient day/night sky light so foam NEVER glows white at night!
   float skyLuma = dot(uSkyHorizon, vec3(0.28, 0.54, 0.18));
   float foamLight = clamp(max(uSunDir.y * 1.65 + 0.14, skyLuma * 1.55), 0.07, 1.0);
   vec3 foamCol = mix(uFoamTint * foamLight, uSkyHorizon * 0.92, 0.45);
-  col = mix(col, foamCol, clamp(calmMeniscus + crestFoam + shoreFoam + liveWakeFoam, 0.0, 0.45));
+  col = mix(col, foamCol, clamp(calmMeniscus + crestFoam + shoreFoam + liveWakeFoam, 0.0, 0.52));
 
   // Exponential distance fog matching Three.js FogExp2
   float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);

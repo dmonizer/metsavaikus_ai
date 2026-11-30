@@ -115,6 +115,22 @@ export class WaterDisturbanceQueue {
   }
 }
 
+export function isHeavySinkingProp(
+  materialType: string | undefined,
+  mass: number
+): boolean {
+  if (materialType === 'wood') return false;
+  if (
+    materialType === 'stone' ||
+    materialType === 'metal' ||
+    materialType === 'concrete' ||
+    materialType === 'glass'
+  ) {
+    return true;
+  }
+  return Number.isFinite(mass) && mass >= 2.0;
+}
+
 export function computePropSplashImpulse(
   radius: number,
   mass: number,
@@ -128,10 +144,10 @@ export function computePropSplashImpulse(
   const safeRadius = clamp(Number.isFinite(radius) ? radius : 0.16, 0.06, 0.65);
   const safeMass = clamp(Number.isFinite(mass) ? mass : 1.5, 0.15, 25);
   const momentumFactor = Math.pow(safeMass, 0.34) * (vy * 0.92 + vh * 0.28);
-  const energy = clamp(momentumFactor / 9.2, 0.08, 1.0);
-  const impulseRadius = clamp(safeRadius * 1.45 + energy * 0.28, 0.16, 0.74);
-  const strength = -(0.048 + energy * 0.26);
-  const foam = clamp(0.18 + energy * 0.78, 0.18, 0.96);
+  const energy = clamp(momentumFactor / 8.2, 0.12, 1.0);
+  const impulseRadius = clamp(safeRadius * 1.55 + energy * 0.34, 0.22, 0.78);
+  const strength = -(0.78 + energy * 1.62);
+  const foam = clamp(0.32 + energy * 0.68, 0.32, 1.0);
 
   return {
     impulse: {
@@ -157,14 +173,14 @@ export function emitPlayerPlungeDisturbance(
 ): WaterSplashResult | null {
   if (waterDepth <= 0.02 || waterKind === 'none') return null;
   const speed = Math.max(0, impactSpeed);
-  const energy = clamp((speed - 0.8) / 8.5, 0.2, 1.0);
-  const radius = clamp(0.4 + energy * 0.38, 0.4, 0.78);
+  const energy = clamp((speed - 0.8) / 8.5, 0.24, 1.0);
+  const radius = clamp(0.44 + energy * 0.38, 0.44, 0.82);
   const impulse: WaterImpulse = {
     x,
     z,
     radius,
-    strength: -(0.14 + energy * 0.2),
-    foam: clamp(0.5 + energy * 0.48, 0.5, 0.98),
+    strength: -(1.25 + energy * 1.2),
+    foam: clamp(0.62 + energy * 0.38, 0.62, 1.0),
   };
   onImpulse?.(impulse);
   queue?.push('player_plunge', x, waterY, z, radius, energy, waterKind, 0, 0);
@@ -238,17 +254,17 @@ export class PlayerWaterWaker {
         const side = this.armSide;
         this.armSide = side === 1 ? -1 : 1;
 
-        const reachFwd = moving ? 0.44 : 0.26;
-        const reachLat = side * 0.36;
+        const reachFwd = moving ? 0.54 : 0.34;
+        const reachLat = side * 0.46;
         const px = input.x + fwdX * reachFwd + rightX * reachLat;
         const pz = input.z + fwdZ * reachFwd + rightZ * reachLat;
-        const energy = moving ? clamp(0.32 + input.speedMps * 0.16, 0.32, 0.85) : 0.16;
+        const energy = moving ? clamp(0.38 + input.speedMps * 0.18, 0.38, 0.9) : 0.22;
 
         this.impulseScratch.x = px;
         this.impulseScratch.z = pz;
-        this.impulseScratch.radius = 0.24 + energy * 0.12;
-        this.impulseScratch.strength = -(0.045 + energy * 0.1);
-        this.impulseScratch.foam = 0.24 + energy * 0.46;
+        this.impulseScratch.radius = 0.28 + energy * 0.18;
+        this.impulseScratch.strength = -(0.65 + energy * 1.25);
+        this.impulseScratch.foam = 0.36 + energy * 0.48;
         onImpulse?.(this.impulseScratch);
         queue?.push(
           'swim_stroke',
@@ -283,17 +299,17 @@ export class PlayerWaterWaker {
         const side = this.footSide;
         this.footSide = side === 1 ? -1 : 1;
 
-        const px = input.x + fwdX * 0.15 + rightX * (side * 0.19);
-        const pz = input.z + fwdZ * 0.15 + rightZ * (side * 0.19);
-        const depthFactor = clamp(input.waterDepth / 0.45, 0.22, 1.0);
-        const speedFactor = clamp(input.speedMps / 5.5, 0.2, 1.0);
-        const energy = clamp(0.14 + depthFactor * speedFactor * 0.62, 0.14, 0.78);
+        const px = input.x + fwdX * 0.2 + rightX * (side * 0.24);
+        const pz = input.z + fwdZ * 0.2 + rightZ * (side * 0.24);
+        const depthFactor = clamp(input.waterDepth / 0.45, 0.25, 1.0);
+        const speedFactor = clamp(input.speedMps / 5.5, 0.22, 1.0);
+        const energy = clamp(0.18 + depthFactor * speedFactor * 0.66, 0.18, 0.85);
 
         this.impulseScratch.x = px;
         this.impulseScratch.z = pz;
-        this.impulseScratch.radius = 0.16 + energy * 0.14;
-        this.impulseScratch.strength = -(0.032 + energy * 0.11);
-        this.impulseScratch.foam = 0.14 + energy * 0.44;
+        this.impulseScratch.radius = 0.2 + energy * 0.16;
+        this.impulseScratch.strength = -(0.48 + energy * 1.05);
+        this.impulseScratch.foam = 0.24 + energy * 0.46;
         onImpulse?.(this.impulseScratch);
         queue?.push(
           'footstep',
@@ -367,12 +383,12 @@ export class StormWaterDripEmitter {
       if (!water.hasWater || water.depth <= 0.02 || water.kind === 'none') continue;
       if (isSheltered(x, water.waterY, z)) continue;
 
-      const energy = weather === 'storm' ? 0.16 + this.nextRand() * 0.22 : 0.1 + this.nextRand() * 0.12;
+      const energy = weather === 'storm' ? 0.18 + this.nextRand() * 0.24 : 0.12 + this.nextRand() * 0.14;
       this.impulseScratch.x = x;
       this.impulseScratch.z = z;
-      this.impulseScratch.radius = 0.11 + energy * 0.12;
-      this.impulseScratch.strength = -(0.018 + energy * 0.045);
-      this.impulseScratch.foam = weather === 'storm' ? 0.08 + energy * 0.12 : 0.04;
+      this.impulseScratch.radius = 0.13 + energy * 0.12;
+      this.impulseScratch.strength = -(0.32 + energy * 0.52);
+      this.impulseScratch.foam = weather === 'storm' ? 0.14 + energy * 0.16 : 0.08;
       onImpulse?.(this.impulseScratch);
       queue?.push('storm_drip', x, water.waterY, z, this.impulseScratch.radius, energy, water.kind, 0, 0);
       emitted++;

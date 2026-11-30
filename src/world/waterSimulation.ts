@@ -309,7 +309,6 @@ void main() {
     vNext += imp.w * w;
   }
 
-  // Inject continuous wake forcing for moving obstacles
   for (int i = 0; i < ${MAX_DYNAMIC_OBSTACLES}; i++) {
     if (i >= uObstacleCount) break;
     vec4 obs = uObstacles[i];
@@ -318,25 +317,23 @@ void main() {
     if (ospeed < 0.05) continue;
     vec2 d = worldPos - obs.xy;
     float dist = length(d);
-    if (dist < obs.z * 1.75 && dist > 0.002) {
+    if (dist < obs.z * 2.15 && dist > 0.002) {
       vec2 dir = ov / ospeed;
       float ahead = dot(d / dist, dir);
-      float ring = exp(-pow((dist - obs.z * 0.95) / max(0.06, obs.z * 0.45), 2.0));
-      vNext += ahead * ring * clamp(ospeed * 0.45, 0.0, 1.4) * obs.w * 2.2 * uDt;
+      float ring = exp(-pow((dist - obs.z * 1.12) / max(0.08, obs.z * 0.48), 2.0));
+      vNext += ahead * ring * clamp(ospeed * 0.55, 0.0, 1.8) * obs.w * 12.5 * uDt;
     }
   }
 
-  // Absorbing perimeter sponge (outer 8% of grid) prevents artificial box reflections
   float border = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
   float sponge = smoothstep(0.0, 0.08, border);
-  float baseDamp = uHasBaseFlow > 0.5 ? max(uDamping, 1.25) : uDamping;
+  float baseDamp = uHasBaseFlow > 0.5 ? max(uDamping, 1.05) : uDamping;
   float effDamp = mix(8.5, baseDamp, sponge);
   vNext *= exp(-effDamp * uDt);
   vNext = clamp(vNext, -${WATER_SIM_VELOCITY_CLAMP.toFixed(2)}, ${WATER_SIM_VELOCITY_CLAMP.toFixed(2)});
 
   float hNext = hC + vNext * uDt;
-  // Gentle restoring decay + perimeter sponge on height
-  hNext *= mix(0.86, 0.996, sponge);
+  hNext *= mix(0.86, 0.9992, sponge);
   hNext = clamp(hNext, -${WATER_SIM_HEIGHT_CLAMP.toFixed(2)}, ${WATER_SIM_HEIGHT_CLAMP.toFixed(2)});
 
   // Central-difference surface gradient (dh/dx, dh/dz) stored in B/A for single-tap water normals
@@ -467,7 +464,7 @@ export function createWaterSimulation(
     hVar.minFilter = THREE.LinearFilter;
     hVar.magFilter = THREE.LinearFilter;
 
-    const { speed: cflSpeed } = clampWaveSpeedForCfl(1.25, config.cellSize, WATER_SIM_FIXED_DT);
+    const { speed: cflSpeed } = clampWaveSpeedForCfl(1.65, config.cellSize, WATER_SIM_FIXED_DT);
 
     Object.assign(fVar.material.uniforms, {
       uOrigin: { value: new THREE.Vector2(0, 0) },
@@ -493,7 +490,7 @@ export function createWaterSimulation(
       uResetAll: { value: 1 },
       uDt: { value: WATER_SIM_FIXED_DT },
       uWaveSpeed: { value: cflSpeed },
-      uDamping: { value: 0.72 },
+      uDamping: { value: 0.34 },
       uHasBaseFlow: { value: 0 },
       uImpulseCount: { value: 0 },
       uImpulses: { value: impulseVecs },
