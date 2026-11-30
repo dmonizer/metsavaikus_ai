@@ -58,6 +58,8 @@ export class LazyChunkBoundary extends React.Component<
 
   render() {
     if (this.state.error) {
+      const needsReload = /failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script failed|unable to preload css/i
+        .test(this.state.error.message);
       return (
         <div
           role="alertdialog"
@@ -73,10 +75,10 @@ export class LazyChunkBoundary extends React.Component<
             <div className="mt-4 flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={this.handleRetry}
+                onClick={needsReload ? () => window.location.reload() : this.handleRetry}
                 className="px-4 py-2 text-xs font-semibold rounded bg-[#3b5a42] hover:bg-[#4b7254] text-[#f4f7f2] border border-[#72997a] cursor-pointer"
               >
-                {t('lazy.retry')}
+                {t(needsReload ? 'lazy.reloadGame' : 'lazy.retry')}
               </button>
               {this.props.onClose && (
                 <button

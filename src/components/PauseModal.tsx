@@ -16,6 +16,7 @@ export interface PauseModalProps {
   onResolutionSliderChange: (nextScale: number) => void;
   onResolutionAutoReset: () => void;
   onQualityModeChange: (rawValue: string) => void;
+  onOpenControls: () => void;
   onResume: () => void;
   onNewMap: () => void;
   onRestart: () => void;
@@ -35,6 +36,7 @@ export function PauseModal({
   onResolutionSliderChange,
   onResolutionAutoReset,
   onQualityModeChange,
+  onOpenControls,
   onResume,
   onNewMap,
   onRestart,
@@ -106,6 +108,10 @@ export function PauseModal({
             className="w-full py-2.5 px-4 text-sm font-medium rounded bg-[#3b5a42] hover:bg-[#4b7254] text-[#f4f7f2] border border-[#6e9476] transition-colors cursor-pointer"
           >
             {t('pause.resume')}
+          </button>
+          <button type="button" onClick={onOpenControls}
+            className="w-full py-2.5 px-4 text-sm font-medium rounded bg-[#18231c] hover:bg-[#223127] text-[#dce7da] border border-white/12">
+            {t('gamepad.settings')}
           </button>
           <button
             type="button"

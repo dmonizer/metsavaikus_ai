@@ -1,0 +1,172 @@
+import { useEffect, useEffectEvent, useState, type RefObject } from 'react';
+import {
+  BACKPACK_ACTION_HOLD_MS, ButtonHold, GAMEPAD_BUTTONS, GamepadReader, getBackpackActionButton, getStandardGamepad,
+  OPTIONS_HOLD_BUTTON, resolveGamepadBindings, TOUCHPAD_BUTTON, TOUCHPAD_HOLD_BUTTON, type GamepadBindings,
+} from '../game/gamepadInput';
+import { showHoldFeedback } from './holdFeedback';
+
+const ACTION_FLASH_MS = 180;
+
+export function useGamepadMenu(
+  root: RefObject<HTMLDivElement | null>,
+  enabled: boolean,
+  bindings: GamepadBindings,
+  onBack: () => void,
+  onCaptureButton: ((button: number) => void) | null,
+): number {
+  const [buttonCount, setButtonCount] = useState(0);
+  const goBack = useEffectEvent(onBack);
+  const isCapturing = useEffectEvent(() => onCaptureButton !== null);
+  const captureInput = useEffectEvent((reader: GamepadReader) => {
+    if (!onCaptureButton) return false;
+    const button = GAMEPAD_BUTTONS.findIndex((label, index) => label && reader.wasPressed(index));
+    if (button >= 0) onCaptureButton(button);
+    return true;
+  });
+  const setConnection = useEffectEvent((count: number) => {
+    if (count !== buttonCount) setButtonCount(count);
+  });
+  const resolveBindings = useEffectEvent((hasTouchpad: boolean) => resolveGamepadBindings(bindings, hasTouchpad));
+
+  useEffect(() => {
+    const reader = new GamepadReader();
+    const actionHold = new ButtonHold();
+    let frame = 0;
+    let holdTarget: HTMLButtonElement | null = null;
+    let heldItemKey: string | undefined;
+    let flashUntil = 0;
+    let wasCapturing = false;
+
+    const clearAction = () => {
+      showHoldFeedback(holdTarget, 0);
+      actionHold.reset();
+      holdTarget = null;
+      heldItemKey = undefined;
+      flashUntil = 0;
+    };
+
+    const resetInput = () => {
+      reader.reset();
+      if (holdTarget) clearAction();
+    };
+
+    const poll = (now: number) => {
+      frame = requestAnimationFrame(poll);
+      const pad = document.hidden ? undefined : getStandardGamepad();
+      setConnection(pad?.buttons.length ?? 0);
+      if (!enabled || !pad || !document.hasFocus()) {
+        resetInput();
+        return;
+      }
+      const capture = isCapturing();
+      if (wasCapturing && !capture) resetInput();
+      wasCapturing = capture;
+      const activeBindings = resolveBindings(!!pad.buttons[TOUCHPAD_BUTTON]);
+      reader.update(pad, false, { bindings: activeBindings, now, capture });
+      if (!reader.pressed && !holdTarget) return;
+      if (captureInput(reader)) return;
+
+      const dialogs = root.current?.querySelectorAll<HTMLElement>('[aria-modal="true"]');
+      const scope = root.current?.querySelector('dialog[open]') ?? dialogs?.[dialogs.length - 1] ??
+        root.current?.querySelector('[data-testid="title-screen"], [data-testid="sleeping-overlay"]');
+      if (!scope) {
+        if (holdTarget) clearAction();
+        return;
+      }
+
+      const previousSlot = reader.wasPressed(4);
+      const nextSlot = reader.wasPressed(5);
+      if (previousSlot || nextSlot) {
+        const slots = Array.from(scope.querySelectorAll<HTMLButtonElement>('[data-gamepad-wheel-slot]'));
+        if (slots.length > 0) {
+          const selected = slots.findIndex((slot) => slot.getAttribute('aria-pressed') === 'true');
+          const next = selected < 0 ? 0 : (selected + (nextSlot ? 1 : -1) + slots.length) % slots.length;
+          clearAction();
+          slots[next].click();
+          slots[next].focus({ preventScroll: true });
+          return;
+        }
+      }
+
+      const back = activeBindings.pause;
+      if (reader.wasPressed(1) || (((back > 1 && back < 12) || back === TOUCHPAD_BUTTON || back === TOUCHPAD_HOLD_BUTTON || back === OPTIONS_HOLD_BUTTON) && reader.wasPressed(back))) {
+        clearAction();
+        goBack();
+        return;
+      }
+
+      const focused = document.activeElement;
+      const backpack = scope.hasAttribute('data-gamepad-backpack');
+      const primary = backpack ? scope.querySelector<HTMLButtonElement>('[data-gamepad-primary]') : null;
+      const usesPrimary = backpack && (!scope.contains(focused) || focused === primary ||
+        !!focused?.hasAttribute('data-gamepad-wheel-slot'));
+      const next = reader.wasPressed(13);
+      const previous = reader.wasPressed(12);
+      const increase = reader.wasPressed(15);
+      const decrease = reader.wasPressed(14);
+      const navigating = next || previous || increase || decrease;
+      const actionButton = getBackpackActionButton(activeBindings);
+      const actionPressed = reader.wasPressed(actionButton);
+      const target = usesPrimary && !navigating && primary && !primary.disabled ? primary : null;
+      if (holdTarget && (target !== holdTarget || target.dataset.gamepadPrimary !== heldItemKey)) {
+        clearAction();
+      }
+      if (target && actionPressed) {
+        holdTarget = target;
+        heldItemKey = target.dataset.gamepadPrimary;
+        flashUntil = 0;
+      }
+      if (holdTarget) {
+        const outcome = actionHold.update(reader.isHeld(actionButton), actionPressed, now, BACKPACK_ACTION_HOLD_MS);
+        if (outcome) flashUntil = now + ACTION_FLASH_MS;
+        showHoldFeedback(holdTarget, actionHold.progress, now < flashUntil);
+        if (outcome === 'complete') holdTarget.click();
+        if (!reader.isHeld(actionButton) && now >= flashUntil) clearAction();
+      }
+
+      const confirm = reader.wasPressed(0) && !usesPrimary;
+      if (!confirm && !navigating) return;
+      const controls = Array.from(scope.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), a[href], select:not(:disabled), input:is([type="checkbox"], [type="range"]):not(:disabled)',
+      )).filter((control) => control.getClientRects().length > 0 && !control.closest('[inert]'));
+      if (controls.length === 0) return;
+      const index = controls.findIndex((control) => control === document.activeElement);
+      const active = controls[index];
+      if (active instanceof HTMLSelectElement && (increase || decrease)) {
+        const direction = increase ? 1 : -1;
+        let option = active.selectedIndex + direction;
+        while (active.options[option]?.disabled) option += direction;
+        if (active.options[option]) {
+          active.selectedIndex = option;
+          if (!active.hasAttribute('data-gamepad-confirm')) {
+            active.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        }
+      } else if (active instanceof HTMLInputElement && active.type === 'range' && (increase || decrease)) {
+        if (increase) active.stepUp();
+        else active.stepDown();
+        active.dispatchEvent(new Event('input', { bubbles: true }));
+      } else if (confirm && active?.hasAttribute('data-gamepad-confirm')) {
+        active.dispatchEvent(new Event('change', { bubbles: true }));
+      } else if (confirm && active) {
+        active.click();
+      } else if (index < 0 || next || previous) {
+        const target = index < 0 ? (previous ? controls.length - 1 : 0)
+          : (index + (next ? 1 : -1) + controls.length) % controls.length;
+        controls[target].focus({ focusVisible: true });
+      }
+    };
+
+    window.addEventListener('blur', resetInput);
+    document.addEventListener('visibilitychange', resetInput);
+    frame = requestAnimationFrame(poll);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('blur', resetInput);
+      document.removeEventListener('visibilitychange', resetInput);
+      clearAction();
+    };
+  }, [enabled, root]);
+
+  return buttonCount;
+}

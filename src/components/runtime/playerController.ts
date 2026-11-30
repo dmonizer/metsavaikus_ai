@@ -1,3 +1,4 @@
+import type { NEUTRAL_GAMEPAD_INPUT } from '../../game/gamepadInput';
 import * as THREE from 'three';
 import { canClearHeightCollider } from '../../game/gameLogic';
 import {
@@ -372,7 +373,12 @@ export class PlayerController {
 
   step(
     dt: number,
-    opts: { noClip: boolean; moveSpeedMult: number }
+    opts: {
+      noClip: boolean;
+      moveSpeedMult: number;
+      gamepad: typeof NEUTRAL_GAMEPAD_INPUT;
+      gamepadJumpPressed: boolean;
+    }
   ): { locomotion: LocomotionState; jumped: boolean } {
     const { camera, keysHeld, keysJustPressed, sound, soundscape } = this.deps;
     const survival = this.deps.getSurvival();
@@ -427,10 +433,11 @@ export class PlayerController {
       this.pitch = THREE.MathUtils.clamp(this.pitch - 1.2 * dt, -Math.PI * 0.48, Math.PI * 0.48);
     }
 
-    const crouching = keysHeld.has('KeyC');
+    const crouching = keysHeld.has('KeyC') || opts.gamepad.crouch;
+    const sprintHeld = keysHeld.has('ShiftLeft') || keysHeld.has('ShiftRight') || opts.gamepad.sprint;
     const canSprint = survival.physicalTiredness < 94 && survival.energy > 5;
     const wantRun =
-      (keysHeld.has('ShiftLeft') || keysHeld.has('ShiftRight')) && !crouching && canSprint;
+      sprintHeld && !crouching && canSprint;
 
     const replayInput = this.replayWalkingInput?.(dt, this.pos.x, this.pos.z, this.yaw);
     if (replayInput) this.yaw = replayInput.yaw;
@@ -445,19 +452,23 @@ export class PlayerController {
       if (keysHeld.has('KeyS')) _move.sub(_fwd);
       if (keysHeld.has('KeyD')) _move.add(_right);
       if (keysHeld.has('KeyA')) _move.sub(_right);
+      if (_move.lengthSq() === 0) {
+        _move.addScaledVector(_fwd, -opts.gamepad.move.y);
+        _move.addScaledVector(_right, opts.gamepad.move.x);
+      }
+      _move.clampLength(0, 1);
     }
 
-    const moving = _move.lengthSq() > 0.01;
-    if (moving) _move.normalize();
+    const moving = _move.lengthSq() > 0;
 
     if (opts.noClip) {
-      const wantRunFly = keysHeld.has('ShiftLeft') || keysHeld.has('ShiftRight');
+      const wantRunFly = sprintHeld;
       const flySpeed = 11.5 * opts.moveSpeedMult * (wantRunFly ? 2.2 : 1.0);
       const vertSpeed = 8.5 * opts.moveSpeedMult * (wantRunFly ? 1.8 : 1.0);
       const prevX = this.pos.x;
       const prevZ = this.pos.z;
       this.pos.addScaledVector(_move, flySpeed * dt);
-      if (keysHeld.has('Space')) this.pos.y += vertSpeed * dt;
+      if (keysHeld.has('Space') || opts.gamepad.jump) this.pos.y += vertSpeed * dt;
       if (crouching) this.pos.y -= vertSpeed * dt;
       const limit = WORLD_HALF - 10;
       this.pos.x = THREE.MathUtils.clamp(this.pos.x, -limit, limit);
@@ -574,7 +585,7 @@ export class PlayerController {
     this.playerExertion += (targetExertion - this.playerExertion) * Math.min(1, exRate);
 
     let jumped = false;
-    if (keysJustPressed.has('Space') && this.onGround && !crouching && !isSwimming) {
+    if ((keysJustPressed.has('Space') || opts.gamepadJumpPressed) && this.onGround && !crouching && !isSwimming) {
       this.vel.y = 6.4;
       this.onGround = false;
       jumped = true;

@@ -159,6 +159,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
       data-nav-mode={navigationMode}
       data-explored-pct={discoveredPercent}
       role="dialog"
+      aria-modal="true"
       aria-label={t('fullMap.ariaLabel')}
       className="fixed inset-0 z-30 flex items-center justify-center bg-[#060a08]/78 px-4 py-4 pointer-events-auto"
       onClick={(e) => {

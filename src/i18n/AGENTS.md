@@ -11,3 +11,5 @@ React uses `useLanguage`; the imperative world uses `t` and `subscribeLanguage`.
 Run the localization tests and type checking. Check language switching during gameplay and inside affected modals when modifying displayed copy or subscription wiring.
 
 The title spinner uses the English and Estonian `title.loading.*` keys selected by the runtime stage.
+
+Controller settings and actions use the English and Estonian `gamepad.*` keys. Button legends come from the standard mapping in `gamepadInput.ts`.
