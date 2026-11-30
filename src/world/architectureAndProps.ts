@@ -26,6 +26,7 @@ import { SoundEngine } from './soundEngine';
 import { BoxCollider } from './spatialPhysics';
 import { clamp, getActiveBlueprint, getTerrainHeight, SWAMP_WATER_Y } from './terrainMath';
 import { createFreshwaterSystem } from './freshwaterMeshes';
+import { createSharedWaterReflectionController } from './waterReflection';
 import { createReflectiveBogWater } from './waterSurface';
 import type { WaterSimSharedUniforms } from './waterSimulation';
 import { SkyFrameState, WeatherId } from './weatherAndSky';
@@ -260,12 +261,21 @@ export function buildArchitectureAndProps(
     waterRadius = maxExtent + 24;
   }
 
+  // Single shared planar reflection controller reused dynamically across bog pools & freshwater lakes
+  const waterReflection = createSharedWaterReflectionController(isSoftwareGl, isLowPowerGpu);
+  resources.own(waterReflection);
+
   const bogWater = createReflectiveBogWater(
     bogWaterX,
     bogWaterZ,
     waterRadius,
     isSoftwareGl,
-    isLowPowerGpu
+    isLowPowerGpu,
+    {
+      shelters,
+      waterSimUniforms,
+      sharedReflection: waterReflection,
+    }
   );
   const swampWater = bogWater.mesh;
   swampWater.userData.debugLayer = 'water';
@@ -277,6 +287,8 @@ export function buildArchitectureAndProps(
   const freshwaterSystem = createFreshwaterSystem(bp.lakes, bp.streams, {
     shelters,
     waterSimUniforms,
+    sharedReflection: waterReflection,
+    isSoftwareGl,
   });
   resources.addComposite(freshwaterSystem.group, freshwaterSystem);
 
@@ -602,7 +614,7 @@ export function buildArchitectureAndProps(
     }),
     getStreamObstacles: () => freshwaterSystem.streamObstacles,
     renderWaterReflection: (renderer, renderScene, cam, enabled) =>
-      bogWater.renderReflection(renderer, renderScene, cam, enabled),
+      waterReflection.render(renderer, renderScene, cam, enabled),
     spawnMushroomAt: (x: number, z: number, species: MushroomSpecies) => {
       mushroomSystem.spawnMushroom(x, z, species);
       lightShadowsDirty = true;

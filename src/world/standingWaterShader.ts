@@ -1,0 +1,561 @@
+import * as THREE from 'three';
+import { ShelterGeometry, shelterShader } from './shelterGeometry';
+import { DEPTH_ENCODE_MIN, DEPTH_ENCODE_RANGE } from './waterDepthTexture';
+import {
+  createNeutralWaterSimUniforms,
+  type WaterSimSharedUniforms,
+} from './waterSimulation';
+import type { SkyFrameState, WeatherId } from './weatherAndSky';
+
+export type StandingWaterPresetId = 'bogPool' | 'freshwaterLake' | 'trailPuddle';
+
+export interface StandingWaterPresetConfig {
+  id: StandingWaterPresetId;
+  /** 1.0 for lakes & bog pools; strictly 0.0 for sheltered trail rainwater puddles. */
+  windWaveScale: number;
+  /** 1.0 for terrain-synced bog swash, moderate for lakes, 0.0 for puddles. */
+  swashScale: number;
+  /** World-space organic multi-octave shoreline jitter amplitude (meters). */
+  organicEdgeAmp: number;
+  rainRippleScale: number;
+  simNormalScale: number;
+  shallowColor: [number, number, number];
+  midColor: [number, number, number];
+  deepColor: [number, number, number];
+  foamTint: [number, number, number];
+  shallowDepthM: number;
+  deepDepthM: number;
+  /** Controls transparency of shallow margins (bog is tight & opaque, lakes/puddles show bed). */
+  minShallowAlpha: number;
+  maxBodyAlpha: number;
+  edgeFeatherM: number;
+  /** Reflection Fresnel floor & mirror boost. */
+  fresnelMin: number;
+  reflectionWeight: number;
+  depthWrite: boolean;
+}
+
+export const STANDING_WATER_PRESETS: Record<StandingWaterPresetId, StandingWaterPresetConfig> = {
+  bogPool: {
+    id: 'bogPool',
+    windWaveScale: 1.0,
+    swashScale: 1.0,
+    organicEdgeAmp: 0.018,
+    rainRippleScale: 1.0,
+    simNormalScale: 1.0,
+    shallowColor: [0.062, 0.031, 0.011],
+    midColor: [0.028, 0.014, 0.005],
+    deepColor: [0.013, 0.007, 0.003],
+    foamTint: [0.56, 0.46, 0.36],
+    shallowDepthM: 0.22,
+    deepDepthM: 0.95,
+    minShallowAlpha: 1.0,
+    maxBodyAlpha: 1.0,
+    edgeFeatherM: 0.036,
+    fresnelMin: 0.035,
+    reflectionWeight: 1.0,
+    depthWrite: true,
+  },
+  freshwaterLake: {
+    id: 'freshwaterLake',
+    windWaveScale: 1.0,
+    swashScale: 0.65,
+    organicEdgeAmp: 0.032,
+    rainRippleScale: 1.0,
+    simNormalScale: 1.0,
+    shallowColor: [0.072, 0.118, 0.092],
+    midColor: [0.036, 0.076, 0.074],
+    deepColor: [0.018, 0.048, 0.062],
+    foamTint: [0.68, 0.74, 0.72],
+    shallowDepthM: 0.55,
+    deepDepthM: 2.6,
+    minShallowAlpha: 0.74,
+    maxBodyAlpha: 0.97,
+    edgeFeatherM: 0.075,
+    fresnelMin: 0.04,
+    reflectionWeight: 0.94,
+    depthWrite: false,
+  },
+  trailPuddle: {
+    id: 'trailPuddle',
+    windWaveScale: 0.0,
+    swashScale: 0.0,
+    organicEdgeAmp: 0.025,
+    rainRippleScale: 1.15,
+    simNormalScale: 1.15,
+    shallowColor: [0.095, 0.074, 0.048],
+    midColor: [0.056, 0.044, 0.030],
+    deepColor: [0.034, 0.028, 0.020],
+    foamTint: [0.64, 0.58, 0.48],
+    shallowDepthM: 0.08,
+    deepDepthM: 0.28,
+    minShallowAlpha: 0.52,
+    maxBodyAlpha: 0.88,
+    edgeFeatherM: 0.045,
+    fresnelMin: 0.055,
+    reflectionWeight: 0.96,
+    depthWrite: false,
+  },
+};
+
+export interface StandingWaterMaterialOptions {
+  preset: StandingWaterPresetId;
+  waterY: number;
+  centerX: number;
+  centerZ: number;
+  radius: number;
+  depthTexture: THREE.Texture;
+  reflectionTexture: THREE.Texture;
+  shelters?: ShelterGeometry;
+  waterSimUniforms?: WaterSimSharedUniforms;
+  /** Optional dynamic vertical fill offset for future draining/filling puddles. */
+  fillOffset?: number;
+}
+
+export interface StandingWaterMaterialBundle {
+  material: THREE.ShaderMaterial;
+  textureMatrix: THREE.Matrix4;
+  preset: StandingWaterPresetConfig;
+  ownedTextures: THREE.Texture[];
+  updateEnvironment: (elapsed: number, skyState?: SkyFrameState, weather?: WeatherId) => void;
+  setFillOffset: (offsetMeters: number) => void;
+  dispose: () => void;
+}
+
+const STANDING_WATER_VERTEX = /* glsl */ `
+uniform float uWaterY;
+uniform float uFillOffset;
+uniform mat4 uTextureMatrix;
+
+varying vec3 vWorldPos;
+varying vec4 vReflClip;
+
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  wp.y = uWaterY + uFillOffset;
+  vWorldPos = wp.xyz;
+  vReflClip = uTextureMatrix * wp;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+const STANDING_WATER_FRAGMENT = /* glsl */ `
+${shelterShader}
+uniform float uTime;
+uniform float uWindStrength;
+uniform vec2 uWindDir;
+uniform float uRainIntensity;
+uniform float uFillOffset;
+
+uniform sampler2D uReflectionMap;
+uniform sampler2D uDepthMap;
+uniform float uHasReflection;
+
+uniform sampler2D uWaterSimHeight;
+uniform sampler2D uWaterSimField;
+uniform vec2 uWaterSimOrigin;
+uniform float uWaterSimSpan;
+uniform float uWaterSimEnabled;
+uniform float uWaterSimHasFlow;
+
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uSkyTop;
+uniform vec3 uSkyHorizon;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+
+uniform float uRadius;
+uniform vec2 uCenter;
+
+uniform float uWindWaveScale;
+uniform float uSwashScale;
+uniform float uOrganicEdgeAmp;
+uniform float uRainRippleScale;
+uniform float uSimNormalScale;
+uniform vec3 uShallowColor;
+uniform vec3 uMidColor;
+uniform vec3 uDeepColor;
+uniform vec3 uFoamTint;
+uniform float uShallowDepthM;
+uniform float uDeepDepthM;
+uniform float uMinShallowAlpha;
+uniform float uMaxBodyAlpha;
+uniform float uEdgeFeatherM;
+uniform float uFresnelMin;
+uniform float uReflectionWeight;
+uniform float uRimFadeMargin;
+uniform float uRimOuterMargin;
+
+varying vec3 vWorldPos;
+varying vec4 vReflClip;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+// Procedural expanding concentric raindrop ripples across standing water
+vec2 rainRippleGrad(vec2 p, float t) {
+  vec2 g = vec2(0.0);
+  for (int layer = 0; layer < 2; layer++) {
+    float scale = layer == 0 ? 1.55 : 2.35;
+    vec2 uv = p * scale + float(layer) * 19.7;
+    vec2 cell = floor(uv);
+    vec2 f = fract(uv) - 0.5;
+    float rnd = hash21(cell + float(layer) * 37.0);
+    float age = fract(t * (0.75 + rnd * 0.45) + rnd);
+    vec2 center = (vec2(hash21(cell + 13.1), hash21(cell + 71.7)) - 0.5) * 0.52;
+    vec2 d = f - center;
+    float r = length(d);
+    float ringR = age * 0.44;
+    float distRing = r - ringR;
+    float env = exp(-distRing * distRing * 155.0) * (1.0 - age) * smoothstep(0.0, 0.08, age);
+    float wave = cos(distRing * 42.0) * env;
+    g += (d / max(r, 0.001)) * wave;
+  }
+  return g;
+}
+
+void main() {
+  vec2 p = vWorldPos.xz;
+  vec3 toCam = cameraPosition - vWorldPos;
+  float dist = length(toCam);
+  vec3 viewDir = toCam / max(dist, 0.001);
+
+  float windNorm = clamp((uWindStrength - 0.14) / 2.15, 0.0, 1.35) * uWindWaveScale;
+  float t = uTime;
+
+  // Convex-safe Gaussian-smoothed signed depth map (shared across bog, lakes, and puddles)
+  vec2 depthUv = clamp((p - (uCenter - vec2(uRadius))) / (2.0 * uRadius), vec2(0.002), vec2(0.998));
+  vec2 depthSample = texture2D(uDepthMap, depthUv).rg;
+  float safeDepth = depthSample.r * ${DEPTH_ENCODE_RANGE.toFixed(3)} + (${DEPTH_ENCODE_MIN.toFixed(3)}) + uFillOffset;
+  float bodyDepth = depthSample.g * ${DEPTH_ENCODE_RANGE.toFixed(3)} + (${DEPTH_ENCODE_MIN.toFixed(3)}) + uFillOffset;
+
+  // Synchronized gentle shoreline swash (preserves exact bog wet-bank phase parity)
+  float swashFreq = mix(1.25, 2.25, clamp(windNorm, 0.0, 1.0));
+  float shorePhase = t * swashFreq
+    + sin(p.x * 0.27 + p.y * 0.19) * 1.65
+    + cos(p.x * 0.14 - p.y * 0.31) * 1.15;
+  float cyc = fract(shorePhase * 0.15915494);
+  float activeWave = smoothstep(0.0, 0.34, cyc) * (1.0 - smoothstep(0.34, 0.80, cyc));
+
+  // Strictly organic multi-octave shoreline jitter: eliminates straight lines & hard polygon angles
+  float nEdge1 = vnoise(p * 0.55 + vec2(3.1, -1.7)) - 0.5;
+  float nEdge2 = vnoise(p * 1.65 + vec2(-4.3, 2.9)) - 0.5;
+  float edgeCurve = (sin(p.x * 0.42 + p.y * 0.35) * 0.65 + cos(p.x * 0.91 - p.y * 0.77) * 0.35) * 0.018
+    + (nEdge1 * 0.70 + nEdge2 * 0.30) * uOrganicEdgeAmp;
+  float swashShift = (activeWave - 0.32) * mix(0.052, 0.105, clamp(windNorm, 0.0, 1.0)) * uSwashScale + edgeCurve;
+
+  float effDepth = safeDepth + swashShift;
+  float depth = max(bodyDepth + swashShift * 0.5, 0.0);
+
+  float rimDist = length(p - uCenter);
+  float rimMask = 1.0 - smoothstep(uRadius - uRimFadeMargin, uRadius - uRimOuterMargin, rimDist);
+  float edgeAlpha = smoothstep(-0.005, uEdgeFeatherM, effDepth) * rimMask;
+  if (edgeAlpha < 0.01) discard;
+
+  float shoreCalm = smoothstep(0.0, 0.24, depth);
+  float shoreBand = (1.0 - smoothstep(0.0, 0.36, depth)) * edgeAlpha;
+  float distFade = 1.0 - smoothstep(45.0, 195.0, dist);
+
+  // Sample live Phase 01/02 GPU simulation bubble (wakes, splashes, and stream-mouth inflow!)
+  vec2 simUv = (p - uWaterSimOrigin) / max(uWaterSimSpan, 0.001);
+  float simEdge = min(min(simUv.x, 1.0 - simUv.x), min(simUv.y, 1.0 - simUv.y));
+  float simFade = smoothstep(0.0, 0.10, simEdge) * uWaterSimEnabled;
+  vec2 clampedSimUv = clamp(simUv, vec2(0.003), vec2(0.997));
+  vec4 simH = simFade > 0.001 ? texture2D(uWaterSimHeight, clampedSimUv) : vec4(0.0);
+  vec4 simF = simFade > 0.001 ? texture2D(uWaterSimField, clampedSimUv) : vec4(0.0);
+
+  vec2 wd = normalize(uWindDir);
+  vec2 wdPerp = vec2(-wd.y, wd.x);
+
+  // Multi-directional wind swells & capillary chop (suppressed cleanly when uWindWaveScale == 0)
+  vec2 grad = vec2(0.0);
+  float waveCrest = 0.0;
+  if (uWindWaveScale > 0.001) {
+    vec2 d1 = normalize(wd + wdPerp * 0.16);
+    vec2 d2 = normalize(wd - wdPerp * 0.32);
+    vec2 d3 = normalize(wd * 0.82 + wdPerp * 0.57);
+    vec2 d4 = normalize(wd * 0.52 - wdPerp * 0.85);
+
+    float spd = mix(0.55, 2.45, clamp(windNorm, 0.0, 1.0));
+    float ph1 = dot(p, d1) * 0.88 - t * (1.30 * spd);
+    float ph2 = dot(p, d2) * 1.54 - t * (1.72 * spd);
+    float ph3 = dot(p, d3) * 2.90 - t * (2.38 * spd);
+    float ph4 = dot(p, d4) * 5.25 - t * (3.15 * spd);
+    float ph5 = dot(p, wd) * 9.50 - t * (4.25 * spd);
+
+    waveCrest = clamp(
+      (sin(ph1) * 0.52 + sin(ph2) * 0.30 + sin(ph3) * 0.18) * 0.5 + 0.5,
+      0.0,
+      1.0
+    ) * clamp(windNorm, 0.0, 1.25) * shoreCalm;
+
+    float swellScale = (0.0018 + windNorm * windNorm * 0.165) * shoreCalm * uWindWaveScale;
+    float chopScale = (0.001 + windNorm * 0.095) * (0.35 + 0.65 * distFade) * shoreCalm * uWindWaveScale;
+
+    grad +=
+      d1 * (cos(ph1) * 0.88 * swellScale) +
+      d2 * (cos(ph2) * 0.72 * swellScale) +
+      d3 * (cos(ph3) * 0.56 * chopScale) +
+      d4 * (cos(ph4) * 0.38 * chopScale) +
+      wd * (cos(ph5) * 0.24 * chopScale * distFade);
+  }
+
+  // Subtle calm shoreline lapping shimmer (scaled by uSwashScale -> 0 on trail puddles)
+  if (uSwashScale > 0.001) {
+    float lapWave = cos(effDepth * 28.0 - shorePhase * 1.35) * shoreBand
+      * mix(0.016, 0.036, clamp(windNorm, 0.0, 1.0)) * uSwashScale;
+    grad += vec2(sin(p.x * 1.2 + t * 0.9), cos(p.y * 1.2 - t * 0.85)) * lapWave;
+  }
+
+  // Stream-mouth inflow capillary ripples where a brook pours into a freshwater lake
+  float inflowSpeed = simFade * uWaterSimHasFlow * length(simF.gb);
+  if (inflowSpeed > 0.04) {
+    vec2 inDir = simF.gb / max(length(simF.gb), 0.001);
+    float inflowWave = sin(dot(p, inDir) * 7.5 - t * (3.2 + inflowSpeed * 2.5));
+    grad += inDir * (inflowWave * clamp(inflowSpeed * 0.045, 0.0, 0.08));
+  }
+
+  // Shelter-occluded procedural raindrop ripples across all standing water
+  if (uRainIntensity > 0.02 && dist < 42.0) {
+    if (!shelterContains(vWorldPos, 0.0, true)) {
+      float rainFade = (1.0 - smoothstep(14.0, 42.0, dist)) * uRainIntensity * uRainRippleScale;
+      grad += rainRippleGrad(p, t) * (0.095 * rainFade);
+    }
+  }
+
+  // Live Phase 01 GPU wake/splash heightfield gradient (bends planar reflections & sun glints!)
+  vec2 simGrad = simH.ba * (uSimNormalScale * simFade);
+  grad += simGrad;
+
+  vec3 nrm = normalize(vec3(-grad.x, 1.0, -grad.y));
+
+  // Physical Schlick Fresnel
+  float ndv = clamp(dot(nrm, viewDir), 0.0, 1.0);
+  float f1 = 1.0 - ndv;
+  float f2 = f1 * f1;
+  float f5 = f2 * f2 * f1;
+  float grazingFactor = smoothstep(0.18, 0.78, f1);
+  float distMirrorBoost = smoothstep(4.5, 22.0, dist);
+  float calmBoost = (1.0 - smoothstep(0.0, 0.35, windNorm)) * 0.28 * grazingFactor * (0.45 + 0.55 * distMirrorBoost);
+  float fresnel = clamp(
+    uFresnelMin + calmBoost + (0.91 - calmBoost * 0.35) * f5 + 0.06 * f2 * distMirrorBoost,
+    uFresnelMin,
+    0.95
+  );
+
+  // Analytical sky & forest treeline fallback
+  vec3 reflDir = reflect(-viewDir, nrm);
+  float reflElev = clamp(reflDir.y, 0.0, 1.0);
+  vec3 skyFallback = mix(uSkyHorizon * 0.94, uSkyTop, smoothstep(0.0, 0.58, reflElev));
+  float treeBand = smoothstep(0.02, 0.22, reflElev);
+  skyFallback *= mix(vec3(0.32, 0.42, 0.36), vec3(1.0), treeBand);
+
+  vec3 reflCol = skyFallback;
+  if (uHasReflection > 0.5 && vReflClip.w > 0.001) {
+    vec2 baseUv = vReflClip.xy / vReflClip.w;
+    // Respond to BOTH wind swells AND live GPU wake/splash/rain slopes (even in dead-calm puddles!)
+    float simDistort = clamp(length(simGrad) * 0.16, 0.0, 0.14);
+    float rainDistort = uRainIntensity * 0.018;
+    float distortMag = max(mix(0.008, 0.125, clamp(windNorm, 0.0, 1.0)), max(simDistort, rainDistort));
+    vec2 uvDistort = vec2(nrm.x, nrm.z * 0.75) * distortMag / (0.35 + dist * 0.015);
+    vec2 sampleUv = baseUv + uvDistort;
+    vec2 clampedUv = clamp(sampleUv, vec2(0.004), vec2(0.996));
+    vec3 planarCol = texture2D(uReflectionMap, clampedUv).rgb;
+
+    if (windNorm > 0.30) {
+      float blurAmt = (windNorm - 0.30) * 0.0046;
+      vec3 pA = texture2D(uReflectionMap, clamp(clampedUv + vec2(0.0, blurAmt), vec2(0.004), vec2(0.996))).rgb;
+      vec3 pB = texture2D(uReflectionMap, clamp(clampedUv - vec2(0.0, blurAmt), vec2(0.004), vec2(0.996))).rgb;
+      planarCol = planarCol * 0.5 + (pA + pB) * 0.25;
+    }
+
+    float edgeX = smoothstep(0.0, 0.05, sampleUv.x) * smoothstep(1.0, 0.95, sampleUv.x);
+    float edgeY = smoothstep(0.0, 0.05, sampleUv.y) * smoothstep(1.0, 0.95, sampleUv.y);
+    float validMask = clamp(edgeX * edgeY, 0.0, 1.0);
+    reflCol = mix(skyFallback, planarCol, validMask);
+  }
+
+  // Preset-driven depth absorption (humic bog vs clear lake vs shallow muddy puddle)
+  float shallowMix = smoothstep(0.015, max(0.03, uShallowDepthM), depth);
+  float deepMix = smoothstep(max(0.04, uShallowDepthM * 0.9), max(0.1, uDeepDepthM), depth);
+  vec3 waterBody = mix(uShallowColor, uMidColor, shallowMix);
+  waterBody = mix(waterBody, uDeepColor, deepMix);
+  waterBody += uSkyHorizon * (0.008 * (1.0 - deepMix * 0.72));
+
+  float troughShade = mix(1.0, 0.76 + 0.32 * waveCrest, clamp(windNorm, 0.0, 1.0));
+  vec3 col = mix(waterBody * troughShade, reflCol, fresnel * uReflectionWeight);
+
+  // Crisp solar specular sparkles across swells, rain, and live wakes
+  float sunVis = smoothstep(0.02, 0.22, uSunDir.y);
+  if (sunVis > 0.005) {
+    vec3 halfVec = normalize(uSunDir + viewDir);
+    float ndh = max(dot(nrm, halfVec), 0.0);
+    float roughBoost = clamp(windNorm + length(simGrad) * 0.55, 0.0, 1.0);
+    float specPower = mix(260.0, 68.0, roughBoost);
+    float spec = pow(ndh, specPower) * mix(1.8, 1.4, roughBoost) * sunVis;
+    float broadSpec = pow(ndh, 22.0) * (0.08 + roughBoost * 0.16) * sunVis;
+    col += uSunColor * (spec + broadSpec);
+  }
+
+  // Organic shoreline meniscus, wind crests/shore foam, and live sim wake/inflow foam
+  float meniscus = smoothstep(-0.004, 0.018, effDepth) * (1.0 - smoothstep(0.018, 0.068, effDepth));
+  float calmMeniscus = meniscus * (0.08 + (0.03 + 0.11 * activeWave) * uSwashScale);
+  float foamNoise = sin(p.x * 4.8 + p.y * 3.1 - t * 2.2) * cos(p.x * 2.9 - p.y * 5.4 + t * 1.7);
+  float crestFoam = smoothstep(0.56, 0.90, waveCrest + foamNoise * 0.18)
+    * smoothstep(0.42, 1.15, windNorm) * 0.36 * uWindWaveScale;
+  float shoreRipple = smoothstep(0.01, 0.15, depth) * (1.0 - smoothstep(0.15, 0.34, depth));
+  float shoreFoam = shoreRipple * (0.45 + 0.55 * sin(dot(p, wd) * 5.0 - t * 2.8))
+    * smoothstep(0.22, 0.95, windNorm) * 0.24 * uWindWaveScale;
+  float liveWakeFoam = simF.a * simFade * 0.52;
+  vec3 foamCol = mix(uFoamTint, uSkyHorizon * 0.88, 0.38);
+  col = mix(col, foamCol, clamp(calmMeniscus + crestFoam + shoreFoam + liveWakeFoam, 0.0, 0.55));
+
+  // Exponential distance fog matching Three.js FogExp2
+  float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+  col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+  float bodyAlpha = mix(uMinShallowAlpha, uMaxBodyAlpha, clamp(deepMix + fresnel * 0.22, 0.0, 1.0));
+  float finalAlpha = clamp(edgeAlpha * bodyAlpha, 0.0, 1.0);
+
+  gl_FragColor = vec4(col, finalAlpha);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+export function createStandingWaterMaterial(
+  options: StandingWaterMaterialOptions
+): StandingWaterMaterialBundle {
+  const preset = STANDING_WATER_PRESETS[options.preset];
+  const textureMatrix = new THREE.Matrix4();
+  const ownedTextures: THREE.Texture[] = [];
+
+  let shelterUniforms: ShelterGeometry['uniforms'];
+  if (options.shelters) {
+    shelterUniforms = options.shelters.uniforms;
+  } else {
+    const emptyData = new THREE.DataTexture(new Float32Array(12), 3, 1, THREE.RGBAFormat, THREE.FloatType);
+    const emptyCells = new THREE.DataTexture(new Float32Array(2), 1, 1, THREE.RGFormat, THREE.FloatType);
+    ownedTextures.push(emptyData, emptyCells);
+    shelterUniforms = {
+      uShelterData: { value: emptyData },
+      uShelterCount: { value: 0 },
+      uShelterCells: { value: emptyCells },
+    };
+  }
+
+  let simUniforms = options.waterSimUniforms;
+  if (!simUniforms) {
+    const neutral = createNeutralWaterSimUniforms();
+    ownedTextures.push(neutral.uniforms.uWaterSimHeight.value);
+    simUniforms = neutral.uniforms;
+  }
+
+  const rimFadeMargin =
+    options.preset === 'bogPool'
+      ? 10.0
+      : Math.min(8.0, Math.max(2.5, options.radius * 0.16));
+  const rimOuterMargin =
+    options.preset === 'bogPool'
+      ? 1.5
+      : Math.min(1.5, options.radius * 0.04);
+
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uWaterY: { value: options.waterY },
+      uFillOffset: { value: options.fillOffset ?? 0 },
+      uWindStrength: { value: 0.45 },
+      uWindDir: { value: new THREE.Vector2(0.84, 0.54).normalize() },
+      uRainIntensity: { value: 0.0 },
+      uReflectionMap: { value: options.reflectionTexture },
+      uDepthMap: { value: options.depthTexture },
+      uTextureMatrix: { value: textureMatrix },
+      uHasReflection: { value: 0.0 },
+      uSunDir: { value: new THREE.Vector3(0.5, 0.55, 0.35).normalize() },
+      uSunColor: { value: new THREE.Color(0xfff1d6) },
+      uSkyTop: { value: new THREE.Color(0x285d96) },
+      uSkyHorizon: { value: new THREE.Color(0xb9d1df) },
+      uFogColor: { value: new THREE.Color(0xb9d1df) },
+      uFogDensity: { value: 0.0065 },
+      uRadius: { value: options.radius },
+      uCenter: { value: new THREE.Vector2(options.centerX, options.centerZ) },
+      uWindWaveScale: { value: preset.windWaveScale },
+      uSwashScale: { value: preset.swashScale },
+      uOrganicEdgeAmp: { value: preset.organicEdgeAmp },
+      uRainRippleScale: { value: preset.rainRippleScale },
+      uSimNormalScale: { value: preset.simNormalScale },
+      uShallowColor: { value: new THREE.Color(...preset.shallowColor) },
+      uMidColor: { value: new THREE.Color(...preset.midColor) },
+      uDeepColor: { value: new THREE.Color(...preset.deepColor) },
+      uFoamTint: { value: new THREE.Color(...preset.foamTint) },
+      uShallowDepthM: { value: preset.shallowDepthM },
+      uDeepDepthM: { value: preset.deepDepthM },
+      uMinShallowAlpha: { value: preset.minShallowAlpha },
+      uMaxBodyAlpha: { value: preset.maxBodyAlpha },
+      uEdgeFeatherM: { value: preset.edgeFeatherM },
+      uFresnelMin: { value: preset.fresnelMin },
+      uReflectionWeight: { value: preset.reflectionWeight },
+      uRimFadeMargin: { value: rimFadeMargin },
+      uRimOuterMargin: { value: rimOuterMargin },
+      ...shelterUniforms,
+      ...simUniforms,
+    },
+    vertexShader: STANDING_WATER_VERTEX,
+    fragmentShader: STANDING_WATER_FRAGMENT,
+    transparent: true,
+    depthWrite: preset.depthWrite,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+
+  let rainSmoothed = 0;
+
+  return {
+    material,
+    textureMatrix,
+    preset,
+    ownedTextures,
+    updateEnvironment: (elapsed: number, skyState?: SkyFrameState, weather?: WeatherId) => {
+      material.uniforms.uTime.value = elapsed;
+      const targetRain = weather === 'storm' ? 1.0 : weather === 'rain' ? 0.65 : 0.0;
+      rainSmoothed += (targetRain - rainSmoothed) * 0.12;
+      material.uniforms.uRainIntensity.value = rainSmoothed;
+      const windAngle = 0.56 + Math.sin(elapsed * 0.018) * 0.22;
+      material.uniforms.uWindDir.value.set(Math.cos(windAngle), Math.sin(windAngle));
+
+      if (skyState) {
+        material.uniforms.uWindStrength.value = skyState.windStrength;
+        material.uniforms.uSunDir.value.copy(skyState.sunDir);
+        material.uniforms.uSunColor.value.copy(skyState.sunColor);
+        material.uniforms.uSkyTop.value.copy(skyState.skyTopColor);
+        material.uniforms.uSkyHorizon.value.copy(skyState.skyHorizonColor);
+        material.uniforms.uFogColor.value.copy(skyState.skyHorizonColor);
+        material.uniforms.uFogDensity.value = skyState.fogDensity;
+      }
+    },
+    setFillOffset: (offsetMeters: number) => {
+      material.uniforms.uFillOffset.value = Number.isFinite(offsetMeters) ? offsetMeters : 0;
+    },
+    dispose: () => {
+      material.dispose();
+      for (const tex of ownedTextures) tex.dispose();
+    },
+  };
+}

@@ -1,0 +1,221 @@
+import * as THREE from 'three';
+import { getStreamSampleAt, getTerrainHeight, SWAMP_WATER_Y } from './terrainMath';
+import type { LakeBlueprint } from './worldBlueprint';
+
+export const DEPTH_ENCODE_MIN = -0.65;
+export const DEPTH_ENCODE_RANGE = 2.55;
+
+export interface SmoothDepthTextureOptions {
+  centerX: number;
+  centerZ: number;
+  radius: number;
+  size: number;
+  /** Distance inward from `radius` over which depth tapers down to DEPTH_ENCODE_MIN. */
+  rimFadeMargin?: number;
+  /** Margin from outer edge where rim fade reaches 0. */
+  rimOuterMargin?: number;
+  /** Signed water depth in meters (positive = submerged, negative = dry land). */
+  sampleDepth: (wx: number, wz: number) => number;
+}
+
+/**
+ * Builds an elliptical water disc mapping [-1, 1]^2 cleanly to a unit circle of `radius`.
+ */
+export function buildWaterDiscGeometry(
+  radius: number,
+  segments: number
+): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(2, 2, segments, segments);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+
+  for (let i = 0; i < pos.count; i++) {
+    const u = pos.getX(i);
+    const v = pos.getY(i);
+    const dx = u * Math.sqrt(Math.max(0, 1 - 0.5 * v * v));
+    const dz = v * Math.sqrt(Math.max(0, 1 - 0.5 * u * u));
+    pos.setXYZ(i, dx * radius, 0, -dz * radius);
+  }
+
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
+ * Bakes a convex-safe, Gaussian-smoothed signed water depth map across any standing-water basin
+ * (bog pools, freshwater lakes, or trail rainwater puddles) so shoreline contours are always
+ * organically curved with zero pointy polygon facets or Z-clipping on convex spits.
+ * - R channel: convex-safe smoothed depth (shoreline edge alpha & terrain wet-bank sync)
+ * - G channel: smoothed basin depth (optical depth attenuation)
+ */
+export function buildSmoothWaterDepthTexture(
+  options: SmoothDepthTextureOptions
+): THREE.DataTexture {
+  const {
+    centerX,
+    centerZ,
+    radius,
+    size,
+    rimFadeMargin = 10,
+    rimOuterMargin = 1.5,
+    sampleDepth,
+  } = options;
+
+  const count = size * size;
+  const raw = new Float32Array(count);
+  const tmp = new Float32Array(count);
+  const blurred = new Float32Array(count);
+  const eroded = new Float32Array(count);
+  const safeSmooth = new Float32Array(count);
+  const span = radius * 2;
+  const invDenom = 1 / Math.max(1, size - 1);
+
+  const rimStart = Math.max(0, radius - rimFadeMargin);
+  const rimSpan = Math.max(1, radius - rimOuterMargin - rimStart);
+
+  for (let iz = 0; iz < size; iz++) {
+    const wz = centerZ - radius + iz * invDenom * span;
+    const dz = wz - centerZ;
+    const row = iz * size;
+    for (let ix = 0; ix < size; ix++) {
+      const wx = centerX - radius + ix * invDenom * span;
+      const dx = wx - centerX;
+      let d = sampleDepth(wx, wz);
+      const r = Math.hypot(dx, dz);
+      if (r > rimStart) {
+        const t = Math.min(1, (r - rimStart) / rimSpan);
+        const rimFade = 1 - t * t * (3 - 2 * t);
+        d = DEPTH_ENCODE_MIN + (d - DEPTH_ENCODE_MIN) * rimFade;
+      }
+      raw[row + ix] = d;
+    }
+  }
+
+  const w0 = 0.32;
+  const w1 = 0.22;
+  const w2 = 0.12;
+  const blurPass = (src: Float32Array, dst: Float32Array) => {
+    for (let iz = 0; iz < size; iz++) {
+      const row = iz * size;
+      for (let ix = 0; ix < size; ix++) {
+        const xm2 = Math.max(0, ix - 2);
+        const xm1 = Math.max(0, ix - 1);
+        const xp1 = Math.min(size - 1, ix + 1);
+        const xp2 = Math.min(size - 1, ix + 2);
+        tmp[row + ix] =
+          src[row + xm2] * w2 +
+          src[row + xm1] * w1 +
+          src[row + ix] * w0 +
+          src[row + xp1] * w1 +
+          src[row + xp2] * w2;
+      }
+    }
+    for (let iz = 0; iz < size; iz++) {
+      const zm2 = Math.max(0, iz - 2) * size;
+      const zm1 = Math.max(0, iz - 1) * size;
+      const z0 = iz * size;
+      const zp1 = Math.min(size - 1, iz + 1) * size;
+      const zp2 = Math.min(size - 1, iz + 2) * size;
+      for (let ix = 0; ix < size; ix++) {
+        dst[z0 + ix] =
+          tmp[zm2 + ix] * w2 +
+          tmp[zm1 + ix] * w1 +
+          tmp[z0 + ix] * w0 +
+          tmp[zp1 + ix] * w1 +
+          tmp[zp2 + ix] * w2;
+      }
+    }
+  };
+
+  blurPass(raw, blurred);
+
+  for (let i = 0; i < count; i++) {
+    eroded[i] = Math.min(blurred[i], raw[i] - 0.014);
+  }
+  blurPass(eroded, safeSmooth);
+
+  const bytes = new Uint8Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    const normSafe = Math.max(0, Math.min(1, (safeSmooth[i] - DEPTH_ENCODE_MIN) / DEPTH_ENCODE_RANGE));
+    const normBody = Math.max(0, Math.min(1, (blurred[i] - DEPTH_ENCODE_MIN) / DEPTH_ENCODE_RANGE));
+    const b = i * 4;
+    bytes[b] = Math.round(normSafe * 255);
+    bytes[b + 1] = Math.round(normBody * 255);
+    bytes[b + 2] = bytes[b];
+    bytes[b + 3] = 255;
+  }
+
+  const tex = new THREE.DataTexture(bytes, size, size, THREE.RGBAFormat);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function decodeSmoothDepthByte(byte: number): number {
+  return (byte / 255) * DEPTH_ENCODE_RANGE + DEPTH_ENCODE_MIN;
+}
+
+export function buildSmoothBogDepthTexture(
+  centerX: number,
+  centerZ: number,
+  radius: number,
+  size: number
+): THREE.DataTexture {
+  return buildSmoothWaterDepthTexture({
+    centerX,
+    centerZ,
+    radius,
+    size,
+    rimFadeMargin: 10,
+    rimOuterMargin: 1.5,
+    sampleDepth: (wx, wz) => SWAMP_WATER_Y - getTerrainHeight(wx, wz),
+  });
+}
+
+export function computeFreshwaterLakeRadius(lake: LakeBlueprint): number {
+  return Math.max(lake.rx, lake.rz) * (1.22 + lake.wobbleAmp * 1.65);
+}
+
+/**
+ * Bakes a smooth signed-depth texture for a freshwater lake while preserving exact
+ * stream-mouth depth continuity where incoming woodland brooks merge into the shoreline.
+ */
+export function buildSmoothLakeDepthTexture(
+  lake: LakeBlueprint,
+  isSoftwareGl = false
+): { texture: THREE.DataTexture; radius: number; size: number } {
+  const radius = computeFreshwaterLakeRadius(lake);
+  const size = isSoftwareGl ? 96 : radius <= 40 ? 128 : 256;
+  const rimFadeMargin = Math.min(8, Math.max(2.5, radius * 0.16));
+  const rimOuterMargin = Math.min(1.5, radius * 0.04);
+
+  const texture = buildSmoothWaterDepthTexture({
+    centerX: lake.x,
+    centerZ: lake.z,
+    radius,
+    size,
+    rimFadeMargin,
+    rimOuterMargin,
+    sampleDepth: (wx, wz) => {
+      const groundY = getTerrainHeight(wx, wz);
+      let depth = lake.waterY - groundY;
+      const st = getStreamSampleAt(wx, wz);
+      if (
+        st &&
+        st.progress > 0.86 &&
+        st.dist < st.halfWidth + 1.4 &&
+        Math.abs(st.waterY - lake.waterY) < 0.22
+      ) {
+        const mouthBlend = 1 - Math.min(1, st.dist / (st.halfWidth + 1.4));
+        depth = Math.max(depth, st.depth * mouthBlend);
+      }
+      return depth;
+    },
+  });
+
+  return { texture, radius, size };
+}
