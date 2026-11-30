@@ -1,5 +1,180 @@
 import type { SoundDefinition } from '../../soundscape/types';
 
+/*
+ * ============================================================================
+ * SoundDefinition Reference & Examples (see src/soundscape/types.ts)
+ * ============================================================================
+ *
+ * Shared input formats:
+ *   DurationInput : number (ms) | string ('250ms' | '3s' | '5m' | '1h')
+ *   DistanceInput : number (m)  | string ('15m' | '1.5km')
+ *   RangeInput    : number | [min, max]
+ *   ClockDomain   : 'simulation' | 'real'
+ *   BusId         : 'master' | 'environment' | 'environment.ambience'
+ *                 | 'environment.weather' | 'environment.weather.rain'
+ *                 | 'environment.weather.wind' | 'environment.weather.thunder'
+ *                 | 'environment.water' | 'environment.wildlife'
+ *                 | 'environment.wildlife.birds' | 'environment.wildlife.mammals'
+ *                 | 'environment.wildlife.insects' | 'player' | 'player.movement'
+ *                 | 'player.breathing' | 'player.vocalisation' | 'player.equipment'
+ *                 | 'objects' | 'weapons' | 'music' | 'ui'
+ *   FeatureType   : 'river' | 'bog' | 'water' | 'road' | 'village' | 'campfire' | 'shelter'
+ *   WeatherType   : 'clear' | 'mist' | 'cloudy' | 'rain' | 'light_rain' | 'storm'
+ *   BiomeId       : 'village' | 'abandoned' | 'island' | 'swamp' | 'road'
+ *                 | 'thicket' | 'forest' | 'meadow' | 'marsh'
+ *   SurfaceMaterial: 'forest_floor' | 'grass' | 'gravel' | 'soil' | 'mud' | 'wood'
+ *                 | 'wooden_boardwalk' | 'wooden_floor' | 'decrepit_wooden_floor'
+ *                 | 'stone' | 'concrete' | 'metal' | 'glass' | 'snow' | 'ice' | 'water'
+ *   GaitType      : 'walk' | 'run' | 'sprint' | 'crouch' | 'wade' | 'swim' | 'jump' | 'land' | 'slide'
+ *
+ * ----------------------------------------------------------------------------
+ * Example 1: Full kitchen-sink reference showing EVERY field & option
+ * ----------------------------------------------------------------------------
+ * {
+ *   id: 'example_full_sound',              // REQUIRED (string, unique across SOUNDSCAPE_SOUNDS)
+ *   extends: 'base_sound_id',              // OPTIONAL (string: inherit & deep-merge another SoundDefinition id)
+ *   $remove: ['schedule', 'limits'],       // OPTIONAL (string[]: top-level keys to delete from parent when using extends)
+ *   bus: 'environment.wildlife.birds',     // REQUIRED (BusId from buses.ts; inherits if omitted when using extends)
+ *
+ *   trigger: {                             // REQUIRED
+ *     type: 'stochastic',                  // REQUIRED: 'event' | 'scheduled' | 'stochastic' | 'continuous' | 'repeating' | 'state_driven'
+ *     event: 'water.impact.stone',         // OPTIONAL (string: single event name; used when type === 'event')
+ *     events: ['water.impact.stone', 'water.impact.wood'], // OPTIONAL (string[]: multiple event names; used when type === 'event')
+ *   },
+ *
+ *   assets: [                              // REQUIRED (PlaybackAssetRef[]; assetId must exist in assets.ts)
+ *     { assetId: 'distant-water-splash', weight: 0.7 }, // assetId: REQUIRED (string), weight: OPTIONAL (number, default 1)
+ *     { assetId: 'proc_water_plunge_splash', weight: 0.3 },
+ *   ],
+ *
+ *   playback: {                            // REQUIRED (object; all inner fields are OPTIONAL)
+ *     volume: [0.35, 0.75],                // OPTIONAL (RangeInput, 0..1+ gain)
+ *     pitch: [0.92, 1.08],                 // OPTIONAL (RangeInput, playbackRate / pitch multiplier)
+ *     speed: [0.95, 1.05],                 // OPTIONAL (RangeInput, playback speed multiplier)
+ *     loop: {                              // OPTIONAL (repeat / looping policy)
+ *       count: 'infinite',                 //   OPTIONAL (number | 'infinite'; omit or 1 for one-shot)
+ *       pause: ['2s', '6s'],               //   OPTIONAL ([DurationInput, DurationInput] gap between repeats)
+ *       preserveOffsetOnResume: true,      //   OPTIONAL (boolean: resume long loop from previous offset)
+ *     },
+ *     fadeInMs: 400,                       // OPTIONAL (DurationInput)
+ *     fadeOutMs: '1.2s',                   // OPTIONAL (DurationInput)
+ *     crossfadeMs: 600,                    // OPTIONAL (DurationInput)
+ *     onConditionLost: 'fade_out',         // OPTIONAL: 'finish' | 'fade_out' | 'crossfade' | 'pause' | 'stop_immediately'
+ *     priority: 50,                        // OPTIONAL (number, higher wins under concurrency limits)
+ *     maxInstances: 3,                     // OPTIONAL (number, max concurrent voices for this sound)
+ *     concurrencyPolicy: 'replace_oldest', // OPTIONAL: 'allow' | 'reject_new' | 'restart' | 'replace_oldest'
+ *                                          //         | 'replace_quietest' | 'replace_lowest_priority' | 'queue' | 'virtualise'
+ *     selection: 'shuffle_bag',            // OPTIONAL: 'weighted' | 'random' | 'sequential' | 'shuffle_bag'
+ *     avoidConsecutiveRepetition: true,    // OPTIONAL (boolean)
+ *     maxQueueAgeMs: '200ms',              // OPTIONAL (DurationInput, used with concurrencyPolicy: 'queue')
+ *     isLongGaitLoop: false,               // OPTIONAL (boolean: marks long continuous footstep/gait loops)
+ *   },
+ *
+ *   spatial: {                             // REQUIRED
+ *     mode: 'world',                       // REQUIRED: 'non_spatial' | 'world' | 'listener_relative' | 'player_attached'
+ *                                          //         | 'moving_entity' | 'linear_feature' | 'area' | 'volume' | 'generated_point'
+ *     attenuation: 'inverse_distance',     // OPTIONAL: 'none' | 'inverse_distance' | 'linear'
+ *     referenceDistanceM: '5m',            // OPTIONAL (DistanceInput)
+ *     maximumDistanceM: 90,                // OPTIONAL (DistanceInput)
+ *     rolloffFactor: 1.0,                  // OPTIONAL (number)
+ *     occlusion: true,                     // OPTIONAL (boolean: shelter/wall ray occlusion)
+ *     environmentalAcoustics: true,        // OPTIONAL (boolean: interior/tent roof/wall filtering & reverb)
+ *     doppler: false,                      // OPTIONAL (boolean)
+ *     spawnDistanceM: ['12m', '45m'],      // OPTIONAL ([DistanceInput, DistanceInput] for stochastic/generated world spawns)
+ *     elevationOffsetM: [2, 12],           // OPTIONAL (RangeInput: vertical spawn offset in meters, e.g. tree canopy)
+ *     onFeature: 'water',                  // OPTIONAL (FeatureType: anchor generated point onto nearest feature)
+ *     attachTo: 'campfire',                // OPTIONAL (string: named runtime emitter anchor)
+ *   },
+ *
+ *   conditions: {                          // OPTIONAL (ConditionNode; supports recursive all / any / not)
+ *     all: [                               // OPTIONAL (ConditionNode[]: every child must match)
+ *       { 'weather.type': { in: ['clear', 'cloudy', 'light_rain'] } },
+ *       { 'weather.windSpeed': { between: [0, 0.8] } },
+ *       { 'astronomy.is_night': false },
+ *       { 'listener.underwater': false },
+ *       { 'listener.biome': { not_in: ['village'] } },
+ *       { 'listener.distanceToFeature': { type: 'water', lte: '40m' } }, // DistanceToFeatureCondition: gt | gte | lt | lte
+ *       { 'player.activity': { ne: 'sleeping' } },
+ *       { any: [{ 'structure.enclosure': { lt: 0.5 } }, { 'structure.has_roof': false }] }, // OPTIONAL (ConditionNode[])
+ *       { not: { 'weather.type': 'storm' } },                                               // OPTIONAL (ConditionNode)
+ *     ],
+ *     time: {                              // OPTIONAL (TimeConditionDef: 'HH:MM' 24h strings, may cross midnight)
+ *       from: '04:30',                     //   OPTIONAL ('HH:MM')
+ *       to: '21:00',                       //   OPTIONAL ('HH:MM')
+ *       windows: [['04:30', '09:00'], { from: '18:00', to: '21:00' }], // OPTIONAL (Array<[from, to] | { from, to }>)
+ *     },
+ *     custom: {                            // OPTIONAL ({ name: string, params?: Record<string, unknown> })
+ *       name: 'myCustomEvaluator',
+ *       params: { threshold: 0.5 },
+ *     },
+ *     durationMs: '2s',                    // OPTIONAL (DurationInput: condition must stay true for this long)
+ *     hysteresisMs: '1s',                  // OPTIONAL (DurationInput: hold true briefly after becoming false)
+ *     // Comparison operators for any context path lookup:
+ *     //   literal value (exact eq) OR { eq, ne, gt, gte, lt, lte, in, not_in, between: [min, max], within: DurationInput }
+ *   },
+ *
+ *   schedule: {                            // OPTIONAL (ScheduleDef: used with 'stochastic' | 'scheduled' | 'repeating')
+ *     occurrencesPerWindow: [1, 3],        // OPTIONAL ([min, max] scheduled occurrences per active window)
+ *     interval: ['2m', '8m'],              // OPTIONAL ([DurationInput, DurationInput] between attempts/repeats)
+ *     ratePerMinute: 0.4,                  // OPTIONAL (number, Poisson-like attempt rate per minute)
+ *     probabilityPerAttempt: 0.5,          // OPTIONAL (number 0..1)
+ *     initialDelay: '10s',                 // OPTIONAL (DurationInput)
+ *     clock: 'simulation',                 // OPTIONAL (ClockDomain: 'simulation' | 'real')
+ *     quotaScope: 'biome',                 // OPTIONAL: 'global' | 'player' | 'region' | 'biome' | 'emitter' | 'entity'
+ *     quotaPeriod: 'day',                  // OPTIONAL: 'day' | 'night' | 'window' | 'rolling' | 'all_time'
+ *     quotaGroup: 'morning_birds',         // OPTIONAL (string: shared quota bucket across multiple sounds)
+ *     minInterval: '90s',                  // OPTIONAL (DurationInput)
+ *     maxOccurrences: 4,                   // OPTIONAL (number)
+ *     missedOccurrence: 'skip',            // OPTIONAL: 'skip' | 'play_latest'
+ *     windowProbability: 0.75,             // OPTIONAL (number 0..1: chance the sound is active in a given window)
+ *   },
+ *
+ *   limits: {                              // OPTIONAL (LimitsDef: rate-limiting & quotas for any trigger type)
+ *     quotaPeriod: 'rolling',              // OPTIONAL: 'day' | 'night' | 'window' | 'rolling' | 'all_time'
+ *     quotaGroup: 'splash_group',          // OPTIONAL (string)
+ *     maxOccurrences: 10,                  // OPTIONAL (number)
+ *     minInterval: '120ms',                // OPTIONAL (DurationInput)
+ *     cooldown: '500ms',                   // OPTIONAL (DurationInput)
+ *     scope: 'global',                     // OPTIONAL (QuotaScope)
+ *     clock: 'real',                       // OPTIONAL (ClockDomain)
+ *   },
+ *
+ *   tags: ['wildlife', 'birds', 'day'],    // OPTIONAL (string[]: used by disturbances, exceptions, diagnostics)
+ *   gaitRole: {                            // OPTIONAL (links a state_driven loop to player gait/surface matching)
+ *     surface: 'forest_floor',             //   OPTIONAL (SurfaceMaterial)
+ *     gait: 'walk',                        //   OPTIONAL (GaitType)
+ *   },
+ *   embeddedThunderSuppressed: false,      // OPTIONAL (boolean: suppress embedded thunder tail in storm rain loops)
+ * }
+ *
+ * ----------------------------------------------------------------------------
+ * Example 2: Minimal event-driven object impact sound (e.g. stone into water)
+ * ----------------------------------------------------------------------------
+ * {
+ *   id: 'example_stone_plop',
+ *   bus: 'objects',
+ *   trigger: { type: 'event', event: 'water.impact.stone' },
+ *   assets: [{ assetId: 'proc_water_plunge_splash' }],
+ *   playback: { volume: [0.45, 0.8], pitch: [1.0, 1.2], priority: 66, maxInstances: 4 },
+ *   spatial: { mode: 'world', attenuation: 'inverse_distance', referenceDistanceM: 3.5, maximumDistanceM: 65 },
+ *   tags: ['impact', 'water', 'stone'],
+ * }
+ *
+ * ----------------------------------------------------------------------------
+ * Example 3: Inherited variant using `extends` and `$remove`
+ * ----------------------------------------------------------------------------
+ * {
+ *   id: 'example_quiet_variant',
+ *   extends: 'example_stone_plop',
+ *   $remove: ['limits'],
+ *   bus: 'objects',
+ *   trigger: { type: 'event', event: 'water.impact.object' },
+ *   assets: [{ assetId: 'distant-water-splash' }],
+ *   playback: { volume: [0.25, 0.45] },
+ *   spatial: { mode: 'world', maximumDistanceM: 40 },
+ * }
+ */
+
 export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
   // =========================================================================
   // 1. Biome Ambience Layers
