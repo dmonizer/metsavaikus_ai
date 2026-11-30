@@ -1,0 +1,227 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  computePropSplashImpulse,
+  emitPlayerPlungeDisturbance,
+  PlayerWaterWaker,
+  StormWaterDripEmitter,
+  WaterDisturbanceQueue,
+  type WaterDisturbanceEvent,
+} from './waterInteraction';
+import type { WaterImpulse } from './waterSimulationMath';
+
+test('PlayerWaterWaker emits zero impulses and no obstacle when dry or on boardwalk', () => {
+  const waker = new PlayerWaterWaker();
+  const queue = new WaterDisturbanceQueue();
+  const impulses: WaterImpulse[] = [];
+
+  const dryObs = waker.step(
+    {
+      dt: 0.05,
+      x: 0,
+      z: 0,
+      vx: 3,
+      vz: 0,
+      yaw: 0,
+      speedMps: 3,
+      onGround: true,
+      onBoardwalk: false,
+      inWater: false,
+      isSwimming: false,
+      waterDepth: 0,
+      waterY: 0,
+      waterKind: 'none',
+    },
+    (imp) => impulses.push({ ...imp }),
+    queue
+  );
+  assert.equal(dryObs, null);
+  assert.equal(impulses.length, 0);
+  assert.equal(queue.pendingCount, 0);
+
+  for (let i = 0; i < 30; i++) {
+    const bwObs = waker.step(
+      {
+        dt: 0.05,
+        x: i * 0.15,
+        z: 0,
+        vx: 3,
+        vz: 0,
+        yaw: 0,
+        speedMps: 3,
+        onGround: true,
+        onBoardwalk: true,
+        inWater: true,
+        isSwimming: false,
+        waterDepth: 0.4,
+        waterY: 0,
+        waterKind: 'bog',
+      },
+      (imp) => impulses.push({ ...imp }),
+      queue
+    );
+    assert.equal(bwObs, null);
+  }
+  assert.equal(impulses.length, 0);
+  assert.equal(queue.pendingCount, 0);
+});
+
+test('PlayerWaterWaker produces alternating left/right wading footsteps and leg obstacle', () => {
+  const waker = new PlayerWaterWaker();
+  const queue = new WaterDisturbanceQueue();
+  const impulses: WaterImpulse[] = [];
+
+  let lastObs = null;
+  for (let i = 0; i < 40; i++) {
+    lastObs = waker.step(
+      {
+        dt: 0.05,
+        x: 0,
+        z: -i * 0.15,
+        vx: 0,
+        vz: -3,
+        yaw: 0,
+        speedMps: 3,
+        onGround: true,
+        onBoardwalk: false,
+        inWater: true,
+        isSwimming: false,
+        waterDepth: 0.35,
+        waterY: 0.2,
+        waterKind: 'stream',
+      },
+      (imp) => impulses.push({ ...imp }),
+      queue
+    );
+  }
+
+  assert.ok(lastObs);
+  assert.equal(lastObs.radius, 0.22);
+  assert.ok(impulses.length >= 3, `expected multiple wading footsteps, got ${impulses.length}`);
+  assert.ok(impulses[0].x > 0 && impulses[1].x < 0, 'footsteps should alternate right and left');
+  assert.ok(impulses[0].strength < 0);
+
+  const events: WaterDisturbanceEvent[] = [];
+  const drained = queue.drain((ev) => events.push({ ...ev }));
+  assert.equal(drained, impulses.length);
+  assert.equal(queue.pendingCount, 0);
+  assert.ok(events.every((e) => e.kind === 'footstep' && e.waterKind === 'stream'));
+});
+
+test('PlayerWaterWaker produces wider torso obstacle and alternating arm strokes while swimming', () => {
+  const waker = new PlayerWaterWaker();
+  const queue = new WaterDisturbanceQueue();
+  const impulses: WaterImpulse[] = [];
+
+  let obs = null;
+  for (let i = 0; i < 40; i++) {
+    obs = waker.step(
+      {
+        dt: 0.05,
+        x: 0,
+        z: -i * 0.1,
+        vx: 0,
+        vz: -2,
+        yaw: 0,
+        speedMps: 2,
+        onGround: false,
+        onBoardwalk: false,
+        inWater: true,
+        isSwimming: true,
+        waterDepth: 1.6,
+        waterY: 0.4,
+        waterKind: 'lake',
+      },
+      (imp) => impulses.push({ ...imp }),
+      queue
+    );
+  }
+
+  assert.ok(obs);
+  assert.equal(obs.radius, 0.34);
+  assert.ok(impulses.length >= 3);
+  assert.ok(impulses[0].x > 0.2 && impulses[1].x < -0.2);
+
+  const events: WaterDisturbanceEvent[] = [];
+  queue.drain((ev) => events.push({ ...ev }));
+  assert.ok(events.every((e) => e.kind === 'swim_stroke' && e.waterKind === 'lake'));
+});
+
+test('computePropSplashImpulse and emitPlayerPlungeDisturbance scale monotonically and stay bounded', () => {
+  assert.equal(computePropSplashImpulse(0.15, 2, 0.1, 0.2), null);
+
+  const small = computePropSplashImpulse(0.12, 1.5, 2.5, 0.5);
+  const heavy = computePropSplashImpulse(0.32, 10.0, 9.0, 4.0);
+  assert.ok(small && heavy);
+  assert.ok(heavy.energy > small.energy);
+  assert.ok(heavy.impulse.radius > small.impulse.radius);
+  assert.ok(Math.abs(heavy.impulse.strength) > Math.abs(small.impulse.strength));
+  assert.ok(heavy.energy <= 1 && heavy.impulse.radius <= 0.75);
+
+  const queue = new WaterDisturbanceQueue();
+  const impulses: WaterImpulse[] = [];
+  const plunge = emitPlayerPlungeDisturbance(
+    2,
+    0.5,
+    -3,
+    6.4,
+    1.1,
+    'lake',
+    (imp) => impulses.push({ ...imp }),
+    queue
+  );
+  assert.ok(plunge);
+  assert.equal(impulses.length, 1);
+  assert.equal(queue.pendingCount, 1);
+});
+
+test('StormWaterDripEmitter respects weather and shelter occlusion', () => {
+  const emitter = new StormWaterDripEmitter();
+  const queue = new WaterDisturbanceQueue();
+  const impulses: WaterImpulse[] = [];
+
+  let count = 0;
+  for (let i = 0; i < 20; i++) {
+    count += emitter.step(
+      0.05,
+      0,
+      0,
+      'clear',
+      () => ({ hasWater: true, waterY: 0, depth: 0.5, kind: 'lake' }),
+      () => false,
+      (imp) => impulses.push({ ...imp }),
+      queue
+    );
+  }
+  assert.equal(count, 0);
+
+  for (let i = 0; i < 20; i++) {
+    count += emitter.step(
+      0.05,
+      0,
+      0,
+      'storm',
+      () => ({ hasWater: true, waterY: 0, depth: 0.5, kind: 'lake' }),
+      () => true,
+      (imp) => impulses.push({ ...imp }),
+      queue
+    );
+  }
+  assert.equal(count, 0);
+
+  for (let i = 0; i < 20; i++) {
+    count += emitter.step(
+      0.05,
+      0,
+      0,
+      'storm',
+      () => ({ hasWater: true, waterY: 0, depth: 0.5, kind: 'lake' }),
+      () => false,
+      (imp) => impulses.push({ ...imp }),
+      queue
+    );
+  }
+  assert.ok(count >= 4);
+  assert.equal(impulses.length, count);
+  assert.equal(queue.pendingCount, count);
+});

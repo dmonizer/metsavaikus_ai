@@ -1,0 +1,383 @@
+import type { WaterImpulse, WaterObstacle } from './waterSimulationMath';
+
+export type WaterDisturbanceKind =
+  | 'footstep'
+  | 'swim_stroke'
+  | 'player_plunge'
+  | 'prop_impact'
+  | 'storm_drip';
+
+export type WaterBodyKind = 'bog' | 'lake' | 'stream' | 'none';
+
+export interface WaterDisturbanceEvent {
+  kind: WaterDisturbanceKind;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  energy: number;
+  waterKind: WaterBodyKind;
+  vx: number;
+  vz: number;
+}
+
+export interface WaterSplashResult {
+  impulse: WaterImpulse;
+  energy: number;
+}
+
+export interface PlayerWaterMotionInput {
+  dt: number;
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  yaw: number;
+  speedMps: number;
+  onGround: boolean;
+  onBoardwalk: boolean;
+  inWater: boolean;
+  isSwimming: boolean;
+  waterDepth: number;
+  waterY: number;
+  waterKind: WaterBodyKind;
+}
+
+export interface WaterSurfaceSample {
+  hasWater: boolean;
+  waterY: number;
+  depth: number;
+  kind: WaterBodyKind;
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
+export class WaterDisturbanceQueue {
+  private readonly items: WaterDisturbanceEvent[];
+  private count = 0;
+
+  constructor(private readonly capacity = 48) {
+    this.items = Array.from({ length: capacity }, () => ({
+      kind: 'footstep',
+      x: 0,
+      y: 0,
+      z: 0,
+      radius: 0.2,
+      energy: 0,
+      waterKind: 'none',
+      vx: 0,
+      vz: 0,
+    }));
+  }
+
+  get pendingCount(): number {
+    return this.count;
+  }
+
+  push(
+    kind: WaterDisturbanceKind,
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    energy: number,
+    waterKind: WaterBodyKind,
+    vx = 0,
+    vz = 0
+  ): boolean {
+    if (this.count >= this.capacity) return false;
+    const slot = this.items[this.count++];
+    slot.kind = kind;
+    slot.x = x;
+    slot.y = y;
+    slot.z = z;
+    slot.radius = radius;
+    slot.energy = clamp(energy, 0, 1);
+    slot.waterKind = waterKind;
+    slot.vx = vx;
+    slot.vz = vz;
+    return true;
+  }
+
+  drain(visitor: (event: Readonly<WaterDisturbanceEvent>) => void): number {
+    const n = this.count;
+    for (let i = 0; i < n; i++) {
+      visitor(this.items[i]);
+    }
+    this.count = 0;
+    return n;
+  }
+
+  clear(): void {
+    this.count = 0;
+  }
+}
+
+export function computePropSplashImpulse(
+  radius: number,
+  mass: number,
+  impactSpeedY: number,
+  horizontalSpeed: number
+): WaterSplashResult | null {
+  const vy = Math.max(0, impactSpeedY);
+  const vh = Math.max(0, horizontalSpeed);
+  if (vy < 0.35 && vh < 0.8) return null;
+
+  const safeRadius = clamp(Number.isFinite(radius) ? radius : 0.16, 0.06, 0.65);
+  const safeMass = clamp(Number.isFinite(mass) ? mass : 1.5, 0.15, 25);
+  const momentumFactor = Math.pow(safeMass, 0.34) * (vy * 0.92 + vh * 0.28);
+  const energy = clamp(momentumFactor / 9.2, 0.08, 1.0);
+  const impulseRadius = clamp(safeRadius * 1.45 + energy * 0.28, 0.16, 0.74);
+  const strength = -(0.048 + energy * 0.26);
+  const foam = clamp(0.18 + energy * 0.78, 0.18, 0.96);
+
+  return {
+    impulse: {
+      x: 0,
+      z: 0,
+      radius: impulseRadius,
+      strength,
+      foam,
+    },
+    energy,
+  };
+}
+
+export function emitPlayerPlungeDisturbance(
+  x: number,
+  waterY: number,
+  z: number,
+  impactSpeed: number,
+  waterDepth: number,
+  waterKind: WaterBodyKind,
+  onImpulse?: (impulse: WaterImpulse) => void,
+  queue?: WaterDisturbanceQueue
+): WaterSplashResult | null {
+  if (waterDepth <= 0.02 || waterKind === 'none') return null;
+  const speed = Math.max(0, impactSpeed);
+  const energy = clamp((speed - 0.8) / 8.5, 0.2, 1.0);
+  const radius = clamp(0.4 + energy * 0.38, 0.4, 0.78);
+  const impulse: WaterImpulse = {
+    x,
+    z,
+    radius,
+    strength: -(0.14 + energy * 0.2),
+    foam: clamp(0.5 + energy * 0.48, 0.5, 0.98),
+  };
+  onImpulse?.(impulse);
+  queue?.push('player_plunge', x, waterY, z, radius, energy, waterKind, 0, 0);
+  return { impulse, energy };
+}
+
+export class PlayerWaterWaker {
+  private strideAccum = 0;
+  private strokeAccum = 0;
+  private footSide: -1 | 1 = 1;
+  private armSide: -1 | 1 = 1;
+  private readonly obstacleScratch: WaterObstacle = {
+    x: 0,
+    z: 0,
+    radius: 0.22,
+    vx: 0,
+    vz: 0,
+    submerged: 1,
+  };
+  private readonly impulseScratch: WaterImpulse = {
+    x: 0,
+    z: 0,
+    radius: 0.2,
+    strength: 0,
+    foam: 0,
+  };
+
+  reset(): void {
+    this.strideAccum = 0;
+    this.strokeAccum = 0;
+    this.footSide = 1;
+    this.armSide = 1;
+  }
+
+  step(
+    input: PlayerWaterMotionInput,
+    onImpulse?: (impulse: WaterImpulse) => void,
+    queue?: WaterDisturbanceQueue
+  ): WaterObstacle | null {
+    if (
+      input.onBoardwalk ||
+      !input.inWater ||
+      input.waterDepth <= 0.02 ||
+      input.waterKind === 'none'
+    ) {
+      this.strideAccum = 0;
+      this.strokeAccum = 0;
+      return null;
+    }
+
+    const dt = clamp(input.dt, 0, 0.1);
+    const fwdX = -Math.sin(input.yaw);
+    const fwdZ = -Math.cos(input.yaw);
+    const rightX = Math.cos(input.yaw);
+    const rightZ = -Math.sin(input.yaw);
+
+    if (input.isSwimming) {
+      this.obstacleScratch.x = input.x;
+      this.obstacleScratch.z = input.z;
+      this.obstacleScratch.radius = 0.34;
+      this.obstacleScratch.vx = input.vx;
+      this.obstacleScratch.vz = input.vz;
+      this.obstacleScratch.submerged = 1;
+
+      const moving = input.speedMps > 0.22;
+      const cadence = moving ? 1.35 + Math.min(1.1, input.speedMps * 0.36) : 0.42;
+      this.strokeAccum += dt * cadence;
+
+      if (this.strokeAccum >= 1) {
+        this.strokeAccum -= Math.floor(this.strokeAccum);
+        const side = this.armSide;
+        this.armSide = side === 1 ? -1 : 1;
+
+        const reachFwd = moving ? 0.44 : 0.26;
+        const reachLat = side * 0.36;
+        const px = input.x + fwdX * reachFwd + rightX * reachLat;
+        const pz = input.z + fwdZ * reachFwd + rightZ * reachLat;
+        const energy = moving ? clamp(0.32 + input.speedMps * 0.16, 0.32, 0.85) : 0.16;
+
+        this.impulseScratch.x = px;
+        this.impulseScratch.z = pz;
+        this.impulseScratch.radius = 0.24 + energy * 0.12;
+        this.impulseScratch.strength = -(0.045 + energy * 0.1);
+        this.impulseScratch.foam = 0.24 + energy * 0.46;
+        onImpulse?.(this.impulseScratch);
+        queue?.push(
+          'swim_stroke',
+          px,
+          input.waterY,
+          pz,
+          this.impulseScratch.radius,
+          energy,
+          input.waterKind,
+          input.vx,
+          input.vz
+        );
+      }
+
+      this.strideAccum = 0;
+      return this.obstacleScratch;
+    }
+
+    this.obstacleScratch.x = input.x;
+    this.obstacleScratch.z = input.z;
+    this.obstacleScratch.radius = 0.22;
+    this.obstacleScratch.vx = input.vx;
+    this.obstacleScratch.vz = input.vz;
+    this.obstacleScratch.submerged = clamp(input.waterDepth / 0.55, 0.25, 1);
+
+    if (input.onGround && input.speedMps > 0.18) {
+      const cadence = 0.92 + input.speedMps * 0.42;
+      this.strideAccum += dt * cadence;
+
+      if (this.strideAccum >= 1) {
+        this.strideAccum -= Math.floor(this.strideAccum);
+        const side = this.footSide;
+        this.footSide = side === 1 ? -1 : 1;
+
+        const px = input.x + fwdX * 0.15 + rightX * (side * 0.19);
+        const pz = input.z + fwdZ * 0.15 + rightZ * (side * 0.19);
+        const depthFactor = clamp(input.waterDepth / 0.45, 0.22, 1.0);
+        const speedFactor = clamp(input.speedMps / 5.5, 0.2, 1.0);
+        const energy = clamp(0.14 + depthFactor * speedFactor * 0.62, 0.14, 0.78);
+
+        this.impulseScratch.x = px;
+        this.impulseScratch.z = pz;
+        this.impulseScratch.radius = 0.16 + energy * 0.14;
+        this.impulseScratch.strength = -(0.032 + energy * 0.11);
+        this.impulseScratch.foam = 0.14 + energy * 0.44;
+        onImpulse?.(this.impulseScratch);
+        queue?.push(
+          'footstep',
+          px,
+          input.waterY,
+          pz,
+          this.impulseScratch.radius,
+          energy,
+          input.waterKind,
+          input.vx,
+          input.vz
+        );
+      }
+    } else {
+      this.strideAccum = Math.min(this.strideAccum, 0.65);
+    }
+
+    this.strokeAccum = 0;
+    return this.obstacleScratch;
+  }
+}
+
+export class StormWaterDripEmitter {
+  private accum = 0;
+  private rngState = 0x51a7b3d1;
+  private readonly impulseScratch: WaterImpulse = {
+    x: 0,
+    z: 0,
+    radius: 0.14,
+    strength: -0.028,
+    foam: 0.08,
+  };
+
+  private nextRand(): number {
+    this.rngState = (Math.imul(this.rngState, 1664525) + 1013904223) >>> 0;
+    return this.rngState / 0x100000000;
+  }
+
+  reset(): void {
+    this.accum = 0;
+  }
+
+  step(
+    dt: number,
+    centerX: number,
+    centerZ: number,
+    weather: string,
+    sampleWater: (x: number, z: number) => WaterSurfaceSample,
+    isSheltered: (x: number, y: number, z: number) => boolean,
+    onImpulse?: (impulse: WaterImpulse) => void,
+    queue?: WaterDisturbanceQueue
+  ): number {
+    const dropsPerSec = weather === 'storm' ? 9.5 : weather === 'rain' ? 3.2 : 0;
+    if (dropsPerSec <= 0) {
+      this.accum = 0;
+      return 0;
+    }
+
+    this.accum = Math.min(2.5, this.accum + clamp(dt, 0, 0.1) * dropsPerSec);
+    let emitted = 0;
+    const maxPerFrame = 2;
+
+    while (this.accum >= 1 && emitted < maxPerFrame) {
+      this.accum -= 1;
+      const angle = this.nextRand() * Math.PI * 2;
+      const dist = 0.9 + Math.sqrt(this.nextRand()) * 6.4;
+      const x = centerX + Math.cos(angle) * dist;
+      const z = centerZ + Math.sin(angle) * dist;
+
+      const water = sampleWater(x, z);
+      if (!water.hasWater || water.depth <= 0.02 || water.kind === 'none') continue;
+      if (isSheltered(x, water.waterY, z)) continue;
+
+      const energy = weather === 'storm' ? 0.16 + this.nextRand() * 0.22 : 0.1 + this.nextRand() * 0.12;
+      this.impulseScratch.x = x;
+      this.impulseScratch.z = z;
+      this.impulseScratch.radius = 0.11 + energy * 0.12;
+      this.impulseScratch.strength = -(0.018 + energy * 0.045);
+      this.impulseScratch.foam = weather === 'storm' ? 0.08 + energy * 0.12 : 0.04;
+      onImpulse?.(this.impulseScratch);
+      queue?.push('storm_drip', x, water.waterY, z, this.impulseScratch.radius, energy, water.kind, 0, 0);
+      emitted++;
+    }
+
+    return emitted;
+  }
+}

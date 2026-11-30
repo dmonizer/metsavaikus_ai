@@ -23,6 +23,11 @@ import { selectUnobstructedInteractiveHit } from '../../world/interactionTargeti
 import type { SoundEngine } from '../../world/soundEngine';
 import type { SimulatorSoundscape } from '../../world/soundscapeAdapter';
 import { findNearestColliderObstructionDistance, moveSphere, sweepSphere } from '../../world/spatialPhysics';
+import {
+  computePropSplashImpulse,
+  type WaterDisturbanceQueue,
+} from '../../world/waterInteraction';
+import type { WaterImpulse } from '../../world/waterSimulationMath';
 import { getActiveBlueprint, getTerrainHeight, getWaterSurfaceAt } from '../../world/terrainMath';
 import type { GamePhase } from '../worldRuntimeContracts';
 import type { PlayerController } from './playerController';
@@ -61,6 +66,8 @@ export interface InteractionControllerDeps {
   onGatherMushroom: (species: MushroomSpecies) => void;
   onFinishInventoryChange: (beforePublish?: () => void) => void;
   onSyncHudAndSnapshot: () => void;
+  onWaterImpulse?: (impulse: WaterImpulse) => void;
+  waterDisturbances?: WaterDisturbanceQueue;
 }
 
 export class InteractionController {
@@ -73,6 +80,7 @@ export class InteractionController {
   private readonly raycaster = new THREE.Raycaster();
   private readonly nearbyInteractiveEntries: InteractiveEntry[] = [];
   private readonly nearbyInteractives: THREE.Object3D[] = [];
+  private readonly propInWater = new WeakSet<InteractiveEntry>();
 
   constructor(private readonly deps: InteractionControllerDeps) {
     this.raycaster.far = 4.2;
@@ -577,7 +585,11 @@ export class InteractionController {
 
     for (let i = 0; i < propsCtx.dynamicObjects.length; i++) {
       const obj = propsCtx.dynamicObjects[i];
-      if (obj === player.carrying || obj.resting) continue;
+      if (obj === player.carrying) {
+        this.propInWater.delete(obj);
+        continue;
+      }
+      if (obj.resting) continue;
 
       propsCtx.invalidateLightShadows();
       obj.vel.y -= 15.0 * dt;
@@ -588,11 +600,67 @@ export class InteractionController {
 
       const objSurfY = player.getSurfaceHeightAt(obj.mesh.position.x, obj.mesh.position.z);
       const objWater = getWaterSurfaceAt(obj.mesh.position.x, obj.mesh.position.z);
+      const inWaterNow =
+        objWater.hasWater &&
+        objWater.depth > 0.02 &&
+        obj.mesh.position.y - obj.radius <= objWater.waterY + 0.03;
+      const wasInWater = this.propInWater.has(obj);
+
+      if (inWaterNow && !wasInWater) {
+        this.propInWater.add(obj);
+        const horizSpeed = Math.hypot(obj.vel.x, obj.vel.z);
+        const splash = computePropSplashImpulse(
+          obj.radius,
+          obj.mass,
+          Math.max(0, -obj.vel.y),
+          horizSpeed
+        );
+        if (splash) {
+          splash.impulse.x = obj.mesh.position.x;
+          splash.impulse.z = obj.mesh.position.z;
+          this.deps.onWaterImpulse?.(splash.impulse);
+          this.deps.waterDisturbances?.push(
+            'prop_impact',
+            obj.mesh.position.x,
+            objWater.waterY,
+            obj.mesh.position.z,
+            splash.impulse.radius,
+            splash.energy,
+            objWater.kind,
+            obj.vel.x,
+            obj.vel.z
+          );
+          this.deps.soundscape.engine.emitEvent({
+            type: 'water.splash',
+            origin: 'environment',
+            simulationTimestamp: this.deps.getSimClockMs(),
+            position: {
+              x: obj.mesh.position.x,
+              y: objWater.waterY,
+              z: obj.mesh.position.z,
+            },
+            intensity: 0.35 + splash.energy * 0.9,
+            dedupeKey: `water_splash_${obj.name}_${Math.floor(elapsed * 6)}`,
+            dedupeWindowMs: 140,
+            payload: {
+              material: 'water',
+              waterKind: objWater.kind,
+              energy: splash.energy,
+            },
+          });
+          if (obj.vel.y < -0.5) obj.vel.y *= 0.45;
+          obj.vel.x *= 0.72;
+          obj.vel.z *= 0.72;
+        }
+      } else if (!inWaterNow && wasInWater) {
+        this.propInWater.delete(obj);
+      }
+
       const floorY =
         Math.max(objSurfY, objWater.hasWater ? objWater.waterY - 0.15 : -999) +
         obj.onGroundYOffset;
       if (obj.mesh.position.y <= floorY) {
-        if (obj.vel.y < -2.2) {
+        if (obj.vel.y < -2.2 && !inWaterNow) {
           const impactIntensity = Math.min(1.0, Math.abs(obj.vel.y) / 8);
           this.emitPhysicalOutcome({
             type: 'object.impact',

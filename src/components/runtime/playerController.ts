@@ -25,6 +25,12 @@ import { moveSphere, pushCharacterOut } from '../../world/spatialPhysics';
 import { resolveSurfaceMaterial } from '../../world/surfaceMaterial';
 import { isPointOnBoardwalkZone } from '../../world/architectureAndProps';
 import {
+  emitPlayerPlungeDisturbance,
+  PlayerWaterWaker,
+  type WaterDisturbanceQueue,
+} from '../../world/waterInteraction';
+import type { WaterImpulse, WaterObstacle } from '../../world/waterSimulationMath';
+import {
   distToRoadDetail,
   getActiveBlueprint,
   getBiomeInfo,
@@ -75,6 +81,8 @@ export interface PlayerControllerDeps {
   onCarryChange: (label: string) => void;
   onSyncHudAndSnapshot: () => void;
   onClearHoverPrompt: () => void;
+  onWaterImpulse?: (impulse: WaterImpulse) => void;
+  waterDisturbances?: WaterDisturbanceQueue;
 }
 
 export type ReplayWalkingInput = (dt: number, x: number, z: number, yaw: number) => {
@@ -126,6 +134,13 @@ export class PlayerController {
   readonly seatedStartPos = new THREE.Vector3();
 
   vomitLurchTimer = 0;
+
+  private readonly waterWaker = new PlayerWaterWaker();
+  private playerWaterObstacle: WaterObstacle | null = null;
+
+  getWaterObstacle(): WaterObstacle | null {
+    return this.playerWaterObstacle;
+  }
 
   constructor(private readonly deps: PlayerControllerDeps) {
     const bp = getActiveBlueprint();
@@ -287,6 +302,8 @@ export class PlayerController {
     this.lastWaterDepthM = 0;
     this.playerSpeedMps = 0;
     this.lastLocomotion = 'idle';
+    this.playerWaterObstacle = null;
+    this.waterWaker.reset();
     this.deps.keysHeld.clear();
     this.deps.keysJustPressed.clear();
     if (stopHard) {
@@ -358,6 +375,8 @@ export class PlayerController {
     const propsCtx = this.deps.getPropsCtx();
 
     if (this.seatedTent) {
+      this.playerWaterObstacle = null;
+      this.waterWaker.reset();
       if (!uiModalOpen) {
         if (keysHeld.has('ArrowLeft')) this.yaw += 1.5 * dt;
         if (keysHeld.has('ArrowRight')) this.yaw -= 1.5 * dt;
@@ -448,6 +467,8 @@ export class PlayerController {
       this.lastIsSwampWading = false;
       this.lastOnBoardwalk = false;
       this.lastWaterDepthM = 0;
+      this.playerWaterObstacle = null;
+      this.waterWaker.reset();
       keysJustPressed.clear();
       camera.position.set(this.pos.x, this.pos.y + this.currentEye, this.pos.z);
       camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
@@ -629,6 +650,16 @@ export class PlayerController {
             waterDepthM: Math.round(postWaterState.waterDepth * 100) / 100,
           },
         });
+        emitPlayerPlungeDisturbance(
+          this.pos.x,
+          activeWaterY,
+          this.pos.z,
+          impactSpeed,
+          postWaterState.waterDepth,
+          postWater.kind,
+          this.deps.onWaterImpulse,
+          this.deps.waterDisturbances
+        );
         if (this.vel.y < 0) this.vel.y *= 0.42;
         this.waterFallEmitted = true;
         this.fallFromJump = false;
@@ -715,6 +746,28 @@ export class PlayerController {
     }
     this.prevOnGround = this.onGround;
     this.prevInWater = postWaterState.isInWater;
+
+    const invDt = dt > 0.0001 ? 1 / dt : 0;
+    this.playerWaterObstacle = this.waterWaker.step(
+      {
+        dt,
+        x: this.pos.x,
+        z: this.pos.z,
+        vx: (this.pos.x - prevX) * invDt,
+        vz: (this.pos.z - prevZ) * invDt,
+        yaw: this.yaw,
+        speedMps: this.playerSpeedMps,
+        onGround: this.onGround,
+        onBoardwalk: newOnBoardwalk,
+        inWater: postWaterState.isInWater,
+        isSwimming: postWaterState.isSwimming,
+        waterDepth: postWaterState.waterDepth,
+        waterY: activeWaterY,
+        waterKind: postWater.kind,
+      },
+      this.deps.onWaterImpulse,
+      this.deps.waterDisturbances
+    );
 
     this.currentEye = THREE.MathUtils.lerp(
       this.currentEye,

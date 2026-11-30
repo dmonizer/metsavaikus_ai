@@ -68,6 +68,7 @@ import {
 } from '../world/waterSimulationDebug';
 import { collectDynamicWaterObstacles } from '../world/streamBoulderPromotion';
 import { StreamBaseFlowField } from '../world/waterFlow';
+import { StormWaterDripEmitter, WaterDisturbanceQueue } from '../world/waterInteraction';
 import type { WaterObstacle } from '../world/waterSimulationMath';
 import {
   AmbientShelter,
@@ -88,6 +89,7 @@ import {
   getBiomeInfo,
   getSwampFactor,
   getTerrainHeight,
+  getWaterSurfaceAt,
   setActiveWorldSeed,
   worldToVirtualChunk,
 } from '../world/terrainMath';
@@ -508,6 +510,10 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       syncHudAndSnapshot();
     };
 
+    const waterDisturbances = new WaterDisturbanceQueue();
+    const stormDripEmitter = new StormWaterDripEmitter();
+    let waterSim: WaterSimulationController | null = null;
+
     const player = new PlayerController({
       camera,
       sound,
@@ -532,6 +538,10 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       onClearHoverPrompt: () => {
         interaction.clearPrompt();
       },
+      onWaterImpulse: (impulse) => {
+        waterSim?.pushImpulse(impulse);
+      },
+      waterDisturbances,
     });
 
     discovery.markAroundWorldPos(player.pos.x, player.pos.z, 1);
@@ -558,9 +568,13 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       onGatherMushroom: (species) => callbacksRef.current.onGatherMushroom(species),
       onFinishInventoryChange: finishInventoryChange,
       onSyncHudAndSnapshot: syncHudAndSnapshot,
+      onWaterImpulse: (impulse) => {
+        waterSim?.pushImpulse(impulse);
+      },
+      waterDisturbances,
     });
 
-    let waterSim: WaterSimulationController | null = createWaterSimulation({
+    waterSim = createWaterSimulation({
       renderer,
       initialTier: qualityCtrl.governor.getProfile().tier,
       isSoftwareGl: gpu.isSoftwareGl,
@@ -1594,6 +1608,10 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
                 .getStreamObstacles()
                 .queryInWindow(win.originX, win.originZ, win.span, streamObstacleScratch);
             }
+            const playerWaterObs = player.getWaterObstacle();
+            if (playerWaterObs) {
+              streamObstacleScratch.push(playerWaterObs);
+            }
             collectDynamicWaterObstacles(
               propsCtx.dynamicObjects,
               player.carrying,
@@ -1603,11 +1621,23 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
               streamObstacleScratch
             );
             waterSim.setDynamicObstacles(streamObstacleScratch);
+            const shelters = propsCtx.shelters;
+            stormDripEmitter.step(
+              simStepDt,
+              player.pos.x,
+              player.pos.z,
+              weatherSky.currentWeather,
+              (x, z) => getWaterSurfaceAt(x, z),
+              (x, y, z) => shelters.blocksRain(x, y, z),
+              (impulse) => waterSim?.pushImpulse(impulse),
+              waterDisturbances
+            );
           } else {
             waterSim.setBaseFlowTexture(null, false);
           }
-          waterSim.step(player.pos.x, player.pos.z, dt);
+          waterSim.step(player.pos.x, player.pos.z, simStepDt);
         }
+        waterDisturbances.clear();
 
         if (propsCtx?.needsLightShadowUpdate()) renderer.shadowMap.needsUpdate = true;
 
