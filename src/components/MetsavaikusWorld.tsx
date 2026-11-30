@@ -1153,8 +1153,8 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
         const pad = getStandardGamepad();
         const settings = gamepadSettingsRef.current;
         const { swapSticks, invertLook, sensitivity } = settings;
-        gamepad.update(pad, swapSticks);
         const bindings = pad ? resolveGamepadBindings(settings.bindings, !!pad.buttons[TOUCHPAD_BUTTON]) : settings.bindings;
+        gamepad.update(pad, swapSticks, { bindings, now });
         const menuAction = gamepad.menuAction(bindings, now);
         showHoldFeedback(hudRefs.minimapHoldEl.current, gamepad.mapHoldProgress);
         if (menuAction === 'pause') {

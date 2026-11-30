@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState, type RefObject } from 'react';
 import {
   BACKPACK_ACTION_HOLD_MS, ButtonHold, GAMEPAD_BUTTONS, GamepadReader, getBackpackActionButton, getStandardGamepad,
-  resolveGamepadBindings, TOUCHPAD_BUTTON, type GamepadBindings,
+  OPTIONS_HOLD_BUTTON, resolveGamepadBindings, TOUCHPAD_BUTTON, TOUCHPAD_HOLD_BUTTON, type GamepadBindings,
 } from '../game/gamepadInput';
 import { showHoldFeedback } from './holdFeedback';
 
@@ -16,6 +16,7 @@ export function useGamepadMenu(
 ): number {
   const [buttonCount, setButtonCount] = useState(0);
   const goBack = useEffectEvent(onBack);
+  const isCapturing = useEffectEvent(() => onCaptureButton !== null);
   const captureInput = useEffectEvent((reader: GamepadReader) => {
     if (!onCaptureButton) return false;
     const button = GAMEPAD_BUTTONS.findIndex((label, index) => label && reader.wasPressed(index));
@@ -34,6 +35,7 @@ export function useGamepadMenu(
     let holdTarget: HTMLButtonElement | null = null;
     let heldItemKey: string | undefined;
     let flashUntil = 0;
+    let wasCapturing = false;
 
     const clearAction = () => {
       showHoldFeedback(holdTarget, 0);
@@ -56,7 +58,11 @@ export function useGamepadMenu(
         resetInput();
         return;
       }
-      reader.update(pad);
+      const capture = isCapturing();
+      if (wasCapturing && !capture) resetInput();
+      wasCapturing = capture;
+      const activeBindings = resolveBindings(!!pad.buttons[TOUCHPAD_BUTTON]);
+      reader.update(pad, false, { bindings: activeBindings, now, capture });
       if (!reader.pressed && !holdTarget) return;
       if (captureInput(reader)) return;
 
@@ -82,9 +88,8 @@ export function useGamepadMenu(
         }
       }
 
-      const activeBindings = resolveBindings(!!pad.buttons[TOUCHPAD_BUTTON]);
       const back = activeBindings.pause;
-      if (reader.wasPressed(1) || (((back > 1 && back < 12) || back === TOUCHPAD_BUTTON) && reader.wasPressed(back))) {
+      if (reader.wasPressed(1) || (((back > 1 && back < 12) || back === TOUCHPAD_BUTTON || back === TOUCHPAD_HOLD_BUTTON || back === OPTIONS_HOLD_BUTTON) && reader.wasPressed(back))) {
         clearAction();
         goBack();
         return;

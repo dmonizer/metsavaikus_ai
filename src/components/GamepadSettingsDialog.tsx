@@ -3,6 +3,8 @@ import {
   DEFAULT_GAMEPAD_SETTINGS,
   GAMEPAD_ACTIONS,
   GAMEPAD_BUTTONS,
+  OPTIONS_HOLD_BUTTON,
+  TOUCHPAD_HOLD_BUTTON,
   rebindGamepad,
   type GamepadAction,
   type GamepadSettings,
@@ -102,7 +104,12 @@ export function GamepadSettingsDialog({
               }}
             >
               <option value={captureOption}>{t('gamepad.captureOption')}</option>
-              {GAMEPAD_BUTTONS.map((name, index) => name && <option key={name} value={index}>{name}</option>)}
+              {GAMEPAD_BUTTONS.map((name, index) => name && (
+                <option key={name} value={index}>
+                  {index === TOUCHPAD_HOLD_BUTTON ? t('gamepad.touchpadHold')
+                    : index === OPTIONS_HOLD_BUTTON ? t('gamepad.optionsHold') : name}
+                </option>
+              ))}
             </select>
           </label>
         ))}
