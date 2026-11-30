@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState, type RefObject } from 'react';
 import {
-  BACKPACK_ACTION_HOLD_MS, ButtonHold, GamepadReader, getBackpackActionButton, getStandardGamepad,
+  BACKPACK_ACTION_HOLD_MS, ButtonHold, GAMEPAD_BUTTONS, GamepadReader, getBackpackActionButton, getStandardGamepad,
   resolveGamepadBindings, TOUCHPAD_BUTTON, type GamepadBindings,
 } from '../game/gamepadInput';
 import { showHoldFeedback } from './holdFeedback';
@@ -12,9 +12,16 @@ export function useGamepadMenu(
   enabled: boolean,
   bindings: GamepadBindings,
   onBack: () => void,
+  onCaptureButton: ((button: number) => void) | null,
 ): number {
   const [buttonCount, setButtonCount] = useState(0);
   const goBack = useEffectEvent(onBack);
+  const captureInput = useEffectEvent((reader: GamepadReader) => {
+    if (!onCaptureButton) return false;
+    const button = GAMEPAD_BUTTONS.findIndex((label, index) => label && reader.wasPressed(index));
+    if (button >= 0) onCaptureButton(button);
+    return true;
+  });
   const setConnection = useEffectEvent((count: number) => {
     if (count !== buttonCount) setButtonCount(count);
   });
@@ -51,6 +58,7 @@ export function useGamepadMenu(
       }
       reader.update(pad);
       if (!reader.pressed && !holdTarget) return;
+      if (captureInput(reader)) return;
 
       const dialogs = root.current?.querySelectorAll<HTMLElement>('[aria-modal="true"]');
       const scope = root.current?.querySelector('dialog[open]') ?? dialogs?.[dialogs.length - 1] ??

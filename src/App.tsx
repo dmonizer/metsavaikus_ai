@@ -1,6 +1,6 @@
 import { GamepadSettingsDialog } from './components/GamepadSettingsDialog';
 import { useGamepadMenu } from './components/useGamepadMenu';
-import { GAMEPAD_BUTTONS, getBackpackActionButton, loadGamepadSettings, resolveGamepadBindings, saveGamepadSettings, TOUCHPAD_BUTTON } from './game/gamepadInput';
+import { GAMEPAD_BUTTONS, getBackpackActionButton, loadGamepadSettings, rebindGamepad, resolveGamepadBindings, saveGamepadSettings, TOUCHPAD_BUTTON, type GamepadAction } from './game/gamepadInput';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import {
@@ -135,6 +135,11 @@ export default function App() {
   const appRef = useRef<HTMLDivElement>(null);
   const [gamepadSettings, setGamepadSettings] = useState(loadGamepadSettings);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [captureAction, setCaptureAction] = useState<GamepadAction | null>(null);
+  const closeControls = () => {
+    setCaptureAction(null);
+    setControlsOpen(false);
+  };
   useEffect(() => saveGamepadSettings(gamepadSettings), [gamepadSettings]);
   const [worldSeed, setWorldSeed] = useState<number>(getInitialSeed);
   const [phase, setPhase] = useState<GamePhase>(getInitialPhase);
@@ -677,13 +682,17 @@ export default function App() {
     phase !== 'playing' || anyGameplayModalOpen || diagnosticsOpen || debugPanelOpen,
     gamepadSettings.bindings,
     () => {
-      if (controlsOpen) setControlsOpen(false);
+      if (controlsOpen) closeControls();
       else if (diagnosticsOpen) setDiagnosticsOpen(false);
       else if (debugPanelOpen) setDebugPanelOpen(false);
       else if (anyGameplayModalOpen) callbacks.onCloseModals();
       else if (phase === 'paused') handleResumeClick();
       else if (phase === 'packing') handleReturnToTitle();
     },
+    controlsOpen && captureAction ? (button) => {
+      setGamepadSettings((settings) => rebindGamepad(settings, captureAction, button));
+      setCaptureAction(null);
+    } : null,
   );
   const activeController = gamepadButtonCount ? {
     ...gamepadSettings,
@@ -995,7 +1004,9 @@ export default function App() {
           settings={gamepadSettings}
           connected={gamepadButtonCount > 0}
           onChange={setGamepadSettings}
-          onClose={() => setControlsOpen(false)}
+          captureAction={captureAction}
+          onCaptureActionChange={setCaptureAction}
+          onClose={closeControls}
         />
       )}
 
