@@ -99,10 +99,10 @@ test('PlayerWaterWaker produces alternating left/right wading footsteps and leg 
   }
 
   assert.ok(lastObs);
-  assert.equal(lastObs.radius, 0.22);
-  assert.ok(impulses.length >= 3, `expected multiple wading footsteps, got ${impulses.length}`);
-  assert.ok(impulses[0].x > 0 && impulses[1].x < 0, 'footsteps should alternate right and left');
-  assert.ok(impulses[0].strength < 0);
+  assert.equal(lastObs.radius, 0.16);
+  assert.ok(impulses.length >= 4, `expected multiple wading footsteps, got ${impulses.length}`);
+  assert.ok(impulses[0].x > 0.25 && impulses[1].x < -0.25, 'footsteps should alternate outside leg mask');
+  assert.ok(impulses[0].strength <= -0.9);
 
   const events: WaterDisturbanceEvent[] = [];
   const drained = queue.drain((ev) => events.push({ ...ev }));

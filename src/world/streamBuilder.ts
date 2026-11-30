@@ -324,7 +324,7 @@ void main() {
   grad += flowDir * (sheenSlope * (0.018 + clamp(flowSpeed * 0.018, 0.0, 0.045)) * shoreSoft);
 
   // Add live GPU shallow-water standing bow-wave / V-wake / splash slopes
-  grad += simH.ba * (0.72 * simFade * shoreSoft);
+  grad += simH.ba * (1.35 * simFade * shoreSoft);
 
   // Shelter-occluded raindrop ripples (stays calm under culverts, bridges, or pitched tents)
   if (uRainIntensity > 0.02 && vFogDepth < 38.0) {

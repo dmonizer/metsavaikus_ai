@@ -263,8 +263,8 @@ export class PlayerWaterWaker {
       input.waterDepth <= 0.02 ||
       input.waterKind === 'none'
     ) {
-      this.strideAccum = 0;
-      this.strokeAccum = 0;
+      this.strideAccum = 0.78;
+      this.strokeAccum = 0.72;
       return null;
     }
 
@@ -322,13 +322,13 @@ export class PlayerWaterWaker {
 
     this.obstacleScratch.x = input.x;
     this.obstacleScratch.z = input.z;
-    this.obstacleScratch.radius = 0.22;
+    this.obstacleScratch.radius = 0.16;
     this.obstacleScratch.vx = input.vx;
     this.obstacleScratch.vz = input.vz;
-    this.obstacleScratch.submerged = clamp(input.waterDepth / 0.55, 0.25, 1);
+    this.obstacleScratch.submerged = clamp(0.45 + input.waterDepth * 1.1, 0.45, 1);
 
-    if (input.onGround && input.speedMps > 0.18) {
-      const cadence = 0.92 + input.speedMps * 0.42;
+    if (input.onGround && input.speedMps > 0.14) {
+      const cadence = 1.45 + input.speedMps * 0.52;
       this.strideAccum += dt * cadence;
 
       if (this.strideAccum >= 1) {
@@ -336,17 +336,17 @@ export class PlayerWaterWaker {
         const side = this.footSide;
         this.footSide = side === 1 ? -1 : 1;
 
-        const px = input.x + fwdX * 0.2 + rightX * (side * 0.24);
-        const pz = input.z + fwdZ * 0.2 + rightZ * (side * 0.24);
-        const depthFactor = clamp(input.waterDepth / 0.45, 0.25, 1.0);
-        const speedFactor = clamp(input.speedMps / 5.5, 0.22, 1.0);
-        const energy = clamp(0.18 + depthFactor * speedFactor * 0.66, 0.18, 0.85);
+        const px = input.x + fwdX * 0.34 + rightX * (side * 0.3);
+        const pz = input.z + fwdZ * 0.34 + rightZ * (side * 0.3);
+        const depthFactor = clamp(input.waterDepth / 0.4, 0.32, 1.0);
+        const speedFactor = clamp(input.speedMps / 4.8, 0.28, 1.0);
+        const energy = clamp(0.28 + depthFactor * speedFactor * 0.65, 0.28, 0.92);
 
         this.impulseScratch.x = px;
         this.impulseScratch.z = pz;
-        this.impulseScratch.radius = 0.2 + energy * 0.16;
-        this.impulseScratch.strength = -(0.48 + energy * 1.05);
-        this.impulseScratch.foam = 0.24 + energy * 0.46;
+        this.impulseScratch.radius = 0.26 + energy * 0.16;
+        this.impulseScratch.strength = -(0.85 + energy * 1.25);
+        this.impulseScratch.foam = 0.32 + energy * 0.45;
         onImpulse?.(this.impulseScratch);
         queue?.push(
           'footstep',
@@ -361,7 +361,7 @@ export class PlayerWaterWaker {
         );
       }
     } else {
-      this.strideAccum = Math.min(this.strideAccum, 0.65);
+      this.strideAccum = Math.max(this.strideAccum, 0.78);
     }
 
     this.strokeAccum = 0;
