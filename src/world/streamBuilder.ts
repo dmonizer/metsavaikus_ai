@@ -8,6 +8,10 @@ import { createSeededRandom } from './seededRandom';
 import { ShelterGeometry, shelterShader } from './shelterGeometry';
 import { getTerrainHeight } from './terrainMath';
 import { smoothstep } from './terrainRelief';
+import {
+  classifyStreamBoulderMobility,
+  type StreamBoulderInstanceSpec,
+} from './streamBoulderPromotion';
 import { StreamObstacleRegistry } from './waterFlow';
 import {
   createNeutralWaterSimUniforms,
@@ -15,12 +19,20 @@ import {
 } from './waterSimulation';
 import { StreamBlueprint } from './worldBlueprint';
 
+export interface StreamBoulderBatchAssets {
+  batch: THREE.InstancedMesh | null;
+  geometry: THREE.BufferGeometry | null;
+  material: THREE.Material | null;
+  specs: StreamBoulderInstanceSpec[];
+}
+
 export interface StreamVisualBuildResult {
   meshes: THREE.Mesh[];
   geometries: THREE.BufferGeometry[];
   materials: THREE.Material[];
   textures: THREE.Texture[];
   obstacles: StreamObstacleRegistry;
+  boulderAssets: StreamBoulderBatchAssets;
 }
 
 export interface StreamShaderUniforms {
@@ -1089,7 +1101,8 @@ function populateStreamProps(
   pebbles: InstanceTransform[],
   twigs: InstanceTransform[],
   logs: InstanceTransform[],
-  obstacles: StreamObstacleRegistry
+  obstacles: StreamObstacleRegistry,
+  boulderSpecs: StreamBoulderInstanceSpec[]
 ): RockWakeSource[] {
   const rng = createSeededRandom(440921 + streamIndex * 7919);
   const wakes: RockWakeSource[] = [];
@@ -1184,23 +1197,30 @@ function populateStreamProps(
 
       const tone = 0.84 + rng() * 0.28;
       const boulderIdx = boulders.length;
+      const rx = (rng() - 0.5) * 0.22;
+      const ry = rng() * Math.PI * 2;
+      const rz = (rng() - 0.5) * 0.22;
+      const rCol = tone;
+      const gCol = tone * (0.97 + rng() * 0.06);
+      const bCol = tone * (0.93 + rng() * 0.06);
       boulders.push({
         px: wx,
         py,
         pz: wz,
-        rx: (rng() - 0.5) * 0.22,
-        ry: rng() * Math.PI * 2,
-        rz: (rng() - 0.5) * 0.22,
+        rx,
+        ry,
+        rz,
         sx,
         sy,
         sz,
-        r: tone,
-        g: tone * (0.97 + rng() * 0.06),
-        b: tone * (0.93 + rng() * 0.06),
+        r: rCol,
+        g: gCol,
+        b: bCol,
       });
 
+      const obsRadius = Math.max(sx, sz);
+      let obstacleId: number | null = null;
       if (Math.abs(crossFrac) < 1.05 && py + sy * 0.9 > s.waterY - 0.03) {
-        const obsRadius = Math.max(sx, sz);
         wakes.push({
           accumDist: d + jitterAlong,
           crossFrac,
@@ -1209,7 +1229,7 @@ function populateStreamProps(
           protrusion,
         });
         if (obsRadius >= 0.08 && protrusion > 0.015) {
-          obstacles.add({
+          const addedObs = obstacles.add({
             x: wx,
             z: wz,
             radius: obsRadius,
@@ -1217,8 +1237,28 @@ function populateStreamProps(
             streamIndex,
             instanceIndex: boulderIdx,
           });
+          obstacleId = addedObs.id;
         }
       }
+
+      boulderSpecs.push({
+        instanceIndex: boulderIdx,
+        obstacleId,
+        px: wx,
+        py,
+        pz: wz,
+        rx,
+        ry,
+        rz,
+        sx,
+        sy,
+        sz,
+        r: rCol,
+        g: gCol,
+        b: bCol,
+        radius: obsRadius,
+        mobility: classifyStreamBoulderMobility(obsRadius),
+      });
     }
 
     d += stepM;
@@ -1760,9 +1800,17 @@ export function buildAllStreamVisuals(
   const materials: THREE.Material[] = [];
   const textures: THREE.Texture[] = [];
   const obstacles = new StreamObstacleRegistry();
+  const boulderSpecs: StreamBoulderInstanceSpec[] = [];
 
   if (streams.length === 0) {
-    return { meshes, geometries, materials, textures, obstacles };
+    return {
+      meshes,
+      geometries,
+      materials,
+      textures,
+      obstacles,
+      boulderAssets: { batch: null, geometry: null, material: null, specs: boulderSpecs },
+    };
   }
 
   let shelterUniforms: ShelterGeometry['uniforms'];
@@ -1830,7 +1878,17 @@ export function buildAllStreamVisuals(
     if (stream.points.length < 2) continue;
 
     const samples = resampleStreamCenterline(stream, sIdx);
-    const wakes = populateStreamProps(sIdx, stream, samples, boulders, pebbles, twigs, logs, obstacles);
+    const wakes = populateStreamProps(
+      sIdx,
+      stream,
+      samples,
+      boulders,
+      pebbles,
+      twigs,
+      logs,
+      obstacles,
+      boulderSpecs
+    );
 
     const bedGeo = buildStreambedGeometry(samples, stream);
     geometries.push(bedGeo);
@@ -1934,5 +1992,17 @@ export function buildAllStreamVisuals(
     logMat.dispose();
   }
 
-  return { meshes, geometries, materials, textures, obstacles };
+  return {
+    meshes,
+    geometries,
+    materials,
+    textures,
+    obstacles,
+    boulderAssets: {
+      batch: boulderBatch,
+      geometry: boulderBatch ? boulderGeo : null,
+      material: boulderBatch ? boulderMat : null,
+      specs: boulderSpecs,
+    },
+  };
 }

@@ -18,6 +18,7 @@ import { getItemName, getMushroomCopy, t } from '../../i18n/i18n';
 import type { SurfaceMaterial } from '../../soundscape/types';
 import type { InteractiveEntry, WorldPropsContext } from '../../world/architectureAndProps';
 import type { DeadfallLogTarget, WorldVegetationSystem } from '../../world/foliageFactory';
+import type { StreamBoulderHoverTarget } from '../../world/streamBoulderPromotion';
 import { selectUnobstructedInteractiveHit } from '../../world/interactionTargeting';
 import type { SoundEngine } from '../../world/soundEngine';
 import type { SimulatorSoundscape } from '../../world/soundscapeAdapter';
@@ -64,6 +65,7 @@ export interface InteractionControllerDeps {
 
 export class InteractionController {
   hoveredObj: InteractiveEntry | null = null;
+  hoveredStreamBoulder: StreamBoulderHoverTarget | null = null;
   hoveredDeadfall: DeadfallLogTarget | null = null;
   canRefillBogWater = false;
   lastPromptKey = '';
@@ -81,10 +83,12 @@ export class InteractionController {
     if (
       forceNotify ||
       this.hoveredObj !== null ||
+      this.hoveredStreamBoulder !== null ||
       this.hoveredDeadfall !== null ||
       this.lastPromptKey !== ''
     ) {
       this.hoveredObj = null;
+      this.hoveredStreamBoulder = null;
       this.hoveredDeadfall = null;
       this.lastPromptKey = '';
       this.deps.onPromptChange(null);
@@ -154,26 +158,36 @@ export class InteractionController {
     }
     this.hoveredObj = nextHover;
 
+    this.hoveredStreamBoulder = null;
     this.hoveredDeadfall = null;
     camera.getWorldDirection(_camForward);
-    if (!this.hoveredObj && vegetation) {
+    if (!this.hoveredObj) {
       const colliders = propsCtx.boxColliders;
-      this.hoveredDeadfall = vegetation.findTargetDeadfall(
+      const isBlocked = (hitDist: number) =>
+        findNearestColliderObstructionDistance(
+          camera.position,
+          _camForward,
+          Math.max(0, hitDist - 0.02),
+          colliders
+        ) !== null;
+      this.hoveredStreamBoulder = propsCtx.findTargetStreamBoulder(
         camera.position,
         _camForward,
-        4.8,
-        (hitDist) =>
-          findNearestColliderObstructionDistance(
-            camera.position,
-            _camForward,
-            Math.max(0, hitDist - 0.02),
-            colliders
-          ) !== null
+        4.2,
+        isBlocked
       );
+      if (!this.hoveredStreamBoulder && vegetation) {
+        this.hoveredDeadfall = vegetation.findTargetDeadfall(
+          camera.position,
+          _camForward,
+          4.8,
+          isBlocked
+        );
+      }
     }
 
     this.canRefillBogWater = false;
-    if (!this.hoveredObj && !this.hoveredDeadfall && inventory.bottles.length > 0) {
+    if (!this.hoveredObj && !this.hoveredStreamBoulder && !this.hoveredDeadfall && inventory.bottles.length > 0) {
       const bp = getActiveBlueprint();
       const waterRadius = bp.bogRadius + 28;
       const onBoardwalkNow = player.isOnBoardwalk(player.pos.x, player.pos.z);
@@ -232,6 +246,17 @@ export class InteractionController {
         },
         false
       );
+    } else if (this.hoveredStreamBoulder) {
+      const isCarry = this.hoveredStreamBoulder.mobility === 'carry_kick';
+      nextPrompt = buildInteractionPrompt(
+        {
+          name: isCarry ? t('prop.streamCobbleName') : t('prop.streamBoulderName'),
+          desc: isCarry ? t('prop.streamCobbleDesc') : t('prop.streamBoulderDesc'),
+          carryable: isCarry,
+          kickable: true,
+        },
+        false
+      );
     } else if (this.hoveredDeadfall) {
       nextPrompt = {
         title: t('prompt.fallenLogTitle'),
@@ -278,6 +303,22 @@ export class InteractionController {
     }
     this.updateInteractionHover();
     if (!this.hoveredObj) {
+      if (this.hoveredStreamBoulder && propsCtx) {
+        if (this.hoveredStreamBoulder.mobility === 'carry_kick') {
+          const promoted = propsCtx.promoteStreamBoulder(this.hoveredStreamBoulder.instanceIndex);
+          if (promoted) {
+            player.carrying = promoted;
+            this.hoveredStreamBoulder = null;
+            this.lastPromptKey = '';
+            this.deps.onPromptChange(null);
+            this.deps.onCarryChange(t('hud.carrying', { name: getEntryName(promoted) }));
+            sound.playImpact(0.35);
+          }
+        } else {
+          this.deps.onToast(t('prop.streamBoulderDesc'));
+        }
+        return;
+      }
       if (!this.hoveredDeadfall && this.canRefillBogWater && inventory.bottles.length > 0) {
         const res = refillBottlesFromSource(inventory, 'bog_lake');
         this.deps.onToast(res.message);
@@ -377,6 +418,13 @@ export class InteractionController {
       return;
     }
     this.updateInteractionHover();
+    if (!this.hoveredObj && this.hoveredStreamBoulder && propsCtx) {
+      const promoted = propsCtx.promoteStreamBoulder(this.hoveredStreamBoulder.instanceIndex);
+      this.hoveredStreamBoulder = null;
+      if (promoted) {
+        this.hoveredObj = promoted;
+      }
+    }
     if (!this.hoveredObj && this.hoveredDeadfall && vegetation && propsCtx) {
       survival.physicalTiredness = Math.min(100, survival.physicalTiredness + 3.5);
       const res = vegetation.kickDeadfall(this.hoveredDeadfall.id);
@@ -507,6 +555,13 @@ export class InteractionController {
       else {
         this.deps.onToast(`${getEntryName(this.hoveredObj)}: ${getEntryDesc(this.hoveredObj)}`);
       }
+      return;
+    }
+    if (this.hoveredStreamBoulder) {
+      const isCarry = this.hoveredStreamBoulder.mobility === 'carry_kick';
+      const title = isCarry ? t('prop.streamCobbleName') : t('prop.streamBoulderName');
+      const desc = isCarry ? t('prop.streamCobbleDesc') : t('prop.streamBoulderDesc');
+      this.deps.onToast(`${title}: ${desc}`);
       return;
     }
     if (this.hoveredDeadfall) {

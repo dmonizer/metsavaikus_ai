@@ -66,6 +66,7 @@ import {
   createWaterSimulationDebugOverlay,
   type WaterSimulationDebugOverlay,
 } from '../world/waterSimulationDebug';
+import { collectDynamicWaterObstacles } from '../world/streamBoulderPromotion';
 import { StreamBaseFlowField } from '../world/waterFlow';
 import type { WaterObstacle } from '../world/waterSimulationMath';
 import {
@@ -1593,6 +1594,14 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
                 .getStreamObstacles()
                 .queryInWindow(win.originX, win.originZ, win.span, streamObstacleScratch);
             }
+            collectDynamicWaterObstacles(
+              propsCtx.dynamicObjects,
+              player.carrying,
+              win.originX,
+              win.originZ,
+              win.span,
+              streamObstacleScratch
+            );
             waterSim.setDynamicObstacles(streamObstacleScratch);
           } else {
             waterSim.setBaseFlowTexture(null, false);

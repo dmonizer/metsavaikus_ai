@@ -5,7 +5,11 @@ import {
   createStandingWaterMaterial,
   type StandingWaterMaterialBundle,
 } from './standingWaterShader';
-import { buildAllStreamVisuals, StreamShaderUniforms } from './streamBuilder';
+import {
+  buildAllStreamVisuals,
+  type StreamBoulderBatchAssets,
+  StreamShaderUniforms,
+} from './streamBuilder';
 import {
   buildSmoothLakeDepthTexture,
   buildWaterDiscGeometry,
@@ -20,6 +24,7 @@ export interface FreshwaterSystem {
   group: THREE.Group;
   meshes: THREE.Mesh[];
   streamObstacles: StreamObstacleRegistry;
+  streamBoulderAssets: StreamBoulderBatchAssets;
   updateUniforms: (elapsed: number, skyState?: SkyFrameState, weather?: WeatherId) => void;
   dispose: () => void;
 }
@@ -153,6 +158,7 @@ export function createFreshwaterSystem(
     group,
     meshes,
     streamObstacles: streamVisuals.obstacles,
+    streamBoulderAssets: streamVisuals.boulderAssets,
     updateUniforms: (elapsed: number, skyState?: SkyFrameState, weather?: WeatherId) => {
       sharedUniforms.uTime.value = elapsed;
       const targetRain = weather === 'storm' ? 1.0 : weather === 'rain' ? 0.65 : 0.0;

@@ -30,6 +30,7 @@ import {
   createHorizonFadeUniforms,
   syncHorizonFadeUniforms,
 } from './horizonClip';
+import { StreamBoulderPromoter } from './streamBoulderPromotion';
 import { createSharedWaterReflectionController } from './waterReflection';
 import { createReflectiveBogWater } from './waterSurface';
 import type { WaterSimSharedUniforms } from './waterSimulation';
@@ -298,6 +299,17 @@ export function buildArchitectureAndProps(
     isSoftwareGl,
   });
   resources.addComposite(freshwaterSystem.group, freshwaterSystem);
+
+  const streamBoulderPromoter = new StreamBoulderPromoter({
+    boulderBatch: freshwaterSystem.streamBoulderAssets.batch,
+    boulderGeometry: freshwaterSystem.streamBoulderAssets.geometry,
+    boulderMaterial: freshwaterSystem.streamBoulderAssets.material,
+    specs: freshwaterSystem.streamBoulderAssets.specs,
+    obstacles: freshwaterSystem.streamObstacles,
+    resources,
+    registerInteractive,
+    shadows,
+  });
 
   const mistGeo = new THREE.PlaneGeometry(12, 12);
   mistGeo.rotateX(-Math.PI / 2);
@@ -622,6 +634,9 @@ export function buildArchitectureAndProps(
       radius: bogWater.radius,
     }),
     getStreamObstacles: () => freshwaterSystem.streamObstacles,
+    findTargetStreamBoulder: (rayOrigin, rayDir, maxDist, isObstructed) =>
+      streamBoulderPromoter.findTarget(rayOrigin, rayDir, maxDist, isObstructed),
+    promoteStreamBoulder: (instanceIndex) => streamBoulderPromoter.promote(instanceIndex),
     renderWaterReflection: (renderer, renderScene, cam, enabled) =>
       waterReflection.render(renderer, renderScene, cam, enabled),
     spawnMushroomAt: (x: number, z: number, species: MushroomSpecies) => {
