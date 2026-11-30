@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  DEFAULT_GAMEPAD_SETTINGS, GamepadReader, MAP_HOLD_MS, parseGamepadSettings, rebindGamepad,
+  BACKPACK_ACTION_HOLD_MS, ButtonHold, DEFAULT_GAMEPAD_SETTINGS, GamepadReader, MAP_HOLD_MS, parseGamepadSettings, rebindGamepad,
   resolveGamepadBindings, TOUCHPAD_BUTTON,
 } from './gamepadInput';
 
@@ -118,4 +118,25 @@ test('saved old defaults migrate while custom buttons and camera settings are pr
   assert.equal(shared.bindings.pause, 0);
   assert.equal(shared.bindings.interact, TOUCHPAD_BUTTON);
   assert.deepEqual(parseGamepadSettings(JSON.stringify(shared)), shared);
+});
+
+test('a hold reports progress, taps without firing, and completes only once per press', () => {
+  const hold = new ButtonHold();
+  const duration = BACKPACK_ACTION_HOLD_MS;
+  assert.equal(hold.update(true, true, 0, duration), null);
+  assert.equal(hold.update(true, false, duration / 2, duration), null);
+  assert.equal(hold.progress, 0.5);
+  assert.equal(hold.update(false, false, duration - 1, duration), 'tap');
+  assert.equal(hold.progress, 0);
+
+  assert.equal(hold.update(true, true, duration, duration), null);
+  assert.equal(hold.update(true, false, duration * 2, duration), 'complete');
+  assert.equal(hold.progress, 1);
+  assert.equal(hold.update(true, false, duration * 3, duration), null);
+  assert.equal(hold.update(false, false, duration * 3 + 1, duration), null);
+
+  hold.update(true, true, duration * 4, duration);
+  hold.reset();
+  assert.equal(hold.update(true, false, duration * 5, duration), null);
+  assert.equal(hold.progress, 0);
 });

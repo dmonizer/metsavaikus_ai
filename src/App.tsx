@@ -1,6 +1,6 @@
 import { GamepadSettingsDialog } from './components/GamepadSettingsDialog';
 import { useGamepadMenu } from './components/useGamepadMenu';
-import { loadGamepadSettings, resolveGamepadBindings, saveGamepadSettings, TOUCHPAD_BUTTON } from './game/gamepadInput';
+import { GAMEPAD_BUTTONS, getBackpackActionButton, loadGamepadSettings, resolveGamepadBindings, saveGamepadSettings, TOUCHPAD_BUTTON } from './game/gamepadInput';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import {
@@ -197,6 +197,7 @@ export default function App() {
   const biomeEl = useRef<HTMLDivElement | null>(null);
   const timeWeatherEl = useRef<HTMLDivElement | null>(null);
   const flashEl = useRef<HTMLDivElement | null>(null);
+  const minimapHoldEl = useRef<HTMLDivElement | null>(null);
   const minimapCanvasEl = useRef<HTMLCanvasElement | null>(null);
   const compassHeadingEl = useRef<HTMLDivElement | null>(null);
   const healthFillEl = useRef<HTMLDivElement | null>(null);
@@ -216,6 +217,7 @@ export default function App() {
       biomeEl,
       timeWeatherEl,
       flashEl,
+      minimapHoldEl,
       minimapCanvasEl,
       compassHeadingEl,
       healthFillEl,
@@ -683,6 +685,10 @@ export default function App() {
       else if (phase === 'packing') handleReturnToTitle();
     },
   );
+  const activeController = gamepadButtonCount ? {
+    ...gamepadSettings,
+    bindings: resolveGamepadBindings(gamepadSettings.bindings, gamepadButtonCount > TOUCHPAD_BUTTON),
+  } : null;
   const edibleCount = basket.edible;
   const boleteEdibleCount = basket.bySpecies.kivipuravik + basket.bySpecies.kasepuravik;
   const effectiveResolutionScale =
@@ -764,10 +770,7 @@ export default function App() {
           hudRefs={hudRefs}
           anyGameplayModalOpen={anyGameplayModalOpen}
           prompt={prompt}
-          controller={gamepadButtonCount ? {
-            ...gamepadSettings,
-            bindings: resolveGamepadBindings(gamepadSettings.bindings, gamepadButtonCount > TOUCHPAD_BUTTON),
-          } : null}
+          controller={activeController}
           basket={basket}
           totalWorldMushrooms={totalWorldMushrooms}
           edibleCount={edibleCount}
@@ -797,7 +800,8 @@ export default function App() {
           onClose={() => setBackpackOpen(false)}
         >
           <LazyBackpackStatusDrawer.Component
-            controllerConnected={gamepadButtonCount > 0}
+            controllerActionButton={activeController
+              ? GAMEPAD_BUTTONS[getBackpackActionButton(activeController.bindings)] : null}
             survival={snapshot.survival}
             inventory={snapshot.inventory}
             discoveredPercent={snapshot.discoveredPercent}

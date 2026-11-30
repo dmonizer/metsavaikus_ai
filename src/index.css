@@ -24,3 +24,21 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+.hold-feedback {
+  position: relative;
+}
+
+.hold-feedback[data-hold-progress]::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border: 1.5px solid #e8d6a4;
+  border-radius: inherit;
+  pointer-events: none;
+  mask-image: conic-gradient(#000 0turn var(--hold-progress, 0turn), transparent var(--hold-progress, 0turn) 1turn);
+}
+
+.hold-feedback[data-hold-highlight] {
+  filter: brightness(1.23);
+}

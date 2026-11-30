@@ -28,7 +28,7 @@ import { ItemArtwork } from './ItemArtwork';
 
 interface BackpackStatusDrawerProps {
   survival: PlayerSurvivalState;
-  controllerConnected: boolean;
+  controllerActionButton: string | null;
   inventory: InventoryState;
   discoveredPercent: number;
   shelterLabel: string | null;
@@ -139,7 +139,7 @@ function describeSectorPath(
 
 export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
   survival,
-  controllerConnected,
+  controllerActionButton,
   inventory,
   discoveredPercent,
   shelterLabel,
@@ -379,10 +379,11 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
           <div className="mt-2.5 flex items-center gap-1.5">
             <button
               type="button"
+              data-gamepad-primary={activeSlot.key}
               data-testid={`drink-btn-${b.uid}`}
               disabled={empty}
               onClick={() => onDrinkBottle(b.uid)}
-              className="px-3 py-1.5 text-xs font-medium rounded bg-[#274857] hover:bg-[#325d70] disabled:opacity-35 text-[#edf6fa] border border-[#6ca6bf]/45 flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+              className="hold-feedback px-3 py-1.5 text-xs font-medium rounded bg-[#274857] hover:bg-[#325d70] disabled:opacity-35 text-[#edf6fa] border border-[#6ca6bf]/45 flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
             >
               <Droplets className="w-3.5 h-3.5" />
               {t('backpack.drinkSip')}
@@ -439,9 +440,10 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
           <div className="mt-2.5 flex items-center gap-1.5">
             <button
               type="button"
+              data-gamepad-primary={activeSlot.key}
               data-testid={`eat-btn-${activeSlot.itemId}`}
               onClick={() => onEatItem(activeSlot.itemId)}
-              className={`px-3.5 py-1.5 text-xs font-medium rounded border flex items-center gap-1.5 cursor-pointer ${
+              className={`hold-feedback px-3.5 py-1.5 text-xs font-medium rounded border flex items-center gap-1.5 cursor-pointer ${
                 isPoison
                   ? 'bg-[#4f261f] hover:bg-[#663128] text-[#fdebe7] border-[#b86657]/55'
                   : 'bg-[#35523b] hover:bg-[#44684c] text-[#f2f7f1] border-[#6d9674]/55'
@@ -500,10 +502,11 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
           {activeSlot.itemId === 'firewood' && (
             <button
               type="button"
+              data-gamepad-primary={activeSlot.key}
               data-testid="place-campfire-btn"
               disabled={activeSlot.qty < CAMPFIRE_WOOD_COST}
               onClick={onPlaceCampfire}
-              className="px-3 py-1.5 text-xs font-medium rounded bg-[#5c3d22] hover:bg-[#734d2c] disabled:opacity-40 text-[#fcecd9] border border-[#b57d47]/55 flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+              className="hold-feedback px-3 py-1.5 text-xs font-medium rounded bg-[#5c3d22] hover:bg-[#734d2c] disabled:opacity-40 text-[#fcecd9] border border-[#b57d47]/55 flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
             >
               <Flame className="w-3.5 h-3.5" />
               {t('backpack.placeCampfire', { cost: CAMPFIRE_WOOD_COST })}
@@ -512,9 +515,10 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
           {activeSlot.itemId === 'tent' && (
             <button
               type="button"
+              data-gamepad-primary={activeSlot.key}
               data-testid="pitch-tent-btn"
               onClick={onPitchTent}
-              className="px-3 py-1.5 text-xs font-medium rounded bg-[#2d4a34] hover:bg-[#3a6043] text-[#eef5ec] border border-[#729e7a]/55 flex items-center gap-1.5 cursor-pointer"
+              className="hold-feedback px-3 py-1.5 text-xs font-medium rounded bg-[#2d4a34] hover:bg-[#3a6043] text-[#eef5ec] border border-[#729e7a]/55 flex items-center gap-1.5 cursor-pointer"
             >
               <Tent className="w-3.5 h-3.5" />
               {t('backpack.pitchTent')}
@@ -523,9 +527,10 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
           {activeSlot.itemId === 'sleeping_bag' && (
             <button
               type="button"
+              data-gamepad-primary={activeSlot.key}
               data-testid="sleep-in-bag-btn"
               onClick={onSleepInBag}
-              className="px-3 py-1.5 text-xs font-medium rounded bg-[#522e26] hover:bg-[#693b31] text-[#f9ece7] border border-[#b86d5c]/55 flex items-center gap-1.5 cursor-pointer"
+              className="hold-feedback px-3 py-1.5 text-xs font-medium rounded bg-[#522e26] hover:bg-[#693b31] text-[#f9ece7] border border-[#b86d5c]/55 flex items-center gap-1.5 cursor-pointer"
             >
               <Moon className="w-3.5 h-3.5" />
               {t('backpack.sleepInBag')}
@@ -534,9 +539,10 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
           {def.clothing && (
             <button
               type="button"
+              data-gamepad-primary={activeSlot.key}
               data-testid="toggle-rain-jacket-btn"
               onClick={() => onToggleWearItem(activeSlot.itemId)}
-              className={`px-3 py-1.5 text-xs font-medium rounded border flex items-center gap-1.5 cursor-pointer ${
+              className={`hold-feedback px-3 py-1.5 text-xs font-medium rounded border flex items-center gap-1.5 cursor-pointer ${
                 isWorn
                   ? 'bg-[#4f3d1d] hover:bg-[#664f25] text-[#f9eed6] border-[#d9aa4e]/60'
                   : 'bg-[#2a4a3a] hover:bg-[#365f4b] text-[#eef6f1] border-[#6ca889]/55'
@@ -549,9 +555,10 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
           {activeSlot.itemId === 'paper_map' && (
             <button
               type="button"
+              data-gamepad-primary={activeSlot.key}
               data-testid="open-full-map-from-pack-btn"
               onClick={onOpenFullMap}
-              className="px-3 py-1.5 text-xs font-medium rounded bg-[#274031] hover:bg-[#335340] text-[#eef5ec] border border-[#729c7a]/55 flex items-center gap-1.5 cursor-pointer"
+              className="hold-feedback px-3 py-1.5 text-xs font-medium rounded bg-[#274031] hover:bg-[#335340] text-[#eef5ec] border border-[#729c7a]/55 flex items-center gap-1.5 cursor-pointer"
             >
               <MapIcon className="w-3.5 h-3.5" />
               {t('backpack.openFullMap')}
@@ -560,8 +567,9 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
           {activeSlot.itemId === 'extra_battery' && (inventory.stacks.flashlight ?? 0) > 0 && (
             <button
               type="button"
+              data-gamepad-primary={activeSlot.key}
               onClick={onLoadBattery}
-              className="px-3 py-1.5 text-xs font-medium rounded bg-[#364d3b] hover:bg-[#46634c] text-[#eef5ec] border border-[#6e9476]/50 flex items-center gap-1.5 cursor-pointer"
+              className="hold-feedback px-3 py-1.5 text-xs font-medium rounded bg-[#364d3b] hover:bg-[#46634c] text-[#eef5ec] border border-[#6e9476]/50 flex items-center gap-1.5 cursor-pointer"
             >
               <BatteryCharging className="w-3.5 h-3.5" />
               {t('backpack.loadBattery')}
@@ -592,6 +600,7 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
   return (
     <div
       data-testid="backpack-drawer"
+      data-gamepad-backpack
       role="dialog"
       aria-modal="true"
       aria-label={t('backpack.ariaLabel')}
@@ -763,7 +772,9 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
           {/* Right: Circular Radial Backpack Wheel */}
           <div className="lg:col-span-8 p-4 md:p-5 flex flex-col items-center justify-center bg-[#0d1410]">
             <div className="w-full flex items-center justify-between text-[11px] text-[#8da38c] mb-2 px-1">
-              <span>{t(controllerConnected ? 'gamepad.wheelHint' : 'backpack.wheelHint')}</span>
+              <span>{controllerActionButton
+                ? t('gamepad.wheelHoldHint', { button: controllerActionButton })
+                : t('backpack.wheelHint')}</span>
               <span className="font-mono tabular-nums text-[#b5c7b4]">
                 {t('backpack.wheelItemsCount', { count: slots.length })}
               </span>

@@ -18,6 +18,7 @@ const LEGACY_GAMEPAD_BINDINGS = {
 
 export const TOUCHPAD_BUTTON = 17;
 export const MAP_HOLD_MS = 450;
+export const BACKPACK_ACTION_HOLD_MS = 2000;
 
 export const DEFAULT_GAMEPAD_BINDINGS = {
   ...LEGACY_GAMEPAD_BINDINGS,
@@ -83,6 +84,12 @@ export function resolveGamepadBindings(bindings: GamepadBindings, hasTouchpad: b
     if (resolved[action] === TOUCHPAD_BUTTON) resolved[action] = fallback;
   }
   return resolved;
+}
+
+export function getBackpackActionButton(bindings: GamepadBindings): number {
+  const button = bindings.interact;
+  return button === 1 || button === 4 || button === 5 || (button >= 12 && button <= 15) ||
+    button === bindings.pause ? 0 : button;
 }
 
 export function parseGamepadSettings(raw: string | null): GamepadSettings {
@@ -156,13 +163,39 @@ export const NEUTRAL_GAMEPAD_INPUT = {
   jumpPressed: false,
 };
 
+export class ButtonHold {
+  private startedAt: number | null = null;
+  progress = 0;
+
+  reset(): void {
+    this.startedAt = null;
+    this.progress = 0;
+  }
+
+  update(held: boolean, pressed: boolean, now: number, duration: number): 'tap' | 'complete' | null {
+    if (pressed) this.startedAt = now;
+    if (this.startedAt === null) {
+      this.progress = 0;
+      return null;
+    }
+    if (!held) {
+      this.reset();
+      return 'tap';
+    }
+    this.progress = Math.min(1, (now - this.startedAt) / duration);
+    if (this.progress < 1) return null;
+    this.startedAt = null;
+    return 'complete';
+  }
+}
+
 export class GamepadReader {
   private padKey = '';
   private held = 0;
   private blocked = 0;
   private moveArmed = false;
   private lookArmed = false;
-  private menuPressStartedAt: number | null = null;
+  private readonly mapHold = new ButtonHold();
   pressed = 0;
   move = neutralStick;
   look = neutralStick;
@@ -171,7 +204,7 @@ export class GamepadReader {
     this.padKey = '';
     this.held = this.blocked = this.pressed = 0;
     this.moveArmed = this.lookArmed = false;
-    this.menuPressStartedAt = null;
+    this.mapHold.reset();
     this.move = this.look = neutralStick;
   }
 
@@ -206,24 +239,19 @@ export class GamepadReader {
 
   menuAction(bindings: GamepadBindings, now: number): 'map' | 'pause' | null {
     if (bindings.map !== bindings.pause) {
-      this.menuPressStartedAt = null;
+      this.mapHold.reset();
       if (this.wasPressed(bindings.pause)) return 'pause';
       return this.wasPressed(bindings.map) ? 'map' : null;
     }
 
     const button = bindings.pause;
-    if (this.wasPressed(button)) this.menuPressStartedAt = now;
-    if (this.menuPressStartedAt === null) return null;
+    const gesture = this.mapHold.update(this.isHeld(button), this.wasPressed(button), now, MAP_HOLD_MS);
+    if (gesture === 'complete') return 'map';
+    return gesture === 'tap' ? 'pause' : null;
+  }
 
-    if (now - this.menuPressStartedAt >= MAP_HOLD_MS) {
-      this.menuPressStartedAt = null;
-      return 'map';
-    }
-    if (!this.isHeld(button)) {
-      this.menuPressStartedAt = null;
-      return 'pause';
-    }
-    return null;
+  get mapHoldProgress(): number {
+    return this.mapHold.progress;
   }
 
   isHeld(button: number): boolean {

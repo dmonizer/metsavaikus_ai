@@ -1,5 +1,11 @@
 import { useEffect, useEffectEvent, useState, type RefObject } from 'react';
-import { GamepadReader, getStandardGamepad, resolveGamepadBindings, TOUCHPAD_BUTTON, type GamepadBindings } from '../game/gamepadInput';
+import {
+  BACKPACK_ACTION_HOLD_MS, ButtonHold, GamepadReader, getBackpackActionButton, getStandardGamepad,
+  resolveGamepadBindings, TOUCHPAD_BUTTON, type GamepadBindings,
+} from '../game/gamepadInput';
+import { showHoldFeedback } from './holdFeedback';
+
+const ACTION_FLASH_MS = 180;
 
 export function useGamepadMenu(
   root: RefObject<HTMLDivElement | null>,
@@ -12,27 +18,47 @@ export function useGamepadMenu(
   const setConnection = useEffectEvent((count: number) => {
     if (count !== buttonCount) setButtonCount(count);
   });
-  const backControl = useEffectEvent((hasTouchpad: boolean) => resolveGamepadBindings(bindings, hasTouchpad).pause);
+  const resolveBindings = useEffectEvent((hasTouchpad: boolean) => resolveGamepadBindings(bindings, hasTouchpad));
 
   useEffect(() => {
     const reader = new GamepadReader();
+    const actionHold = new ButtonHold();
     let frame = 0;
+    let holdTarget: HTMLButtonElement | null = null;
+    let heldItemKey: string | undefined;
+    let flashUntil = 0;
 
-    const poll = () => {
+    const clearAction = () => {
+      showHoldFeedback(holdTarget, 0);
+      actionHold.reset();
+      holdTarget = null;
+      heldItemKey = undefined;
+      flashUntil = 0;
+    };
+
+    const resetInput = () => {
+      reader.reset();
+      if (holdTarget) clearAction();
+    };
+
+    const poll = (now: number) => {
       frame = requestAnimationFrame(poll);
       const pad = document.hidden ? undefined : getStandardGamepad();
       setConnection(pad?.buttons.length ?? 0);
-      if (!enabled || !document.hasFocus()) {
-        reader.reset();
+      if (!enabled || !pad || !document.hasFocus()) {
+        resetInput();
         return;
       }
       reader.update(pad);
-      if (!reader.pressed) return;
+      if (!reader.pressed && !holdTarget) return;
 
       const dialogs = root.current?.querySelectorAll<HTMLElement>('[aria-modal="true"]');
       const scope = root.current?.querySelector('dialog[open]') ?? dialogs?.[dialogs.length - 1] ??
         root.current?.querySelector('[data-testid="title-screen"], [data-testid="sleeping-overlay"]');
-      if (!scope) return;
+      if (!scope) {
+        if (holdTarget) clearAction();
+        return;
+      }
 
       const previousSlot = reader.wasPressed(4);
       const nextSlot = reader.wasPressed(5);
@@ -41,23 +67,52 @@ export function useGamepadMenu(
         if (slots.length > 0) {
           const selected = slots.findIndex((slot) => slot.getAttribute('aria-pressed') === 'true');
           const next = selected < 0 ? 0 : (selected + (nextSlot ? 1 : -1) + slots.length) % slots.length;
+          clearAction();
           slots[next].click();
+          slots[next].focus({ preventScroll: true });
           return;
         }
       }
 
-      const back = backControl(!!pad?.buttons[TOUCHPAD_BUTTON]);
+      const activeBindings = resolveBindings(!!pad.buttons[TOUCHPAD_BUTTON]);
+      const back = activeBindings.pause;
       if (reader.wasPressed(1) || (((back > 1 && back < 12) || back === TOUCHPAD_BUTTON) && reader.wasPressed(back))) {
+        clearAction();
         goBack();
         return;
       }
 
-      const confirm = reader.wasPressed(0);
+      const focused = document.activeElement;
+      const backpack = scope.hasAttribute('data-gamepad-backpack');
+      const primary = backpack ? scope.querySelector<HTMLButtonElement>('[data-gamepad-primary]') : null;
+      const usesPrimary = backpack && (!scope.contains(focused) || focused === primary ||
+        !!focused?.hasAttribute('data-gamepad-wheel-slot'));
       const next = reader.wasPressed(13);
       const previous = reader.wasPressed(12);
       const increase = reader.wasPressed(15);
       const decrease = reader.wasPressed(14);
-      if (!confirm && !next && !previous && !increase && !decrease) return;
+      const navigating = next || previous || increase || decrease;
+      const actionButton = getBackpackActionButton(activeBindings);
+      const actionPressed = reader.wasPressed(actionButton);
+      const target = usesPrimary && !navigating && primary && !primary.disabled ? primary : null;
+      if (holdTarget && (target !== holdTarget || target.dataset.gamepadPrimary !== heldItemKey)) {
+        clearAction();
+      }
+      if (target && actionPressed) {
+        holdTarget = target;
+        heldItemKey = target.dataset.gamepadPrimary;
+        flashUntil = 0;
+      }
+      if (holdTarget) {
+        const outcome = actionHold.update(reader.isHeld(actionButton), actionPressed, now, BACKPACK_ACTION_HOLD_MS);
+        if (outcome) flashUntil = now + ACTION_FLASH_MS;
+        showHoldFeedback(holdTarget, actionHold.progress, now < flashUntil);
+        if (outcome === 'complete') holdTarget.click();
+        if (!reader.isHeld(actionButton) && now >= flashUntil) clearAction();
+      }
+
+      const confirm = reader.wasPressed(0) && !usesPrimary;
+      if (!confirm && !navigating) return;
       const controls = Array.from(scope.querySelectorAll<HTMLElement>(
         'button:not(:disabled), a[href], select:not(:disabled), input:is([type="checkbox"], [type="range"]):not(:disabled)',
       )).filter((control) => control.getClientRects().length > 0 && !control.closest('[inert]'));
@@ -89,8 +144,15 @@ export function useGamepadMenu(
       }
     };
 
+    window.addEventListener('blur', resetInput);
+    document.addEventListener('visibilitychange', resetInput);
     frame = requestAnimationFrame(poll);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('blur', resetInput);
+      document.removeEventListener('visibilitychange', resetInput);
+      clearAction();
+    };
   }, [enabled, root]);
 
   return buttonCount;

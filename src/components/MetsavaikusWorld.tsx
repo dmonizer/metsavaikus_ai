@@ -1,3 +1,4 @@
+import { showHoldFeedback } from './holdFeedback';
 import { GamepadReader, getStandardGamepad, NEUTRAL_GAMEPAD_INPUT, resolveGamepadBindings, TOUCHPAD_BUTTON, type GamepadSettings } from '../game/gamepadInput';
 import { renderMainView } from './runtime/renderMainView';
 import React, { useEffect, useRef } from 'react';
@@ -972,6 +973,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
 
     const clearInputs = () => {
       gamepad.reset();
+      showHoldFeedback(hudRefs.minimapHoldEl.current, 0);
       keysHeld.clear();
       keysJustPressed.clear();
       mouseDragging = false;
@@ -1154,6 +1156,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
         gamepad.update(pad, swapSticks);
         const bindings = pad ? resolveGamepadBindings(settings.bindings, !!pad.buttons[TOUCHPAD_BUTTON]) : settings.bindings;
         const menuAction = gamepad.menuAction(bindings, now);
+        showHoldFeedback(hudRefs.minimapHoldEl.current, gamepad.mapHoldProgress);
         if (menuAction === 'pause') {
           handleOverlayControl('KeyP');
         } else if (gamepad.wasPressed(bindings.backpack)) {
@@ -1185,6 +1188,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
         }
       } else {
         gamepad.reset();
+        showHoldFeedback(hudRefs.minimapHoldEl.current, 0);
       }
 
       let playerMs = 0;
@@ -2113,6 +2117,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
     const cleanupRuntime = (): void => {
       if (cleanedUp) return;
       cleanedUp = true;
+      showHoldFeedback(hudRefs.minimapHoldEl.current, 0);
 
       asyncInitHandle?.cancel();
       unsubscribeLang();

@@ -24,6 +24,7 @@ export interface WorldHudRefs {
   biomeEl: React.RefObject<HTMLDivElement | null>;
   timeWeatherEl: React.RefObject<HTMLDivElement | null>;
   flashEl: React.RefObject<HTMLDivElement | null>;
+  minimapHoldEl: React.RefObject<HTMLDivElement | null>;
   minimapCanvasEl: React.RefObject<HTMLCanvasElement | null>;
   compassHeadingEl: React.RefObject<HTMLDivElement | null>;
   healthFillEl: React.RefObject<HTMLDivElement | null>;
