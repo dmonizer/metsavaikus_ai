@@ -269,7 +269,7 @@ test('idle swimming produces smooth up-down and left-right sway plus small alter
     if (s.lateral < minLat) minLat = s.lateral;
     if (s.lateral > maxLat) maxLat = s.lateral;
   }
-  assert.ok(minY < -0.03 && maxY > 0.03);
+  assert.ok(minY < -0.055 && maxY > 0.055);
   assert.ok(minLat < -0.04 && maxLat > 0.04);
 
   const waker = new PlayerWaterWaker();

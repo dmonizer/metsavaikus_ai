@@ -236,7 +236,7 @@ export function computeSwimIdleSway(phase: number, idleBlend: number): SwimIdleS
     return { y: 0, lateral: 0, roll: 0 };
   }
   return {
-    y: Math.sin(phase) * 0.042 * b,
+    y: Math.sin(phase) * 0.068 * b,
     lateral: Math.sin(phase * 0.67 + 0.8) * 0.055 * b,
     roll: Math.sin(phase * 0.67 + 0.4) * 0.014 * b,
   };

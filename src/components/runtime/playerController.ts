@@ -841,7 +841,7 @@ export class PlayerController {
 
     const rawCamY = this.pos.y + this.currentEye + bobY + shiverY;
     const safeCamY = postWaterState.isInWater
-      ? Math.max(activeWaterY + SWIM_EYE_ABOVE_WATER - 0.05, rawCamY)
+      ? Math.max(activeWaterY + SWIM_EYE_ABOVE_WATER - 0.085, rawCamY)
       : rawCamY;
 
     camera.position.set(
