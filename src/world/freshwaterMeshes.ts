@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { HorizonFadeUniforms } from './horizonClip';
 import { ShelterGeometry } from './shelterGeometry';
 import {
+  computeLakeOpticalProfile,
   createStandingWaterMaterial,
   type StandingWaterMaterialBundle,
 } from './standingWaterShader';
@@ -97,6 +98,7 @@ export function createFreshwaterSystem(
     const geo = buildWaterDiscGeometry(radius, lakeSegs);
     geometries.push(geo);
 
+    const lakeOptics = computeLakeOpticalProfile(lake, i, lakes.length);
     const bundle = createStandingWaterMaterial({
       preset: 'freshwaterLake',
       waterY: lake.waterY,
@@ -108,6 +110,7 @@ export function createFreshwaterSystem(
       shelters: options?.shelters,
       waterSimUniforms: options?.waterSimUniforms,
       horizonUniforms: options?.horizonUniforms,
+      opticalOverrides: lakeOptics.overrides,
     });
     lakeBundles.push(bundle);
 
@@ -118,7 +121,12 @@ export function createFreshwaterSystem(
     mesh.userData = {
       debugLayer: 'water',
       debugName: `${lake.name} (Freshwater Lake)`,
-      debugMeta: { kind: 'lake', waterY: Number(lake.waterY.toFixed(2)) },
+      debugMeta: {
+        kind: 'lake',
+        waterY: Number(lake.waterY.toFixed(2)),
+        clarity: Number(lakeOptics.clarity.toFixed(2)),
+        visibilityDepthM: Number(lakeOptics.visibilityDepthM.toFixed(2)),
+      },
     };
     group.add(mesh);
     meshes.push(mesh);

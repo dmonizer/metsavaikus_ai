@@ -29,14 +29,107 @@ export interface StandingWaterPresetConfig {
   foamTint: [number, number, number];
   shallowDepthM: number;
   deepDepthM: number;
-  /** Controls transparency of shallow margins (bog is tight & opaque, lakes/puddles show bed). */
+  visibilityDepthM: number;
   minShallowAlpha: number;
   maxBodyAlpha: number;
   edgeFeatherM: number;
-  /** Reflection Fresnel floor & mirror boost. */
   fresnelMin: number;
   reflectionWeight: number;
   depthWrite: boolean;
+}
+
+export interface StandingWaterOpticalOverrides {
+  shallowColor: [number, number, number];
+  midColor: [number, number, number];
+  deepColor: [number, number, number];
+  foamTint: [number, number, number];
+  shallowDepthM: number;
+  deepDepthM: number;
+  visibilityDepthM: number;
+  minShallowAlpha: number;
+  maxBodyAlpha: number;
+}
+
+export interface LakeOpticalProfile {
+  clarity: number;
+  visibilityDepthM: number;
+  overrides: StandingWaterOpticalOverrides;
+}
+
+function hashLakeSeed(id: string, x: number, z: number): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  const ix = Math.round(x * 13) | 0;
+  const iz = Math.round(z * 17) | 0;
+  h ^= ix >>> 0;
+  h = Math.imul(h, 16777619) >>> 0;
+  h ^= iz >>> 0;
+  h = Math.imul(h, 16777619) >>> 0;
+  return (h >>> 0) / 0x100000000;
+}
+
+function lerpNum(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function lerpRgb(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  t: number
+): [number, number, number] {
+  return [lerpNum(a[0], b[0], t), lerpNum(a[1], b[1], t), lerpNum(a[2], b[2], t)];
+}
+
+export function computeLakeOpticalProfile(
+  lake: { id: string; x: number; z: number },
+  lakeIndex: number,
+  totalLakes: number
+): LakeOpticalProfile {
+  const h1 = hashLakeSeed(lake.id, lake.x, lake.z);
+
+  let clarity: number;
+  if (totalLakes >= 2) {
+    const clampedIndex = Math.max(0, Math.min(totalLakes - 1, lakeIndex));
+    const baseBand = clampedIndex / (totalLakes - 1);
+    const jitter = (h1 - 0.5) * (0.42 / totalLakes);
+    clarity = Math.max(0, Math.min(1, baseBand * 0.88 + 0.06 + jitter));
+  } else {
+    clarity = h1;
+  }
+
+  const visibilityDepthM = lerpNum(0.52, 2.35, Math.pow(clarity, 1.18));
+  const shallowDepthM = lerpNum(0.22, 0.62, clarity);
+  const deepDepthM = lerpNum(0.62, 2.45, clarity);
+  const minShallowAlpha = lerpNum(0.36, 0.2, clarity);
+  const maxBodyAlpha = lerpNum(0.995, 0.96, clarity);
+
+  const murkyShallow: [number, number, number] = [0.076, 0.078, 0.042];
+  const clearShallow: [number, number, number] = [0.068, 0.128, 0.106];
+  const murkyMid: [number, number, number] = [0.036, 0.046, 0.026];
+  const clearMid: [number, number, number] = [0.034, 0.084, 0.086];
+  const murkyDeep: [number, number, number] = [0.015, 0.023, 0.016];
+  const clearDeep: [number, number, number] = [0.016, 0.052, 0.072];
+  const murkyFoam: [number, number, number] = [0.62, 0.59, 0.49];
+  const clearFoam: [number, number, number] = [0.72, 0.78, 0.76];
+
+  return {
+    clarity,
+    visibilityDepthM,
+    overrides: {
+      shallowColor: lerpRgb(murkyShallow, clearShallow, clarity),
+      midColor: lerpRgb(murkyMid, clearMid, clarity),
+      deepColor: lerpRgb(murkyDeep, clearDeep, clarity),
+      foamTint: lerpRgb(murkyFoam, clearFoam, clarity),
+      shallowDepthM,
+      deepDepthM,
+      visibilityDepthM,
+      minShallowAlpha,
+      maxBodyAlpha,
+    },
+  };
 }
 
 export const STANDING_WATER_PRESETS: Record<StandingWaterPresetId, StandingWaterPresetConfig> = {
@@ -53,6 +146,7 @@ export const STANDING_WATER_PRESETS: Record<StandingWaterPresetId, StandingWater
     foamTint: [0.56, 0.46, 0.36],
     shallowDepthM: 0.22,
     deepDepthM: 0.95,
+    visibilityDepthM: 0.45,
     minShallowAlpha: 1.0,
     maxBodyAlpha: 1.0,
     edgeFeatherM: 0.036,
@@ -71,10 +165,11 @@ export const STANDING_WATER_PRESETS: Record<StandingWaterPresetId, StandingWater
     midColor: [0.036, 0.076, 0.074],
     deepColor: [0.018, 0.048, 0.062],
     foamTint: [0.68, 0.74, 0.72],
-    shallowDepthM: 0.55,
-    deepDepthM: 2.6,
-    minShallowAlpha: 0.24,
-    maxBodyAlpha: 0.96,
+    shallowDepthM: 0.42,
+    deepDepthM: 1.5,
+    visibilityDepthM: 1.15,
+    minShallowAlpha: 0.26,
+    maxBodyAlpha: 0.985,
     edgeFeatherM: 0.18,
     fresnelMin: 0.04,
     reflectionWeight: 0.94,
@@ -93,6 +188,7 @@ export const STANDING_WATER_PRESETS: Record<StandingWaterPresetId, StandingWater
     foamTint: [0.64, 0.58, 0.48],
     shallowDepthM: 0.08,
     deepDepthM: 0.28,
+    visibilityDepthM: 0.35,
     minShallowAlpha: 0.52,
     maxBodyAlpha: 0.88,
     edgeFeatherM: 0.045,
@@ -113,7 +209,7 @@ export interface StandingWaterMaterialOptions {
   shelters?: ShelterGeometry;
   waterSimUniforms?: WaterSimSharedUniforms;
   horizonUniforms?: HorizonFadeUniforms;
-  /** Optional dynamic vertical fill offset for future draining/filling puddles. */
+  opticalOverrides?: Partial<StandingWaterOpticalOverrides>;
   fillOffset?: number;
 }
 
@@ -187,6 +283,7 @@ uniform vec3 uDeepColor;
 uniform vec3 uFoamTint;
 uniform float uShallowDepthM;
 uniform float uDeepDepthM;
+uniform float uVisibilityDepthM;
 uniform float uMinShallowAlpha;
 uniform float uMaxBodyAlpha;
 uniform float uEdgeFeatherM;
@@ -452,7 +549,8 @@ void main() {
   float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
   col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
-  float bodyAlpha = mix(uMinShallowAlpha, uMaxBodyAlpha, clamp(deepMix + fresnel * 0.22, 0.0, 1.0));
+  float beerOpacity = 1.0 - exp(-depth * (2.95 / max(0.18, uVisibilityDepthM)));
+  float bodyAlpha = mix(uMinShallowAlpha, uMaxBodyAlpha, clamp(beerOpacity + fresnel * 0.22, 0.0, 1.0));
   float horizonVis = 1.0 - smoothstep(uHorizonFadeStart, max(uHorizonFadeStart + 1.0, uHorizonFadeEnd), horizDist);
   float finalAlpha = clamp(edgeAlpha * bodyAlpha * horizonVis, 0.0, 1.0);
 
@@ -500,6 +598,17 @@ export function createStandingWaterMaterial(
       ? 1.5
       : Math.min(1.5, options.radius * 0.04);
 
+  const opt = options.opticalOverrides;
+  const shallowColor = opt?.shallowColor ?? preset.shallowColor;
+  const midColor = opt?.midColor ?? preset.midColor;
+  const deepColor = opt?.deepColor ?? preset.deepColor;
+  const foamTint = opt?.foamTint ?? preset.foamTint;
+  const shallowDepthM = opt?.shallowDepthM ?? preset.shallowDepthM;
+  const deepDepthM = opt?.deepDepthM ?? preset.deepDepthM;
+  const visibilityDepthM = opt?.visibilityDepthM ?? preset.visibilityDepthM;
+  const minShallowAlpha = opt?.minShallowAlpha ?? preset.minShallowAlpha;
+  const maxBodyAlpha = opt?.maxBodyAlpha ?? preset.maxBodyAlpha;
+
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
@@ -526,14 +635,15 @@ export function createStandingWaterMaterial(
       uOrganicEdgeAmp: { value: preset.organicEdgeAmp },
       uRainRippleScale: { value: preset.rainRippleScale },
       uSimNormalScale: { value: preset.simNormalScale },
-      uShallowColor: { value: new THREE.Color(...preset.shallowColor) },
-      uMidColor: { value: new THREE.Color(...preset.midColor) },
-      uDeepColor: { value: new THREE.Color(...preset.deepColor) },
-      uFoamTint: { value: new THREE.Color(...preset.foamTint) },
-      uShallowDepthM: { value: preset.shallowDepthM },
-      uDeepDepthM: { value: preset.deepDepthM },
-      uMinShallowAlpha: { value: preset.minShallowAlpha },
-      uMaxBodyAlpha: { value: preset.maxBodyAlpha },
+      uShallowColor: { value: new THREE.Color(...shallowColor) },
+      uMidColor: { value: new THREE.Color(...midColor) },
+      uDeepColor: { value: new THREE.Color(...deepColor) },
+      uFoamTint: { value: new THREE.Color(...foamTint) },
+      uShallowDepthM: { value: shallowDepthM },
+      uDeepDepthM: { value: deepDepthM },
+      uVisibilityDepthM: { value: visibilityDepthM },
+      uMinShallowAlpha: { value: minShallowAlpha },
+      uMaxBodyAlpha: { value: maxBodyAlpha },
       uEdgeFeatherM: { value: preset.edgeFeatherM },
       uFresnelMin: { value: preset.fresnelMin },
       uReflectionWeight: { value: preset.reflectionWeight },

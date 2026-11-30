@@ -7,7 +7,10 @@ import {
   buildSmoothWaterDepthTexture,
   decodeSmoothDepthByte,
 } from './waterDepthTexture';
-import { STANDING_WATER_PRESETS } from './standingWaterShader';
+import {
+  computeLakeOpticalProfile,
+  STANDING_WATER_PRESETS,
+} from './standingWaterShader';
 
 test('buildSmoothWaterDepthTexture produces finite smooth contours and preserves bog/lake depth', () => {
   setActiveWorldSeed(2026);
@@ -78,4 +81,30 @@ test('trailPuddle preset strictly disables wind waves and swash while keeping or
   } finally {
     tex.dispose();
   }
+});
+
+test('computeLakeOpticalProfile varies water clarity per lake deterministically from murky to clear', () => {
+  const syntheticLakes = [
+    { id: 'lake_0', x: -180, z: 120 },
+    { id: 'lake_1', x: 240, z: -90 },
+    { id: 'lake_2', x: 95, z: 310 },
+    { id: 'lake_3', x: -290, z: -210 },
+  ];
+  const profiles = syntheticLakes.map((lk, idx) =>
+    computeLakeOpticalProfile(lk, idx, syntheticLakes.length)
+  );
+  const repeat = computeLakeOpticalProfile(syntheticLakes[0], 0, syntheticLakes.length);
+  assert.deepEqual(repeat, profiles[0]);
+
+  const visibilities = profiles.map((p) => p.visibilityDepthM);
+  const minVis = Math.min(...visibilities);
+  const maxVis = Math.max(...visibilities);
+  assert.ok(minVis >= 0.45 && minVis <= 1.0, `expected at least one murky lake (0.5-1m), got min=${minVis}`);
+  assert.ok(maxVis >= 1.8 && maxVis <= 2.5, `expected at least one clear lake (~2m+), got max=${maxVis}`);
+
+  const murkiest = profiles.reduce((a, b) => (a.visibilityDepthM < b.visibilityDepthM ? a : b));
+  const clearest = profiles.reduce((a, b) => (a.visibilityDepthM > b.visibilityDepthM ? a : b));
+  assert.ok(murkiest.overrides.minShallowAlpha > clearest.overrides.minShallowAlpha);
+  assert.ok(murkiest.overrides.maxBodyAlpha > clearest.overrides.maxBodyAlpha);
+  assert.ok(clearest.overrides.deepColor[2] > murkiest.overrides.deepColor[2]);
 });
