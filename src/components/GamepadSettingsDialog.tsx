@@ -63,7 +63,8 @@ export function GamepadSettingsDialog({ settings, connected, onChange, onClose }
         {GAMEPAD_ACTIONS.map((action) => (
           <label key={action} className="flex items-center justify-between gap-3">
             {t(`gamepad.action.${action}`)}
-            <select className={controlStyle} value={settings.bindings[action]}
+            <select className={controlStyle} value={settings.bindings[action]} data-gamepad-confirm
+              onBlur={(event) => { event.currentTarget.value = String(settings.bindings[action]); }}
               onChange={(event) => onChange(rebindGamepad(settings, action, Number(event.target.value)))}>
               {GAMEPAD_BUTTONS.map((name, index) => <option key={name} value={index}>{name}</option>)}
             </select>

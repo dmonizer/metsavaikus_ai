@@ -58,12 +58,16 @@ export function useGamepadMenu(
         while (active.options[option]?.disabled) option += direction;
         if (active.options[option]) {
           active.selectedIndex = option;
-          active.dispatchEvent(new Event('change', { bubbles: true }));
+          if (!active.hasAttribute('data-gamepad-confirm')) {
+            active.dispatchEvent(new Event('change', { bubbles: true }));
+          }
         }
       } else if (active instanceof HTMLInputElement && active.type === 'range' && (increase || decrease)) {
         if (increase) active.stepUp();
         else active.stepDown();
         active.dispatchEvent(new Event('input', { bubbles: true }));
+      } else if (confirm && active?.hasAttribute('data-gamepad-confirm')) {
+        active.dispatchEvent(new Event('change', { bubbles: true }));
       } else if (confirm && active) {
         active.click();
       } else if (index < 0 || next || previous) {
