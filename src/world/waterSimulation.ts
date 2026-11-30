@@ -189,7 +189,8 @@ void main() {
     }
   }
 
-  vel = mix(vel + obstaclePush, vec2(0.0), smoothstep(0.45, 0.85, solid));
+  // Keep tangential slip velocity smooth along boulder rims; only damp strictly inside solid core
+  vel = mix(vel + obstaclePush, vec2(0.0), smoothstep(0.68, 0.96, solid));
 
   // Advect previous foam downstream along deflected velocity and decay smoothly
   vec2 foamUv = prevUv - vel * (uDt / max(uSpan, 0.001));
@@ -292,7 +293,7 @@ void main() {
     float impinge = max(0.0, dot(flowV, solidGrad));
     float speed = length(flowV);
     // Gentle continuous crest upstream of rocks -> generates physical V-wakes via wave equation
-    accel += impinge * clamp(speed, 0.0, 2.5) * 4.8;
+    accel += impinge * clamp(speed, 0.0, 2.5) * 3.4;
   }
 
   // Symplectic Euler update with border sponge absorption
@@ -328,7 +329,8 @@ void main() {
   // Absorbing perimeter sponge (outer 8% of grid) prevents artificial box reflections
   float border = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
   float sponge = smoothstep(0.0, 0.08, border);
-  float effDamp = mix(8.5, uDamping, sponge);
+  float baseDamp = uHasBaseFlow > 0.5 ? max(uDamping, 1.25) : uDamping;
+  float effDamp = mix(8.5, baseDamp, sponge);
   vNext *= exp(-effDamp * uDt);
   vNext = clamp(vNext, -${WATER_SIM_VELOCITY_CLAMP.toFixed(2)}, ${WATER_SIM_VELOCITY_CLAMP.toFixed(2)});
 

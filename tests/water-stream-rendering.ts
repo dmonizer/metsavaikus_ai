@@ -244,6 +244,58 @@ async function verify(): Promise<void> {
     `Expected sunlit stream+caustics brighter than night: day=${sumRgb(dayClear)} night=${sumRgb(nightClear)}`
   );
 
+  // Temporal flow advancement check: rendering 0.35s later must visibly move the stream surface
+  const skyMidday: SkyFrameState = {
+    timeLabel: '12:00',
+    weatherLabel: 'clear',
+    lightningStrength: 0,
+    windStrength: 0.4,
+    sunDir: new THREE.Vector3(0.3, 0.75, 0.4).normalize(),
+    sunColor: new THREE.Color(0xfff4d6),
+    skyTopColor: new THREE.Color(0x4c79a6),
+    skyHorizonColor: new THREE.Color(0x99b8c8),
+    dayFactor: 1,
+    goldenFactor: 0,
+    fogDensity: 0.004,
+  };
+  sunLight.intensity = 2.2;
+  freshwater.updateUniforms(10.0, skyMidday, 'clear');
+  renderer.setRenderTarget(viewRT);
+  renderer.render(scene, cam);
+  renderer.readRenderTargetPixels(viewRT, 0, 0, 128, 128, rgba);
+  const frameT0 = rgba.slice();
+  freshwater.updateUniforms(10.35, skyMidday, 'clear');
+  renderer.render(scene, cam);
+  renderer.readRenderTargetPixels(viewRT, 0, 0, 128, 128, rgba);
+  renderer.setRenderTarget(null);
+  const frameT1 = rgba.slice();
+  const flowMotionDiff = diffRgb(frameT0, frameT1);
+  assert(
+    flowMotionDiff > 4000,
+    `Expected clear visible downstream motion over 0.35s, diff=${flowMotionDiff}`
+  );
+
+  // Smoothness check (guards against large-coordinate Damascus-steel moire aliasing):
+  // Average neighbor pixel delta across the water view must remain smooth, not high-freq grit.
+  let neighborDeltaSum = 0;
+  let neighborPairs = 0;
+  for (let y = 24; y < 104; y++) {
+    for (let x = 24; x < 103; x++) {
+      const a = (y * 128 + x) * 4;
+      const b = a + 4;
+      neighborDeltaSum +=
+        Math.abs(frameT0[a] - frameT0[b]) +
+        Math.abs(frameT0[a + 1] - frameT0[b + 1]) +
+        Math.abs(frameT0[a + 2] - frameT0[b + 2]);
+      neighborPairs++;
+    }
+  }
+  const avgNeighborDelta = neighborDeltaSum / (neighborPairs * 3);
+  assert(
+    avgNeighborDelta < 18,
+    `Expected smooth liquid surface without moire aliasing, avgNeighborDelta=${avgNeighborDelta.toFixed(2)}`
+  );
+
   // Storm rain exposed vs covered by shelter roof
   const stormExposed = renderSky(0.5, 'storm');
   shelters.add({
@@ -266,7 +318,7 @@ async function verify(): Promise<void> {
     `Expected shelter roof to visibly occlude rain ripples & caustics on stream, diff=${rainShelterDiff}`
   );
   lines.push(
-    `stream-render: daySum=${sumRgb(dayClear)} nightSum=${sumRgb(nightClear)} shelterRainDiff=${rainShelterDiff} nearbyBoulders=${nearbyObs.length}`
+    `stream-render: daySum=${sumRgb(dayClear)} nightSum=${sumRgb(nightClear)} flowMotionDiff=${flowMotionDiff} avgNeighborDelta=${avgNeighborDelta.toFixed(2)} shelterRainDiff=${rainShelterDiff} nearbyBoulders=${nearbyObs.length}`
   );
 
   viewRT.dispose();
