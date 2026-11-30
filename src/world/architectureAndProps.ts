@@ -27,6 +27,7 @@ import { BoxCollider } from './spatialPhysics';
 import { clamp, getActiveBlueprint, getTerrainHeight, SWAMP_WATER_Y } from './terrainMath';
 import { createFreshwaterSystem } from './freshwaterMeshes';
 import { createReflectiveBogWater } from './waterSurface';
+import type { WaterSimSharedUniforms } from './waterSimulation';
 import { SkyFrameState, WeatherId } from './weatherAndSky';
 import { HutDecayState } from './worldBlueprint';
 import { WorldResources } from './worldResources';
@@ -61,7 +62,8 @@ export function buildArchitectureAndProps(
   showToast: (msg: string) => void,
   isSoftwareGl: boolean,
   handlers?: WorldInteractionHandlers,
-  isLowPowerGpu = false
+  isLowPowerGpu = false,
+  waterSimUniforms?: WaterSimSharedUniforms
 ): WorldPropsContext {
   const bp = getActiveBlueprint();
   const rand = seededRand(bp.seed + 1337);
@@ -272,7 +274,10 @@ export function buildArchitectureAndProps(
   resources.addComposite(swampWater, bogWater);
 
   // Non-bog freshwater lakes and downhill streams
-  const freshwaterSystem = createFreshwaterSystem(bp.lakes, bp.streams);
+  const freshwaterSystem = createFreshwaterSystem(bp.lakes, bp.streams, {
+    shelters,
+    waterSimUniforms,
+  });
   resources.addComposite(freshwaterSystem.group, freshwaterSystem);
 
   const mistGeo = new THREE.PlaneGeometry(12, 12);
@@ -525,7 +530,7 @@ export function buildArchitectureAndProps(
       if (nearBog) {
         bogWater.updateUniforms(elapsed, skyState, weather as WeatherId | undefined);
       }
-      freshwaterSystem.updateUniforms(elapsed, skyState);
+      freshwaterSystem.updateUniforms(elapsed, skyState, weather as WeatherId | undefined);
       if (skyState) {
         const duskGlow = THREE.MathUtils.clamp((0.86 - skyState.dayFactor) / 0.36, 0, 1);
         assets.activeWinMat.emissiveIntensity = 0.02 + duskGlow * 1.65;
@@ -595,6 +600,7 @@ export function buildArchitectureAndProps(
       centerZ: bogWater.centerZ,
       radius: bogWater.radius,
     }),
+    getStreamObstacles: () => freshwaterSystem.streamObstacles,
     renderWaterReflection: (renderer, renderScene, cam, enabled) =>
       bogWater.renderReflection(renderer, renderScene, cam, enabled),
     spawnMushroomAt: (x: number, z: number, species: MushroomSpecies) => {

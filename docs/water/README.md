@@ -146,8 +146,8 @@ Upgrade water across the entire Estonian wilderness map to a **consistent, equal
 
 | Phase | Document | Status | Scope |
 | :--- | :--- | :--- | :--- |
-| 01 | [`phase-01-water-sim-core-and-debug.md`](./phase-01-water-sim-core-and-debug.md) | **Specified** | Scrolling `GPUComputationRenderer` shallow-water/field core, texel-snapped origin math, quality tiers, `F8` debug visualizer + test ripple/obstacle triggers, unit & GPU tests |
-| 02 | [`phase-02-stream-flow-and-obstacle-deflection.md`](./phase-02-stream-flow-and-obstacle-deflection.md) | **Specified** | Upgrade `streamBuilder.ts` to 2D obstacle-aware flow + dual-phase advection, live boulder wakes/eddies, shelter-occluded rain ripples, streambed caustics, lake-mouth outflow, and `sampleWaterFlowAt(x, z)` API |
+| 01 | [`phase-01-water-sim-core-and-debug.md`](./phase-01-water-sim-core-and-debug.md) | **Implemented** | Scrolling `GPUComputationRenderer` shallow-water/field core, texel-snapped origin math, quality tiers, `F8` debug visualizer + test ripple/obstacle triggers, unit & GPU tests |
+| 02 | [`phase-02-stream-flow-and-obstacle-deflection.md`](./phase-02-stream-flow-and-obstacle-deflection.md) | **Implemented** | Upgrade `streamBuilder.ts` to 2D obstacle-aware flow + dual-phase advection, live boulder wakes/eddies, shelter-occluded rain ripples, streambed caustics, lake-mouth outflow, and `sampleWaterFlowAt(x, z)` API |
 | 03 | [`phase-03-unified-standing-water-and-reflections.md`](./phase-03-unified-standing-water-and-reflections.md) | **Specified** | Shared standing-water GLSL core (bog pools, lakes, `trailPuddle` preset with `windWaveScale = 0`), strictly organic shorelines, dynamic single-pass planar reflections, shelter-occluded rain ripples, live heightfield + stream-mouth inflow |
 | 04 | `phase-04-movable-stream-boulders.md` | *Pending* | Lazy promotion of stream/shoreline boulders (`<= 0.22 m` carry+kick, `0.22–0.32 m` heavy-kick/roll), live obstacle stamping, immediate wake updates |
 | 05 | `phase-05-player-and-prop-water-coupling.md` | *Pending* | Wire `waterPhysics.ts`, wading footsteps, swim strokes, and thrown-prop splash impulses into the live sim bubble |

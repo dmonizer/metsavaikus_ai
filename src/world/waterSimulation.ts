@@ -14,6 +14,7 @@ import {
   createPackedObstacleBuffer,
   packNearestObstacles,
   resolveWaterSimTierConfig,
+  snapSimOrigin,
   type WaterImpulse,
   type WaterObstacle,
   type WaterSimTierConfig,
@@ -42,8 +43,18 @@ export interface WaterSimStatus {
   substepsLastFrame: number;
 }
 
+export interface WaterSimWindowPreview {
+  enabled: boolean;
+  originX: number;
+  originZ: number;
+  span: number;
+  resolution: number;
+  cellSize: number;
+}
+
 export interface WaterSimulationController {
   readonly uniforms: WaterSimSharedUniforms;
+  previewWindow: (focusX: number, focusZ: number) => WaterSimWindowPreview;
   pushImpulse: (impulse: WaterImpulse) => boolean;
   setDynamicObstacles: (obstacles: readonly WaterObstacle[]) => void;
   setTestObstacle: (obstacle: WaterObstacle | null) => void;
@@ -124,10 +135,11 @@ void main() {
   vec2 prevUv = uv + uShiftUv;
   bool validPrev = uResetAll < 0.5 && prevUv.x >= 0.0 && prevUv.x <= 1.0 && prevUv.y >= 0.0 && prevUv.y <= 1.0;
 
-  // Base terrain/stream field (R=bankSolid, G=baseVx, B=baseVz, A=slopeEnergy)
-  vec4 baseFlow = uHasBaseFlow > 0.5 ? texture2D(uBaseFlowTex, uv) : vec4(0.0);
+  // Base terrain/stream field (RGBA8: R=bankSolid, G/B=encoded [-3..+3 m/s] baseV, A=slopeEnergy)
+  vec4 baseFlow = uHasBaseFlow > 0.5 ? texture2D(uBaseFlowTex, uv) : vec4(0.0, 0.5, 0.5, 0.0);
   float solid = baseFlow.r;
-  vec2 vel = baseFlow.gb;
+  vec2 baseVel = uHasBaseFlow > 0.5 ? (baseFlow.gb * 2.0 - 1.0) * 3.0 : vec2(0.0);
+  vec2 vel = baseVel;
   float slopeEnergy = baseFlow.a;
 
   // Stamp dynamic circular obstacles (static stream boulders, movable stones, player/props)
@@ -145,16 +157,16 @@ void main() {
     // Local tangential potential-flow deflection around circular boulders in stream flow
     if (uHasBaseFlow > 0.5 && dist < r * 2.65 && dist > 0.002) {
       vec2 n = d / dist;
-      float baseSpeed = length(baseFlow.gb);
+      float baseSpeed = length(baseVel);
       if (baseSpeed > 0.02) {
         float rEff = r + 0.04;
         float ratio2 = min(1.0, (rEff * rEff) / max(dist * dist, rEff * rEff * 0.55));
         float falloff = smoothstep(r * 2.65, r * 0.95, dist);
         // 2D potential-flow dipole around cylinder: v_deflected = v - ratio^2 * (2*(v.n)*n - v)
-        float vn = dot(baseFlow.gb, n);
-        vec2 dipole = baseFlow.gb - ratio2 * (2.0 * vn * n - baseFlow.gb);
+        float vn = dot(baseVel, n);
+        vec2 dipole = baseVel - ratio2 * (2.0 * vn * n - baseVel);
         // Subtle counter-rotating lee eddy behind downstream hemisphere
-        vec2 flowDir = baseFlow.gb / baseSpeed;
+        vec2 flowDir = baseVel / baseSpeed;
         float downstream = dot(n, flowDir);
         float side = n.x * (-flowDir.y) + n.y * flowDir.x;
         float leeMask = smoothstep(0.10, 0.85, downstream) * smoothstep(r * 2.4, r * 1.0, dist);
@@ -573,8 +585,32 @@ export function createWaterSimulation(
 
   rebuildCompute(activeConfig);
 
+  const windowPreview: WaterSimWindowPreview = {
+    enabled: false,
+    originX: 0,
+    originZ: 0,
+    span: 16,
+    resolution: 0,
+    cellSize: 0.125,
+  };
+
   return {
     uniforms,
+    previewWindow: (focusX: number, focusZ: number) => {
+      const enabled = userEnabled && gpuCompute !== null && activeConfig.resolution > 0;
+      windowPreview.enabled = enabled;
+      windowPreview.span = activeConfig.span;
+      windowPreview.resolution = activeConfig.resolution;
+      windowPreview.cellSize = activeConfig.cellSize;
+      if (enabled) {
+        windowPreview.originX = snapSimOrigin(focusX, activeConfig.span, activeConfig.cellSize);
+        windowPreview.originZ = snapSimOrigin(focusZ, activeConfig.span, activeConfig.cellSize);
+      } else {
+        windowPreview.originX = originX;
+        windowPreview.originZ = originZ;
+      }
+      return windowPreview;
+    },
     pushImpulse: (impulse: WaterImpulse) => {
       if (!gpuCompute || !userEnabled) return false;
       return appendImpulseToBuffer(impulseBuf, impulse, activeConfig.cellSize);

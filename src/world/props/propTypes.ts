@@ -6,6 +6,7 @@ import type { CampfireFireVisual } from '../campfireFire';
 import type { PointSpatialIndex } from '../pointSpatialIndex';
 import type { WorldTextures } from '../proceduralTextures';
 import type { ShelterGeometry } from '../shelterGeometry';
+import type { StreamObstacleRegistry } from '../waterFlow';
 import type { SoundEngine } from '../soundEngine';
 import type { BoxCollider } from '../spatialPhysics';
 import type { SkyFrameState } from '../weatherAndSky';
@@ -234,6 +235,7 @@ export interface WorldPropsContext {
     centerZ: number;
     radius: number;
   };
+  getStreamObstacles: () => StreamObstacleRegistry;
   renderWaterReflection: (
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,

@@ -66,6 +66,8 @@ import {
   createWaterSimulationDebugOverlay,
   type WaterSimulationDebugOverlay,
 } from '../world/waterSimulationDebug';
+import { StreamBaseFlowField } from '../world/waterFlow';
+import type { WaterObstacle } from '../world/waterSimulationMath';
 import {
   AmbientShelter,
   SoundEngine,
@@ -565,6 +567,8 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
     });
     let waterSimDebug: WaterSimulationDebugOverlay | null =
       createWaterSimulationDebugOverlay(waterSim.uniforms);
+    let streamBaseFlow: StreamBaseFlowField | null = new StreamBaseFlowField();
+    const streamObstacleScratch: WaterObstacle[] = [];
 
     const debugCtrl = new DebugController({
       scene,
@@ -1574,6 +1578,25 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
 
         if (waterSim) {
           waterSim.setQualityTier(qualityProfile.tier);
+          const win = waterSim.previewWindow(player.pos.x, player.pos.z);
+          if (win.enabled && streamBaseFlow && propsCtx) {
+            const flowRes = streamBaseFlow.update(
+              win.originX,
+              win.originZ,
+              win.span,
+              win.resolution
+            );
+            waterSim.setBaseFlowTexture(streamBaseFlow.getTexture(), flowRes.hasStream);
+            streamObstacleScratch.length = 0;
+            if (flowRes.hasStream) {
+              propsCtx
+                .getStreamObstacles()
+                .queryInWindow(win.originX, win.originZ, win.span, streamObstacleScratch);
+            }
+            waterSim.setDynamicObstacles(streamObstacleScratch);
+          } else {
+            waterSim.setBaseFlowTexture(null, false);
+          }
           waterSim.step(player.pos.x, player.pos.z, dt);
         }
 
@@ -1986,6 +2009,8 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       propsCtx = null;
       waterSimDebug?.dispose();
       waterSimDebug = null;
+      streamBaseFlow?.dispose();
+      streamBaseFlow = null;
       waterSim?.dispose();
       waterSim = null;
       minimap?.dispose();
@@ -2074,7 +2099,8 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
           (msg) => callbacksRef.current.onToast(msg),
           gpu.isSoftwareGl,
           interactionHandlers,
-          gpu.isLowPowerGpu
+          gpu.isLowPowerGpu,
+          waterSim?.uniforms
         );
         soundscape.spatialQuery.setBoxColliders(propsCtx.boxColliders);
         weatherSky.setShelterGeometry(propsCtx.shelters);

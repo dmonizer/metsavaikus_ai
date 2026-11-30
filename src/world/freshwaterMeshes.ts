@@ -1,13 +1,17 @@
 import * as THREE from 'three';
+import { ShelterGeometry } from './shelterGeometry';
 import { getStreamSampleAt, getTerrainHeight } from './terrainMath';
 import { LakeBlueprint, StreamBlueprint } from './worldBlueprint';
-import { SkyFrameState } from './weatherAndSky';
+import { SkyFrameState, WeatherId } from './weatherAndSky';
+import { StreamObstacleRegistry } from './waterFlow';
+import type { WaterSimSharedUniforms } from './waterSimulation';
 import { buildAllStreamVisuals, StreamShaderUniforms } from './streamBuilder';
 
 export interface FreshwaterSystem {
   group: THREE.Group;
   meshes: THREE.Mesh[];
-  updateUniforms: (elapsed: number, skyState?: SkyFrameState) => void;
+  streamObstacles: StreamObstacleRegistry;
+  updateUniforms: (elapsed: number, skyState?: SkyFrameState, weather?: WeatherId) => void;
   dispose: () => void;
 }
 
@@ -127,9 +131,15 @@ function buildLakeGeometry(lake: LakeBlueprint): THREE.BufferGeometry {
   return geo;
 }
 
+export interface CreateFreshwaterSystemOptions {
+  shelters?: ShelterGeometry;
+  waterSimUniforms?: WaterSimSharedUniforms;
+}
+
 export function createFreshwaterSystem(
   lakes: readonly LakeBlueprint[],
-  streams: readonly StreamBlueprint[]
+  streams: readonly StreamBlueprint[],
+  options?: CreateFreshwaterSystemOptions
 ): FreshwaterSystem {
   const group = new THREE.Group();
   group.name = 'freshwater_system';
@@ -137,6 +147,7 @@ export function createFreshwaterSystem(
   const sharedUniforms: StreamShaderUniforms = {
     uTime: { value: 0 },
     uWindStrength: { value: 0.3 },
+    uRainIntensity: { value: 0.0 },
     uSunDir: { value: new THREE.Vector3(0.4, 0.7, 0.3).normalize() },
     uSunColor: { value: new THREE.Color(0xfff4d6) },
     uSkyTop: { value: new THREE.Color(0x4c79a6) },
@@ -175,7 +186,10 @@ export function createFreshwaterSystem(
     meshes.push(mesh);
   }
 
-  const streamVisuals = buildAllStreamVisuals(streams, sharedUniforms);
+  const streamVisuals = buildAllStreamVisuals(streams, sharedUniforms, {
+    shelters: options?.shelters,
+    waterSimUniforms: options?.waterSimUniforms,
+  });
   geometries.push(...streamVisuals.geometries);
   materials.push(...streamVisuals.materials);
   textures.push(...streamVisuals.textures);
@@ -184,11 +198,17 @@ export function createFreshwaterSystem(
     meshes.push(m);
   }
 
+  let rainSmoothed = 0;
+
   return {
     group,
     meshes,
-    updateUniforms: (elapsed: number, skyState?: SkyFrameState) => {
+    streamObstacles: streamVisuals.obstacles,
+    updateUniforms: (elapsed: number, skyState?: SkyFrameState, weather?: WeatherId) => {
       sharedUniforms.uTime.value = elapsed;
+      const targetRain = weather === 'storm' ? 1.0 : weather === 'rain' ? 0.65 : 0.0;
+      rainSmoothed += (targetRain - rainSmoothed) * 0.12;
+      sharedUniforms.uRainIntensity.value = rainSmoothed;
       if (skyState) {
         sharedUniforms.uWindStrength.value = skyState.windStrength;
         sharedUniforms.uSunDir.value.copy(skyState.sunDir);

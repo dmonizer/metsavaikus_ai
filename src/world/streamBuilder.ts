@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { createSeededRandom } from './seededRandom';
+import { ShelterGeometry, shelterShader } from './shelterGeometry';
 import { getTerrainHeight } from './terrainMath';
 import { smoothstep } from './terrainRelief';
+import { StreamObstacleRegistry } from './waterFlow';
+import {
+  createNeutralWaterSimUniforms,
+  type WaterSimSharedUniforms,
+} from './waterSimulation';
 import { StreamBlueprint } from './worldBlueprint';
 
 export interface StreamVisualBuildResult {
@@ -9,12 +15,14 @@ export interface StreamVisualBuildResult {
   geometries: THREE.BufferGeometry[];
   materials: THREE.Material[];
   textures: THREE.Texture[];
+  obstacles: StreamObstacleRegistry;
 }
 
 export interface StreamShaderUniforms {
   [uniform: string]: THREE.IUniform<unknown>;
   uTime: { value: number };
   uWindStrength: { value: number };
+  uRainIntensity: { value: number };
   uSunDir: { value: THREE.Vector3 };
   uSunColor: { value: THREE.Color };
   uSkyTop: { value: THREE.Color };
@@ -79,6 +87,7 @@ attribute float aCurvature;
 attribute float aRockWake;
 attribute float aWaterDepth;
 attribute float aMouthFade;
+attribute vec2 aFlowVec;
 
 varying vec3 vWorldPos;
 varying vec2 vUv;
@@ -88,6 +97,7 @@ varying float vRockWake;
 varying float vWaterDepth;
 varying float vMouthFade;
 varying float vFogDepth;
+varying vec2 vFlowVec;
 
 void main() {
   vUv = uv;
@@ -96,6 +106,7 @@ void main() {
   vRockWake = aRockWake;
   vWaterDepth = aWaterDepth;
   vMouthFade = aMouthFade;
+  vFlowVec = aFlowVec;
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorldPos = wp.xyz;
   vec4 mvPos = viewMatrix * wp;
@@ -105,14 +116,23 @@ void main() {
 `;
 
 const STREAM_FRAGMENT = /* glsl */ `
+${shelterShader}
 uniform float uTime;
 uniform float uWindStrength;
+uniform float uRainIntensity;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uSkyTop;
 uniform vec3 uSkyHorizon;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
+
+uniform sampler2D uWaterSimHeight;
+uniform sampler2D uWaterSimField;
+uniform vec2 uWaterSimOrigin;
+uniform float uWaterSimSpan;
+uniform float uWaterSimEnabled;
+uniform float uWaterSimHasFlow;
 
 varying vec3 vWorldPos;
 varying vec2 vUv;
@@ -122,6 +142,7 @@ varying float vRockWake;
 varying float vWaterDepth;
 varying float vMouthFade;
 varying float vFogDepth;
+varying vec2 vFlowVec;
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -140,47 +161,110 @@ float vnoise(vec2 p) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// Expanding concentric raindrop ripples across open stream surfaces
+vec2 streamRainRippleGrad(vec2 p, float t) {
+  vec2 g = vec2(0.0);
+  for (int layer = 0; layer < 2; layer++) {
+    float scale = layer == 0 ? 1.85 : 2.75;
+    vec2 uv = p * scale + float(layer) * 19.7;
+    vec2 cell = floor(uv);
+    vec2 f = fract(uv) - 0.5;
+    float rnd = hash21(cell + float(layer) * 37.0);
+    float age = fract(t * (0.80 + rnd * 0.45) + rnd);
+    vec2 center = (vec2(hash21(cell + 13.1), hash21(cell + 71.7)) - 0.5) * 0.52;
+    vec2 d = f - center;
+    float r = length(d);
+    float ringR = age * 0.42;
+    float distRing = r - ringR;
+    float env = exp(-distRing * distRing * 165.0) * (1.0 - age) * smoothstep(0.0, 0.08, age);
+    float wave = cos(distRing * 42.0) * env;
+    g += (d / max(r, 0.001)) * wave;
+  }
+  return g;
+}
+
+// World-space multi-scale stream surface sample advected along 2D flow velocity
+vec4 sampleAdvectedStream(vec2 wp, vec2 flowDir, float speed) {
+  vec2 perp = vec2(-flowDir.y, flowDir.x);
+  // Stretch noise slightly along local streamline direction so streaks curve around rocks & bends
+  float along = dot(wp, flowDir);
+  float across = dot(wp, perp);
+  float n1 = vnoise(vec2(across * 3.8, along * 1.95));
+  float n2 = vnoise(vec2(across * 8.4 + 1.7, along * 4.6));
+  float n3 = vnoise(vec2(across * 16.5 - 2.3, along * 9.8));
+  float lace = vnoise(vec2(across * 5.8 + n1 * 1.35, along * 3.2 + n2 * 0.85));
+  return vec4(n1, n2, n3, lace);
+}
+
 void main() {
   if (vMouthFade <= 0.004) discard;
 
   // vUv.x = across bank-extended water ribbon [0..1], vUv.y = downstream distance in meters
   float edgeDist = min(vUv.x, 1.0 - vUv.x);
 
-  // Organic, noise-perturbed edge feathering so the water blends softly into the undulating
-  // mossy bank instead of terminating along a straight concrete line
-  float edgeNoise1 = vnoise(vec2(vUv.y * 1.45, vUv.x * 4.5 + 1.3));
-  float edgeNoise2 = vnoise(vec2(vUv.y * 4.10, vUv.x * 9.0 - 2.1));
-  float edgeJitter = (edgeNoise1 - 0.5) * 0.085 + (edgeNoise2 - 0.5) * 0.036;
+  // Organic, world-space noise-perturbed edge feathering so water blends softly into undulating
+  // mossy banks with zero straight lines or polygon corners
+  float edgeNoise1 = vnoise(vWorldPos.xz * 1.45 + vec2(1.3, -0.7));
+  float edgeNoise2 = vnoise(vWorldPos.xz * 3.85 + vec2(-2.1, 4.3));
+  float edgeJitter = (edgeNoise1 - 0.5) * 0.092 + (edgeNoise2 - 0.5) * 0.040;
   float edgeMask = smoothstep(0.035, 0.27, edgeDist + edgeJitter);
   if (edgeMask <= 0.005) discard;
   float shoreSoft = smoothstep(0.08, 0.33, edgeDist + edgeJitter * 0.75);
 
-  // Natural hydrodynamics: flow is faster and livelier through curves/bends, calmer in straights
+  // Sample live Phase 01/02 GPU simulation bubble (single tap per texture + smooth edge fade)
+  vec2 simUv = (vWorldPos.xz - uWaterSimOrigin) / max(uWaterSimSpan, 0.001);
+  float simEdge = min(min(simUv.x, 1.0 - simUv.x), min(simUv.y, 1.0 - simUv.y));
+  float simFade = smoothstep(0.0, 0.10, simEdge) * uWaterSimEnabled;
+  vec4 simH = simFade > 0.001 ? texture2D(uWaterSimHeight, clamp(simUv, vec2(0.002), vec2(0.998))) : vec4(0.0);
+  vec4 simF = simFade > 0.001 ? texture2D(uWaterSimField, clamp(simUv, vec2(0.002), vec2(0.998))) : vec4(0.0);
+
+  // Natural hydrodynamics: blend live GPU obstacle-deflected 2D flow (inside bubble) with vertex flow
   float activeSlope = vSlope * vMouthFade;
   float activeCurve = clamp(vCurvature * 13.5, 0.0, 1.35) * vMouthFade;
   float activeWake = vRockWake * vMouthFade;
-  float baseSpeed = 0.52 + clamp(activeSlope * 13.5, 0.0, 2.35);
-  float curveSpeedMult = 0.76 + activeCurve * 0.72;
-  float flowSpeed = mix(0.32, baseSpeed * curveSpeedMult, vMouthFade);
-  float distFlow = vUv.y - uTime * flowSpeed;
+  float liveFlowMask = simFade * uWaterSimHasFlow * (1.0 - smoothstep(0.50, 0.88, simF.r));
+  vec2 flowVel = mix(vFlowVec, simF.gb, liveFlowMask);
+  float flowSpeed = length(flowVel);
+  vec2 flowDir = flowSpeed > 0.02 ? (flowVel / flowSpeed) : normalize(vFlowVec + vec2(0.0001, 0.0));
 
-  // Multi-scale organic flow ripples + fine bubbling micro-ripples around rocks & bends
-  vec2 flowCoord1 = vec2(vUv.x * 4.2, distFlow * 2.1);
-  vec2 flowCoord2 = vec2(vUv.x * 9.0 + 1.7, distFlow * 5.2 - uTime * (0.42 + activeCurve * 0.35));
-  float n1 = vnoise(flowCoord1);
-  float n2 = vnoise(flowCoord2);
-  float n3 = vnoise(vec2(vUv.x * 17.5, distFlow * 11.0));
-  float nLace = vnoise(vec2(vUv.x * 6.4 + n1 * 1.4, distFlow * 3.5 + n2 * 0.9));
+  // Dual-phase flow-map advection in world space (eliminates 1D UV stretching & periodic snapping)
+  float cycleRate = 0.52;
+  float p0 = fract(uTime * cycleRate);
+  float p1 = fract(uTime * cycleRate + 0.5);
+  float flowBlend = abs(2.0 * p0 - 1.0);
+  float advScale = 0.48 / cycleRate;
+  vec2 wp0 = vWorldPos.xz - flowVel * (p0 * advScale);
+  vec2 wp1 = vWorldPos.xz - flowVel * (p1 * advScale);
 
-  // Cross-channel chevron ripples around obstacles and curves
-  float chevron = sin(distFlow * 5.6 + abs(vUv.x - 0.5) * 8.6) * 0.5 + 0.5;
+  vec4 s0 = sampleAdvectedStream(wp0, flowDir, flowSpeed);
+  vec4 s1 = sampleAdvectedStream(wp1, flowDir, flowSpeed);
+  vec4 detail = mix(s0, s1, flowBlend);
+  float n1 = detail.x;
+  float n2 = detail.y;
+  float n3 = detail.z;
+  float nLace = detail.w;
 
-  // Normal perturbation: glassy calm in flat straights, brisk ripples in curves & over steep rocks
-  float effectiveEnergy = activeSlope + activeCurve * 0.022;
-  float chopAmt = (0.014 + clamp(effectiveEnergy * 0.62, 0.0, 0.082) + activeWake * 0.072) * shoreSoft;
-  float nx = ((n1 - 0.5) * 1.4 + (n2 - 0.5) * 0.9 + (chevron - 0.5) * 0.5) * chopAmt * 2.4;
-  float nz = ((n2 - 0.5) * 1.3 - (n3 - 0.5) * 0.9) * chopAmt * 2.4;
-  vec3 N = normalize(vec3(nx, 1.0, nz));
+  // Normal perturbation: glassy calm in flat straights, brisk ripples in curves/chutes + live GPU V-wakes
+  float effectiveEnergy = activeSlope + activeCurve * 0.022 + clamp(flowSpeed * 0.025, 0.0, 0.06);
+  float staticWakeWeight = mix(1.0, 0.22, simFade * uWaterSimHasFlow);
+  float chopAmt = (0.015 + clamp(effectiveEnergy * 0.62, 0.0, 0.088) + activeWake * staticWakeWeight * 0.068) * shoreSoft;
+  vec2 perpDir = vec2(-flowDir.y, flowDir.x);
+  float gAcross = ((n1 - 0.5) * 1.45 + (n2 - 0.5) * 0.95) * chopAmt * 2.5;
+  float gAlong = ((n2 - 0.5) * 1.25 - (n3 - 0.5) * 0.92) * chopAmt * 2.5;
+  vec2 grad = perpDir * gAcross + flowDir * gAlong;
+
+  // Add live GPU shallow-water standing bow-wave / V-wake / splash slopes
+  grad += simH.ba * (0.95 * simFade * shoreSoft);
+
+  // Shelter-occluded raindrop ripples (stays calm under culverts, bridges, or pitched tents)
+  if (uRainIntensity > 0.02 && vFogDepth < 38.0) {
+    if (!shelterContains(vWorldPos, 0.0, true)) {
+      float rainFade = (1.0 - smoothstep(14.0, 38.0, vFogDepth)) * uRainIntensity * shoreSoft;
+      grad += streamRainRippleGrad(vWorldPos.xz, uTime) * (0.095 * rainFade);
+    }
+  }
+
+  vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
 
   vec3 V = normalize(cameraPosition - vWorldPos);
   float NoV = max(dot(N, V), 0.03);
@@ -199,7 +283,7 @@ void main() {
   vec3 streamTint = mix(clearShallow, mix(tanninPool, cascadePool, steepT), depthT * 0.68 + steepT * 0.30);
   vec3 waterBody = mix(lakeShallow, streamTint, vMouthFade);
 
-  // Sky & forest canopy reflection (produces realistic sky reflection patches like Photo 3)
+  // Sky & forest canopy reflection
   vec3 R = reflect(-V, N);
   float skyMix = smoothstep(-0.04, 0.50, max(R.y, 0.0));
   vec3 skyRefl = mix(uSkyHorizon, uSkyTop, skyMix);
@@ -207,22 +291,25 @@ void main() {
 
   vec3 L = normalize(uSunDir);
   vec3 H = normalize(L + V);
-  float specPow = mix(118.0, 56.0, clamp(effectiveEnergy * 7.0 + activeWake * 0.5, 0.0, 1.0));
-  float spec = pow(max(dot(N, H), 0.0), specPow) * max(L.y, 0.0) * 1.15 * shoreSoft;
+  float wakeEnergy = activeWake * staticWakeWeight + simF.a * simFade;
+  float specPow = mix(118.0, 54.0, clamp(effectiveEnergy * 6.5 + wakeEnergy * 0.55, 0.0, 1.0));
+  float spec = pow(max(dot(N, H), 0.0), specPow) * max(L.y, 0.0) * 1.18 * shoreSoft;
   vec3 sunSpec = uSunColor * spec;
 
-  // Broken, lacy, bubbly whitewater foam (NEVER a solid uniform white stripe!):
+  // Broken, lacy, bubbly whitewater foam (NEVER a solid uniform white stripe!)
   float bubbleCells = smoothstep(0.38, 0.80, n2 * 0.52 + n3 * 0.48);
   float lacyVeins = pow(smoothstep(0.44, 0.86, nLace * 0.60 + n1 * 0.40), 1.45);
   float dropPulse = smoothstep(0.36, 0.82, sin(vUv.y * 1.45 + n1 * 2.4) * 0.5 + 0.5);
 
-  // Crisp bubbling white collar & silky downstream wake wrapping around protruding rocks (livelier in bends)
-  float wakeSlopeScale = 0.22 + smoothstep(0.014, 0.085, effectiveEnergy) * 0.85;
-  float rockFoam = activeWake * wakeSlopeScale * (0.38 + 0.62 * bubbleCells);
+  // Crisp bubbling white collar & downstream eddy wake wrapping dynamically around protruding rocks
+  float wakeSlopeScale = 0.24 + smoothstep(0.014, 0.085, effectiveEnergy) * 0.85;
+  float staticRockFoam = activeWake * staticWakeWeight * wakeSlopeScale * (0.38 + 0.62 * bubbleCells);
+  float liveRockFoam = simF.a * simFade * (0.45 + 0.55 * bubbleCells) * 1.18;
+  float rockFoam = clamp(staticRockFoam + liveRockFoam, 0.0, 1.0);
 
   // Broken frothy ribbons on steep drops and brisk rocky bends (leaving dark clear pools visible)
   float cascadeFactor = smoothstep(0.048, 0.140, activeSlope + activeCurve * 0.016);
-  float cascadeFoam = cascadeFactor * (lacyVeins * 0.72 + dropPulse * bubbleCells * 0.42) * (0.45 + 0.55 * chevron);
+  float cascadeFoam = cascadeFactor * (lacyVeins * 0.72 + dropPulse * bubbleCells * 0.44);
 
   // Subtle natural splash foam near wet banks only on lively stretches
   float bankSplash = smoothstep(0.30, 0.12, edgeDist + edgeJitter) * shoreSoft *
@@ -241,7 +328,6 @@ void main() {
   col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
   // Translucent shallow water so submerged pebbles, cobbles, sand, and twigs show clearly through!
-  // Softly feathered edgeMask dissolves the shoreline smoothly into the damp mossy bank join.
   float clarityAlpha = mix(0.14, 0.35, depthT) + steepT * 0.10;
   float alpha = edgeMask * clamp(clarityAlpha + fresnel * 0.50 + totalFoam * 0.62, 0.0, 0.94);
   alpha *= vMouthFade;
@@ -804,6 +890,8 @@ function buildStreambedGeometry(
   const positions = new Float32Array(vertCount * 3);
   const uvs = new Float32Array(vertCount * 2);
   const colors = new Float32Array(vertCount * 3);
+  const bedFlows = new Float32Array(vertCount * 2);
+  const bedDepths = new Float32Array(vertCount);
   const indices: number[] = [];
 
   for (let i = 0; i < rowCount; i++) {
@@ -897,6 +985,11 @@ function buildStreambedGeometry(
       colors[vIdx * 3] = cr;
       colors[vIdx * 3 + 1] = cg;
       colors[vIdx * 3 + 2] = cb;
+
+      const bedSpeed = 0.52 + Math.min(2.05, s.slope * 12.5);
+      bedFlows[vIdx * 2] = s.flowX * bedSpeed;
+      bedFlows[vIdx * 2 + 1] = s.flowZ * bedSpeed;
+      bedDepths[vIdx] = absFrac < 1.0 ? s.depth * Math.max(0, 1 - absFrac * absFrac) * (1 - s.culvertMask) : 0;
     }
 
     if (i < rowCount - 1) {
@@ -917,6 +1010,8 @@ function buildStreambedGeometry(
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('aBedFlow', new THREE.BufferAttribute(bedFlows, 2));
+  geo.setAttribute('aBedDepth', new THREE.BufferAttribute(bedDepths, 1));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
@@ -934,7 +1029,8 @@ function populateStreamProps(
   boulders: InstanceTransform[],
   pebbles: InstanceTransform[],
   twigs: InstanceTransform[],
-  logs: InstanceTransform[]
+  logs: InstanceTransform[],
+  obstacles: StreamObstacleRegistry
 ): RockWakeSource[] {
   const rng = createSeededRandom(440921 + streamIndex * 7919);
   const wakes: RockWakeSource[] = [];
@@ -1028,6 +1124,7 @@ function populateStreamProps(
       }
 
       const tone = 0.84 + rng() * 0.28;
+      const boulderIdx = boulders.length;
       boulders.push({
         px: wx,
         py,
@@ -1044,13 +1141,24 @@ function populateStreamProps(
       });
 
       if (Math.abs(crossFrac) < 1.05 && py + sy * 0.9 > s.waterY - 0.03) {
+        const obsRadius = Math.max(sx, sz);
         wakes.push({
           accumDist: d + jitterAlong,
           crossFrac,
-          radius: Math.max(sx, sz),
+          radius: obsRadius,
           slope,
           protrusion,
         });
+        if (obsRadius >= 0.08 && protrusion > 0.015) {
+          obstacles.add({
+            x: wx,
+            z: wz,
+            radius: obsRadius,
+            protrusion,
+            streamIndex,
+            instanceIndex: boulderIdx,
+          });
+        }
       }
     }
 
@@ -1244,6 +1352,7 @@ function buildStreamWaterGeometry(
   const rockWakes = new Float32Array(vertCount);
   const waterDepths = new Float32Array(vertCount);
   const mouthFades = new Float32Array(vertCount);
+  const flowVecs = new Float32Array(vertCount * 2);
   const indices: number[] = [];
 
   let wakeStart = 0;
@@ -1307,6 +1416,13 @@ function buildStreamWaterGeometry(
       rockWakes[vIdx] = clampedWake;
       waterDepths[vIdx] = localDepth;
       mouthFades[vIdx] = mouthFade;
+
+      const baseSpd = 0.52 + Math.min(2.05, s.slope * 12.5);
+      const curveMult = 0.78 + Math.min(1.35, s.curvature * 13.5) * 0.55;
+      const bankDrag = 0.42 + 0.58 * (1 - normFrac * normFrac * 0.85);
+      const vSpd = Math.min(3.0, baseSpd * curveMult * bankDrag * (0.35 + 0.65 * mouthFade));
+      flowVecs[vIdx * 2] = s.flowX * vSpd;
+      flowVecs[vIdx * 2 + 1] = s.flowZ * vSpd;
     }
 
     if (i < rowCount - 1) {
@@ -1331,6 +1447,7 @@ function buildStreamWaterGeometry(
   geo.setAttribute('aRockWake', new THREE.BufferAttribute(rockWakes, 1));
   geo.setAttribute('aWaterDepth', new THREE.BufferAttribute(waterDepths, 1));
   geo.setAttribute('aMouthFade', new THREE.BufferAttribute(mouthFades, 1));
+  geo.setAttribute('aFlowVec', new THREE.BufferAttribute(flowVecs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
@@ -1484,24 +1601,126 @@ function buildInstancedBatch(
   return inst;
 }
 
+function patchStreambedCaustics(
+  material: THREE.MeshStandardMaterial,
+  sharedUniforms: StreamShaderUniforms,
+  shelterUniforms: ShelterGeometry['uniforms']
+): void {
+  const prevCompile = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey();
+  material.onBeforeCompile = function (shader, renderer) {
+    prevCompile.call(this, shader, renderer);
+    shader.uniforms.uTime = sharedUniforms.uTime;
+    shader.uniforms.uSunDir = sharedUniforms.uSunDir;
+    shader.uniforms.uSunColor = sharedUniforms.uSunColor;
+    Object.assign(shader.uniforms, shelterUniforms);
+
+    shader.vertexShader =
+      `
+      attribute vec2 aBedFlow;
+      attribute float aBedDepth;
+      varying vec3 vBedWorldPos;
+      varying vec2 vBedFlow;
+      varying float vBedDepth;
+      ` + shader.vertexShader;
+
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <worldpos_vertex>',
+      `
+      #include <worldpos_vertex>
+      vec4 bedWp = modelMatrix * vec4(transformed, 1.0);
+      vBedWorldPos = bedWp.xyz;
+      vBedFlow = aBedFlow;
+      vBedDepth = aBedDepth;
+      `
+    );
+
+    shader.fragmentShader =
+      `
+      ${shelterShader}
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      varying vec3 vBedWorldPos;
+      varying vec2 vBedFlow;
+      varying float vBedDepth;
+
+      float streamCausticPattern(vec2 p, float t, vec2 flow) {
+        vec2 p1 = p * 4.4 - flow * (t * 0.42);
+        vec2 p2 = p * 7.1 - flow * (t * 0.66) + vec2(3.7, -2.1);
+        float w1 = sin(p1.x + sin(p1.y * 1.15 + t * 0.85)) * cos(p1.y + cos(p1.x * 0.92 - t * 0.72));
+        float w2 = sin(p2.x - cos(p2.y * 1.08 - t * 1.12)) * cos(p2.y + sin(p2.x * 1.18 + t * 0.95));
+        float ridge1 = pow(clamp(1.0 - abs(w1), 0.0, 1.0), 3.4);
+        float ridge2 = pow(clamp(1.0 - abs(w2), 0.0, 1.0), 3.4);
+        return clamp(ridge1 * 0.62 + ridge2 * 0.48, 0.0, 1.0);
+      }
+      ` + shader.fragmentShader;
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `
+      #include <color_fragment>
+      float sunLift = smoothstep(0.08, 0.48, uSunDir.y);
+      float bedWaterMask = smoothstep(0.015, 0.11, vBedDepth);
+      if (sunLift > 0.01 && bedWaterMask > 0.01) {
+        if (!shelterContains(vBedWorldPos, 0.0, true)) {
+          float caust = streamCausticPattern(vBedWorldPos.xz, uTime, vBedFlow);
+          diffuseColor.rgb *= (1.0 + uSunColor * (caust * sunLift * bedWaterMask * 0.48));
+        }
+      }
+      `
+    );
+  };
+  material.customProgramCacheKey = () => prevKey + '_stream_bed_caustics_v1';
+  material.needsUpdate = true;
+}
+
+export interface BuildStreamVisualsOptions {
+  shelters?: ShelterGeometry;
+  waterSimUniforms?: WaterSimSharedUniforms;
+}
+
 /**
  * Builds all narrow woodland stream visuals:
- * - High-resolution textured 3D streambed ribbons (crisp <=1m channels, +Y normals)
- * - Translucent bubbling water ribbons with rock-wake foam & seamless lake mouth dissolve
+ * - High-resolution textured 3D streambed ribbons (crisp <=1m channels, +Y normals, sunlit caustics)
+ * - Translucent bubbling water ribbons with 2D flow advection, live obstacle wakes & rain ripples
  * - 4 batched InstancedMeshes shared across all streams (smooth mossy granite boulders,
  *   submerged pebbles, submerged twigs, fallen mossy bark logs)
  */
 export function buildAllStreamVisuals(
   streams: readonly StreamBlueprint[],
-  sharedUniforms: StreamShaderUniforms
+  sharedUniforms: StreamShaderUniforms,
+  options?: BuildStreamVisualsOptions
 ): StreamVisualBuildResult {
   const meshes: THREE.Mesh[] = [];
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
   const textures: THREE.Texture[] = [];
+  const obstacles = new StreamObstacleRegistry();
 
   if (streams.length === 0) {
-    return { meshes, geometries, materials, textures };
+    return { meshes, geometries, materials, textures, obstacles };
+  }
+
+  let shelterUniforms: ShelterGeometry['uniforms'];
+  if (options?.shelters) {
+    shelterUniforms = options.shelters.uniforms;
+  } else {
+    const emptyData = new THREE.DataTexture(new Float32Array(12), 3, 1, THREE.RGBAFormat, THREE.FloatType);
+    const emptyCells = new THREE.DataTexture(new Float32Array(2), 1, 1, THREE.RGFormat, THREE.FloatType);
+    textures.push(emptyData, emptyCells);
+    shelterUniforms = {
+      uShelterData: { value: emptyData },
+      uShelterCount: { value: 0 },
+      uShelterCells: { value: emptyCells },
+    };
+  }
+
+  let simUniforms = options?.waterSimUniforms;
+  if (!simUniforms) {
+    const neutral = createNeutralWaterSimUniforms();
+    textures.push(neutral.uniforms.uWaterSimHeight.value);
+    simUniforms = neutral.uniforms;
   }
 
   const bedTex = createStreambedTexture();
@@ -1518,12 +1737,17 @@ export function buildAllStreamVisuals(
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
+  patchStreambedCaustics(bedMat, sharedUniforms, shelterUniforms);
   materials.push(bedMat);
 
   const streamWaterMat = new THREE.ShaderMaterial({
     vertexShader: STREAM_VERTEX,
     fragmentShader: STREAM_FRAGMENT,
-    uniforms: sharedUniforms,
+    uniforms: {
+      ...sharedUniforms,
+      ...shelterUniforms,
+      ...simUniforms,
+    },
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -1540,7 +1764,7 @@ export function buildAllStreamVisuals(
     if (stream.points.length < 2) continue;
 
     const samples = resampleStreamCenterline(stream, sIdx);
-    const wakes = populateStreamProps(sIdx, stream, samples, boulders, pebbles, twigs, logs);
+    const wakes = populateStreamProps(sIdx, stream, samples, boulders, pebbles, twigs, logs, obstacles);
 
     const bedGeo = buildStreambedGeometry(samples, stream);
     geometries.push(bedGeo);
@@ -1640,5 +1864,5 @@ export function buildAllStreamVisuals(
     logMat.dispose();
   }
 
-  return { meshes, geometries, materials, textures };
+  return { meshes, geometries, materials, textures, obstacles };
 }
