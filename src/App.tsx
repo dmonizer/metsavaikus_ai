@@ -1,5 +1,5 @@
 import { GamepadSettingsDialog } from './components/GamepadSettingsDialog';
-import { useGamepadMenu } from './components/useGamepadMenu';
+import { useGamepadMenu, type MapStickInput } from './components/useGamepadMenu';
 import { GAMEPAD_BUTTONS, getBackpackActionButton, loadGamepadSettings, rebindGamepad, resolveGamepadBindings, saveGamepadSettings, TOUCHPAD_BUTTON, type GamepadAction } from './game/gamepadInput';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
@@ -133,6 +133,7 @@ function getInitialQualityMode(): QualityMode {
 
 export default function App() {
   const appRef = useRef<HTMLDivElement>(null);
+  const mapStickInput = useRef<MapStickInput>(null);
   const [gamepadSettings, setGamepadSettings] = useState(loadGamepadSettings);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [captureAction, setCaptureAction] = useState<GamepadAction | null>(null);
@@ -693,6 +694,7 @@ export default function App() {
       setGamepadSettings((settings) => rebindGamepad(settings, captureAction, button));
       setCaptureAction(null);
     } : null,
+    mapStickInput,
   );
   const activeController = gamepadButtonCount ? {
     ...gamepadSettings,
@@ -859,6 +861,8 @@ export default function App() {
             playerZ={snapshot.playerZ}
             playerYaw={snapshot.playerYaw}
             fogVersion={snapshot.fogVersion}
+            mapStickInput={mapStickInput}
+            controllerConnected={gamepadButtonCount > 0}
             onRenderMap={handleRenderFullMap}
             onClose={() => setFullMapOpen(false)}
           />

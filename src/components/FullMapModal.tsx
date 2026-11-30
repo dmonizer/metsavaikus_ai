@@ -5,6 +5,7 @@ import { formatCompassLabel } from '../world/minimapMath';
 import { WORLD_HALF, WORLD_SIZE } from '../world/terrainMath';
 import { getNavigationModeLabel, useLanguage } from '../i18n/i18n';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import type { MapStickInput } from './useGamepadMenu';
 
 interface FullMapModalProps {
   worldSeed: number;
@@ -14,12 +15,21 @@ interface FullMapModalProps {
   playerZ: number;
   playerYaw: number;
   fogVersion: number;
+  mapStickInput: React.RefObject<MapStickInput | null>;
+  controllerConnected: boolean;
   onRenderMap: (canvas: HTMLCanvasElement, zoom: number, panX: number, panZ: number) => void;
   onClose: () => void;
 }
 
 const MIN_ZOOM = 1.0;
 const MAX_ZOOM = 3.6;
+const STICK_ZOOM_RATE = 1.25;
+const STICK_PAN_RATE = WORLD_SIZE * 0.55;
+const FITTED_VIEW = { zoom: MIN_ZOOM, x: 0, z: 0 };
+
+function clampZoom(zoom: number): number {
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+}
 
 export const FullMapModal: React.FC<FullMapModalProps> = ({
   worldSeed,
@@ -29,13 +39,14 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
   playerZ,
   playerYaw,
   fogVersion,
+  mapStickInput,
+  controllerConnected,
   onRenderMap,
   onClose,
 }) => {
   const { t, lang } = useLanguage();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [zoom, setZoom] = useState<number>(1.0);
-  const [pan, setPan] = useState<{ x: number; z: number }>({ x: 0, z: 0 });
+  const [{ zoom, x: panX, z: panZ }, setView] = useState(FITTED_VIEW);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [viewportTick, setViewportTick] = useState<number>(0);
 
@@ -69,8 +80,8 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    onRenderMap(canvas, zoom, pan.x, pan.z);
-  }, [onRenderMap, zoom, pan.x, pan.z, fogVersion, navigationMode, lang, viewportTick]);
+    onRenderMap(canvas, zoom, panX, panZ);
+  }, [onRenderMap, zoom, panX, panZ, fogVersion, navigationMode, lang, viewportTick]);
 
   // Keep canvas crisp on container resize
   useEffect(() => {
@@ -92,7 +103,8 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
       const pxPerMeter = (baseFitPx * zoom) / WORLD_SIZE;
       const dxM = (e.clientX - dragRef.current.startClientX) / pxPerMeter;
       const dzM = (e.clientY - dragRef.current.startClientY) / pxPerMeter;
-      setPan(clampPan(dragRef.current.startPanX - dxM, dragRef.current.startPanZ - dzM, zoom));
+      const { startPanX, startPanZ } = dragRef.current;
+      setView({ zoom, ...clampPan(startPanX - dxM, startPanZ - dzM, zoom) });
     };
     const onMouseUp = () => {
       if (dragRef.current.active) {
@@ -110,12 +122,25 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
 
   const applyZoom = useCallback(
     (nextZoom: number) => {
-      const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(nextZoom * 100) / 100));
-      setZoom(clamped);
-      setPan((prev) => clampPan(prev.x, prev.z, clamped));
+      const clamped = clampZoom(Math.round(nextZoom * 100) / 100);
+      setView((previous) => ({ zoom: clamped, ...clampPan(previous.x, previous.z, clamped) }));
     },
     [clampPan]
   );
+
+  useEffect(() => {
+    mapStickInput.current = (zoomY, stickX, stickY, deltaSeconds) => {
+      if (dragRef.current.active || deltaSeconds <= 0) return;
+      setView((previous) => {
+        const nextZoom = clampZoom(previous.zoom * Math.exp(-zoomY * STICK_ZOOM_RATE * deltaSeconds));
+        const panStep = STICK_PAN_RATE * deltaSeconds / nextZoom;
+        const { x, z } = clampPan(previous.x + stickX * panStep, previous.z + stickY * panStep, nextZoom);
+        return nextZoom === previous.zoom && x === previous.x && z === previous.z
+          ? previous : { zoom: nextZoom, x, z };
+      });
+    };
+    return () => { mapStickInput.current = null; };
+  }, [clampPan, mapStickInput]);
 
   const handleWheel = useCallback(
     (e: React.WheelEvent<HTMLCanvasElement>) => {
@@ -133,29 +158,28 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
         active: true,
         startClientX: e.clientX,
         startClientY: e.clientY,
-        startPanX: pan.x,
-        startPanZ: pan.z,
+        startPanX: panX,
+        startPanZ: panZ,
       };
       setIsDragging(true);
     },
-    [pan.x, pan.z]
+    [panX, panZ]
   );
 
   const handleRecenter = useCallback(() => {
     if (!hasLivePos) return;
     const nextZoom = Math.max(zoom, 1.8);
-    setZoom(nextZoom);
-    setPan(clampPan(playerX, playerZ, nextZoom));
+    setView({ zoom: nextZoom, ...clampPan(playerX, playerZ, nextZoom) });
   }, [hasLivePos, zoom, playerX, playerZ, clampPan]);
 
   const handleResetView = useCallback(() => {
-    setZoom(1.0);
-    setPan({ x: 0, z: 0 });
+    setView(FITTED_VIEW);
   }, []);
 
   return (
     <div
       data-testid="full-map-modal"
+      data-gamepad-map
       data-nav-mode={navigationMode}
       data-explored-pct={discoveredPercent}
       role="dialog"
@@ -315,7 +339,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
             )}
           </div>
           <span className="font-mono text-[10.5px] text-[#7f937e]">
-            {t('fullMap.hintPanZoom')}
+            {t(controllerConnected ? 'fullMap.hintController' : 'fullMap.hintPanZoom')}
           </span>
         </div>
       </div>
