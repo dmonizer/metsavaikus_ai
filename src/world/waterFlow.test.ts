@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getActiveBlueprint, getTerrainHeight, setActiveWorldSeed } from './terrainMath';
+import { getActiveBlueprint, getTerrainHeight, getWaterSurfaceAt, setActiveWorldSeed } from './terrainMath';
 import { createWorldBlueprint } from './worldBlueprint';
 import {
   decodeFlowComponent,
@@ -150,4 +150,35 @@ test('streams never float above surrounding bog or forest terrain like a raised 
       }
     }
   }
+});
+
+test('open lake water flanking a stream mouth has bankSolid === 0 for 360-degree wave propagation', () => {
+  setActiveWorldSeed(2026);
+  const bp = getActiveBlueprint();
+  const lakeStream = bp.streams.find((s) => s.targetKind === 'lake');
+  assert.ok(lakeStream, 'Expected a lake-feeding stream on seed 2026');
+  const endPt = lakeStream.points[lakeStream.points.length - 1];
+  const perpX = -endPt.flowZ;
+  const perpZ = endPt.flowX;
+
+  let checkedLakeFlankPoints = 0;
+  for (const side of [-1, 1]) {
+    for (const fwd of [3.5, 6.0, 9.0]) {
+      for (const lat of [4.5, 7.0]) {
+        const px = endPt.x + endPt.flowX * fwd + perpX * (side * lat);
+        const pz = endPt.z + endPt.flowZ * fwd + perpZ * (side * lat);
+        const w = getWaterSurfaceAt(px, pz, bp);
+        if (w.hasWater && w.kind === 'lake' && w.depth > 0.1) {
+          const flow = sampleWaterFlowAt(px, pz, bp);
+          assert.equal(
+            flow.bankSolid,
+            0,
+            `Expected open lake flanking stream mouth to have bankSolid=0, got ${flow.bankSolid}`
+          );
+          checkedLakeFlankPoints++;
+        }
+      }
+    }
+  }
+  assert.ok(checkedLakeFlankPoints > 0, 'Expected lake points flanking the stream mouth');
 });

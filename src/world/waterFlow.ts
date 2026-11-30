@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   getActiveBlueprint,
   getStreamSampleAt,
+  getWaterSurfaceAt,
   WORLD_HALF,
   WORLD_SIZE,
 } from './terrainMath';
@@ -124,17 +125,18 @@ function sampleStreamBendAndSignedCross(
   return { signedCross, curvature, mouthDistPastEnd, mouthLatDist };
 }
 
-/**
- * Authoritative pure CPU water flow query at world (x, z).
- * Returns stream velocity with outer-bend acceleration, bank drag, and lake-mouth outflow plume.
- * Ready for both GPU base-flow rasterization and future floating/buoyancy consumers.
- */
+function isStandingWaterOpenAt(x: number, z: number, bp: WorldBlueprint): boolean {
+  const water = getWaterSurfaceAt(x, z, bp);
+  return water.hasWater && water.kind !== 'stream' && water.depth > 0.01;
+}
+
 export function sampleWaterFlowAt(
   x: number,
   z: number,
   bp: WorldBlueprint = getActiveBlueprint()
 ): WaterFlowSample {
   if (!Number.isFinite(x) || !Number.isFinite(z) || bp.streams.length === 0) {
+    const openWater = Number.isFinite(x) && Number.isFinite(z) && isStandingWaterOpenAt(x, z, bp);
     return {
       inStream: false,
       vx: 0,
@@ -142,7 +144,7 @@ export function sampleWaterFlowAt(
       speed: 0,
       slope: 0,
       depth: 0,
-      bankSolid: 1,
+      bankSolid: openWater ? 0 : 1,
       mouthOutflow: 0,
     };
   }
@@ -154,7 +156,6 @@ export function sampleWaterFlowAt(
 
     const absCross = st.dist / Math.max(0.15, st.halfWidth);
 
-    // Check if point is past the stream mouth inside the lake outflow plume
     if (st.progress >= 0.995 && mouthDistPastEnd > 0 && mouthDistPastEnd <= MOUTH_PLUME_LENGTH_M) {
       const endPt = st.stream.points[st.stream.points.length - 1];
       const plumeHalfW = endPt.halfWidth + mouthDistPastEnd * 0.62;
@@ -176,11 +177,12 @@ export function sampleWaterFlowAt(
       }
     }
 
-    // Inside stream channel (plus soft bank margin)
-    const bankSolid = smoothstep(0.92, 1.18, absCross);
+    let bankSolid = smoothstep(0.92, 1.18, absCross);
+    if (bankSolid > 0 && isStandingWaterOpenAt(x, z, bp)) {
+      bankSolid = 0;
+    }
     if (absCross <= 1.2) {
       const baseSpeed = 0.52 + clamp(st.slope * 12.5, 0, 2.05);
-      // Outer bend (-signedCross * curvature > 0) flows faster than inner bend
       const bendSpeedMult = clamp(1.0 - signedCross * curvature * 3.8 + Math.abs(curvature) * 1.4, 0.65, 1.48);
       const bankDrag = smoothstep(1.18, 0.25, absCross);
       const mouthTaper = st.progress > 0.88 ? 1 - 0.35 * smoothstep(0.88, 1.0, st.progress) : 1;
@@ -199,7 +201,6 @@ export function sampleWaterFlowAt(
     }
   }
 
-  // Fallback check for lake-mouth outflow plume slightly outside stream AABB padding
   for (let sIdx = 0; sIdx < bp.streams.length; sIdx++) {
     const stream = bp.streams[sIdx];
     const endPt = stream.points[stream.points.length - 1];
@@ -236,7 +237,7 @@ export function sampleWaterFlowAt(
     speed: 0,
     slope: 0,
     depth: 0,
-    bankSolid: 1,
+    bankSolid: isStandingWaterOpenAt(x, z, bp) ? 0 : 1,
     mouthOutflow: 0,
   };
 }

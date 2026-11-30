@@ -472,6 +472,7 @@ export function createDynamicPropsSystem(
       carryable: true,
       kickable: true,
       isDynamic: true,
+      materialType: 'stone',
       radius: r,
       mass: 1.2,
       onGroundYOffset: r,

@@ -25,6 +25,7 @@ import type { SimulatorSoundscape } from '../../world/soundscapeAdapter';
 import { findNearestColliderObstructionDistance, moveSphere, sweepSphere } from '../../world/spatialPhysics';
 import {
   computePropSplashImpulse,
+  computeStreamBedFloorY,
   isHeavySinkingProp,
   type WaterDisturbanceQueue,
 } from '../../world/waterInteraction';
@@ -599,7 +600,8 @@ export class InteractionController {
       obj.mesh.rotation.y += obj.angVel.y * dt;
       obj.mesh.rotation.z += obj.angVel.z * dt;
 
-      const objSurfY = player.getSurfaceHeightAt(obj.mesh.position.x, obj.mesh.position.z);
+      const rawSurfY = player.getSurfaceHeightAt(obj.mesh.position.x, obj.mesh.position.z);
+      const objSurfY = computeStreamBedFloorY(obj.mesh.position.x, obj.mesh.position.z, rawSurfY);
       const objWater = getWaterSurfaceAt(obj.mesh.position.x, obj.mesh.position.z);
       const inWaterNow =
         objWater.hasWater &&

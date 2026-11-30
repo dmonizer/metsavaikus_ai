@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { getActiveBlueprint, getTerrainHeight, setActiveWorldSeed } from './terrainMath';
 import {
   computePropSplashImpulse,
+  computeStreamBedFloorY,
   emitPlayerPlungeDisturbance,
   isHeavySinkingProp,
   PlayerWaterWaker,
@@ -232,4 +234,19 @@ test('StormWaterDripEmitter respects weather and shelter occlusion', () => {
   assert.ok(count >= 4);
   assert.equal(impulses.length, count);
   assert.equal(queue.pendingCount, count);
+});
+
+test('computeStreamBedFloorY keeps stones on top of the visual streambed and preserves lakebed depth', () => {
+  setActiveWorldSeed(2026);
+  const bp = getActiveBlueprint();
+  const stream = bp.streams[0];
+  const mid = stream.points[Math.floor(stream.points.length * 0.5)];
+  const rawMidY = getTerrainHeight(mid.x, mid.z, bp);
+  const bedMidY = computeStreamBedFloorY(mid.x, mid.z, rawMidY, bp);
+  assert.ok(bedMidY >= rawMidY);
+  assert.ok(bedMidY >= mid.waterY - mid.depth - 0.05);
+
+  const lake = bp.lakes[0];
+  const rawLakeY = getTerrainHeight(lake.x, lake.z, bp);
+  assert.equal(computeStreamBedFloorY(lake.x, lake.z, rawLakeY, bp), rawLakeY);
 });

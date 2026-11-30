@@ -1927,15 +1927,22 @@ export function buildAllStreamVisuals(
     metalness: 0.04,
   });
   applyHorizonDistanceClip(boulderMat, horizonUniforms);
+  const promotedBoulderMat = new THREE.MeshStandardMaterial({
+    map: stoneTex,
+    vertexColors: true,
+    roughness: 0.68,
+    metalness: 0.04,
+  });
   const boulderBatch = buildInstancedBatch('stream_boulders', boulderGeo, boulderMat, boulders, true, true);
   if (boulderBatch) {
     boulderBatch.userData = { debugLayer: 'props', debugName: 'Stream Mossy Boulders' };
     geometries.push(boulderGeo);
-    materials.push(boulderMat);
+    materials.push(boulderMat, promotedBoulderMat);
     meshes.push(boulderBatch);
   } else {
     boulderGeo.dispose();
     boulderMat.dispose();
+    promotedBoulderMat.dispose();
   }
 
   const pebbleGeo = createSubmergedPebbleGeometry();
@@ -2001,7 +2008,7 @@ export function buildAllStreamVisuals(
     boulderAssets: {
       batch: boulderBatch,
       geometry: boulderBatch ? boulderGeo : null,
-      material: boulderBatch ? boulderMat : null,
+      material: boulderBatch ? promotedBoulderMat : null,
       specs: boulderSpecs,
     },
   };

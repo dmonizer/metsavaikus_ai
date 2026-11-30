@@ -1,3 +1,5 @@
+import { getActiveBlueprint, getStreamSampleAt } from './terrainMath';
+import type { WorldBlueprint } from './worldBlueprint';
 import type { WaterImpulse, WaterObstacle } from './waterSimulationMath';
 
 export type WaterDisturbanceKind =
@@ -52,6 +54,41 @@ export interface WaterSurfaceSample {
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+export function computeStreamBedFloorY(
+  x: number,
+  z: number,
+  terrainY: number,
+  bp: WorldBlueprint = getActiveBlueprint()
+): number {
+  const st = getStreamSampleAt(x, z, bp);
+  if (!st || st.dist > st.halfWidth * 1.48) return terrainY;
+  const pts = st.stream.points;
+  const endPt = pts[pts.length - 1];
+  const distFromEnd = endPt ? Math.hypot(x - endPt.x, z - endPt.z) : 999;
+  const mouthSink = 1 - smoothstep(0, 7.5, distFromEnd);
+  const absFrac = st.dist / Math.max(0.15, st.halfWidth);
+
+  let visualBedY: number;
+  if (absFrac <= 0.85) {
+    const t = absFrac / 0.85;
+    const centerY = st.waterY - st.depth - mouthSink * 0.22;
+    const edgeY = st.waterY - st.depth * 0.34 - mouthSink * 0.2;
+    visualBedY = centerY + (edgeY - centerY) * t;
+  } else {
+    const t = clamp((absFrac - 0.85) / 0.63, 0, 1);
+    const edgeY = st.waterY - st.depth * 0.34 - mouthSink * 0.2;
+    const bankY = Math.max(terrainY, st.waterY + 0.02) * (1 - mouthSink) + Math.min(terrainY, st.waterY - 0.18) * mouthSink;
+    visualBedY = edgeY + (bankY - edgeY) * t;
+  }
+
+  return Math.max(terrainY, visualBedY);
 }
 
 export class WaterDisturbanceQueue {

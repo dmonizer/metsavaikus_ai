@@ -334,8 +334,38 @@ async function verify(): Promise<void> {
   horizonUniforms.uHorizonFadeStart.value = 180;
   horizonUniforms.uHorizonFadeEnd.value = 220;
 
+  // Promoted stream boulder held-in-hand render check (non-instanced Mesh sharing boulderGeo/boulderMat)
+  const carrySpec = freshwater.streamBoulderAssets.specs.find((s) => s.mobility === 'carry_kick');
+  assert(Boolean(carrySpec), 'Expected at least one carry_kick stream cobble on seed 2026');
+  const heldScene = new THREE.Scene();
+  heldScene.background = new THREE.Color(0x000000);
+  heldScene.add(new THREE.AmbientLight(0xffffff, 1.4));
+  const heldSun = new THREE.DirectionalLight(0xffffff, 2.0);
+  heldSun.position.set(1, 3, 2);
+  heldScene.add(heldSun);
+  const heldCam = new THREE.PerspectiveCamera(72, 1, 0.1, 100);
+  heldCam.position.set(0, 1.7, 0);
+  heldCam.lookAt(0, 1.7, -1);
+  heldCam.updateMatrixWorld();
+  const heldMesh = new THREE.Mesh(
+    freshwater.streamBoulderAssets.geometry!,
+    freshwater.streamBoulderAssets.material!
+  );
+  heldMesh.position.set(0, 1.7 - 0.22, -1.15);
+  heldMesh.scale.set(carrySpec!.sx, carrySpec!.sy, carrySpec!.sz);
+  heldScene.add(heldMesh);
+  renderer.setRenderTarget(viewRT);
+  renderer.render(heldScene, heldCam);
+  renderer.readRenderTargetPixels(viewRT, 0, 0, 128, 128, rgba);
+  renderer.setRenderTarget(null);
+  const heldSum = sumRgb(rgba);
+  assert(
+    heldSum > 500,
+    `Expected promoted stream cobble Mesh to render visibly while held, got rgbSum=${heldSum}`
+  );
+
   lines.push(
-    `stream-render: daySum=${sumRgb(dayClear)} nightSum=${sumRgb(nightClear)} flowMotionDiff=${flowMotionDiff} avgNeighborDelta=${avgNeighborDelta.toFixed(2)} shelterRainDiff=${rainShelterDiff} clippedSum=${clippedSum} nearbyBoulders=${nearbyObs.length}`
+    `stream-render: daySum=${sumRgb(dayClear)} nightSum=${sumRgb(nightClear)} flowMotionDiff=${flowMotionDiff} avgNeighborDelta=${avgNeighborDelta.toFixed(2)} shelterRainDiff=${rainShelterDiff} clippedSum=${clippedSum} heldSum=${heldSum} nearbyBoulders=${nearbyObs.length}`
   );
 
   viewRT.dispose();

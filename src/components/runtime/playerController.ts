@@ -45,6 +45,8 @@ const _fwd = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _move = new THREE.Vector3();
 const _lookDir = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _camUp = new THREE.Vector3();
 const _holdPos = new THREE.Vector3();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _nearbyVegColliders: CircleCollider[] = [];
@@ -830,11 +832,24 @@ export class PlayerController {
     camera.updateMatrixWorld();
 
     if (this.carrying) {
+      const carried = this.carrying;
+      carried.mesh.visible = true;
       _euler.set(this.pitch, this.yaw, 0, 'YXZ');
       _lookDir.set(0, 0, -1).applyEuler(_euler);
-      _holdPos.copy(camera.position).addScaledVector(_lookDir, 1.15);
-      _holdPos.y -= 0.22;
-      const carried = this.carrying;
+      _camRight.set(1, 0, 0).applyEuler(_euler);
+      _camUp.set(0, 1, 0).applyEuler(_euler);
+      const isCompactHandheld = carried.radius <= 0.24;
+      const holdDist = isCompactHandheld ? 0.68 : 1.12;
+      const holdDown = isCompactHandheld ? -0.17 : -0.22;
+      const holdSide = isCompactHandheld ? 0.16 : 0;
+      _holdPos
+        .copy(camera.position)
+        .addScaledVector(_lookDir, holdDist)
+        .addScaledVector(_camUp, holdDown)
+        .addScaledVector(_camRight, holdSide);
+      if (postWaterState.isInWater) {
+        _holdPos.y = Math.max(_holdPos.y, activeWaterY + carried.radius * 0.6 + 0.04);
+      }
       const holdOffset = _holdPos.clone().sub(camera.position);
       const safeHold = camera.position.clone();
       if (propsCtx) moveSphere(safeHold, holdOffset, 1, carried.radius, propsCtx.boxColliders, 0);
@@ -842,6 +857,7 @@ export class PlayerController {
         propsCtx?.invalidateLightShadows();
       }
       carried.mesh.position.copy(safeHold);
+      carried.mesh.updateMatrixWorld();
       propsCtx?.updateInteractivePosition(carried);
     }
 
