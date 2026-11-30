@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import {
+  applyHorizonDistanceClip,
+  createHorizonFadeUniforms,
+  type HorizonFadeUniforms,
+} from './horizonClip';
 import { createSeededRandom } from './seededRandom';
 import { ShelterGeometry, shelterShader } from './shelterGeometry';
 import { getTerrainHeight } from './terrainMath';
@@ -126,6 +131,8 @@ uniform vec3 uSkyTop;
 uniform vec3 uSkyHorizon;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
+uniform float uHorizonFadeStart;
+uniform float uHorizonFadeEnd;
 
 uniform sampler2D uWaterSimHeight;
 uniform sampler2D uWaterSimField;
@@ -232,6 +239,8 @@ vec4 sampleLiquidRipples(vec2 wp, vec2 flowDir, float t) {
 
 void main() {
   if (vMouthFade <= 0.004) discard;
+  float horizDist = length(vWorldPos.xz - cameraPosition.xz);
+  if (horizDist >= uHorizonFadeEnd) discard;
 
   // vUv.x = across bank-extended water ribbon [0..1], vUv.y = downstream distance in meters
   float edgeDist = min(vUv.x, 1.0 - vUv.x);
@@ -378,8 +387,9 @@ void main() {
 
   // Translucent shallow water so submerged pebbles, cobbles, sand, and twigs show clearly through!
   float clarityAlpha = mix(0.14, 0.34, depthT) + steepT * 0.09;
+  float horizonVis = 1.0 - smoothstep(uHorizonFadeStart, max(uHorizonFadeStart + 1.0, uHorizonFadeEnd), horizDist);
   float alpha = edgeMask * clamp(clarityAlpha + fresnel * 0.48 + totalFoam * 0.64, 0.0, 0.94);
-  alpha *= vMouthFade;
+  alpha *= vMouthFade * horizonVis;
 
   gl_FragColor = vec4(col, alpha);
 }
@@ -1513,7 +1523,8 @@ function buildCulvertMeshes(
   stoneTex: THREE.Texture,
   meshes: THREE.Mesh[],
   geometries: THREE.BufferGeometry[],
-  materials: THREE.Material[]
+  materials: THREE.Material[],
+  horizonUniforms: HorizonFadeUniforms
 ): void {
   const allCulverts: Array<{ streamName: string; cv: StreamBlueprint['culverts'][number] }> = [];
   for (const st of streams) {
@@ -1535,6 +1546,8 @@ function buildCulvertMeshes(
     roughness: 0.98,
     metalness: 0.0,
   });
+  applyHorizonDistanceClip(pipeMat, horizonUniforms);
+  applyHorizonDistanceClip(boreMat, horizonUniforms);
   materials.push(pipeMat, boreMat);
 
   const unitOuter = new THREE.CylinderGeometry(1.0, 1.0, 1.0, 16, 1, false);
@@ -1727,6 +1740,7 @@ function patchStreambedCaustics(
 export interface BuildStreamVisualsOptions {
   shelters?: ShelterGeometry;
   waterSimUniforms?: WaterSimSharedUniforms;
+  horizonUniforms?: HorizonFadeUniforms;
 }
 
 /**
@@ -1771,6 +1785,7 @@ export function buildAllStreamVisuals(
     textures.push(neutral.uniforms.uWaterSimHeight.value);
     simUniforms = neutral.uniforms;
   }
+  const horizonUniforms = options?.horizonUniforms ?? createHorizonFadeUniforms(240);
 
   const bedTex = createStreambedTexture();
   const stoneTex = createGraniteStoneTexture();
@@ -1787,6 +1802,7 @@ export function buildAllStreamVisuals(
     polygonOffsetUnits: -1,
   });
   patchStreambedCaustics(bedMat, sharedUniforms, shelterUniforms);
+  applyHorizonDistanceClip(bedMat, horizonUniforms);
   materials.push(bedMat);
 
   const streamWaterMat = new THREE.ShaderMaterial({
@@ -1796,6 +1812,7 @@ export function buildAllStreamVisuals(
       ...sharedUniforms,
       ...shelterUniforms,
       ...simUniforms,
+      ...horizonUniforms,
     },
     transparent: true,
     depthWrite: false,
@@ -1841,7 +1858,7 @@ export function buildAllStreamVisuals(
   }
 
   // Drainage pipe culverts underneath any rare road/trail crossing (adds headwall riprap to boulders)
-  buildCulvertMeshes(streams, boulders, stoneTex, meshes, geometries, materials);
+  buildCulvertMeshes(streams, boulders, stoneTex, meshes, geometries, materials, horizonUniforms);
 
   // 4 batched InstancedMeshes across all streams (only 4 draw calls total!)
   const boulderGeo = createMossyStreamBoulderGeometry();
@@ -1851,6 +1868,7 @@ export function buildAllStreamVisuals(
     roughness: 0.68,
     metalness: 0.04,
   });
+  applyHorizonDistanceClip(boulderMat, horizonUniforms);
   const boulderBatch = buildInstancedBatch('stream_boulders', boulderGeo, boulderMat, boulders, true, true);
   if (boulderBatch) {
     boulderBatch.userData = { debugLayer: 'props', debugName: 'Stream Mossy Boulders' };
@@ -1868,6 +1886,7 @@ export function buildAllStreamVisuals(
     roughness: 0.36,
     metalness: 0.05,
   });
+  applyHorizonDistanceClip(pebbleMat, horizonUniforms);
   const pebbleBatch = buildInstancedBatch('stream_pebbles', pebbleGeo, pebbleMat, pebbles, false, true);
   if (pebbleBatch) {
     pebbleBatch.userData = { debugLayer: 'props', debugName: 'Submerged Stream Pebbles' };
@@ -1884,6 +1903,7 @@ export function buildAllStreamVisuals(
     roughness: 0.76,
     metalness: 0.02,
   });
+  applyHorizonDistanceClip(twigMat, horizonUniforms);
   const twigBatch = buildInstancedBatch('stream_twigs', twigGeo, twigMat, twigs, false, true);
   if (twigBatch) {
     twigBatch.userData = { debugLayer: 'props', debugName: 'Submerged Stream Twigs' };
@@ -1902,6 +1922,7 @@ export function buildAllStreamVisuals(
     roughness: 0.84,
     metalness: 0.02,
   });
+  applyHorizonDistanceClip(logMat, horizonUniforms);
   const logBatch = buildInstancedBatch('stream_logs', logGeo, logMat, logs, true, true);
   if (logBatch) {
     logBatch.userData = { debugLayer: 'props', debugName: 'Fallen Mossy Stream Logs' };

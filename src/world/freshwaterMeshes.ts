@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { HorizonFadeUniforms } from './horizonClip';
 import { ShelterGeometry } from './shelterGeometry';
 import {
   createStandingWaterMaterial,
@@ -27,6 +28,7 @@ export interface CreateFreshwaterSystemOptions {
   shelters?: ShelterGeometry;
   waterSimUniforms?: WaterSimSharedUniforms;
   sharedReflection?: SharedWaterReflectionController;
+  horizonUniforms?: HorizonFadeUniforms;
   isSoftwareGl?: boolean;
 }
 
@@ -100,6 +102,7 @@ export function createFreshwaterSystem(
       reflectionTexture: reflectionTex,
       shelters: options?.shelters,
       waterSimUniforms: options?.waterSimUniforms,
+      horizonUniforms: options?.horizonUniforms,
     });
     lakeBundles.push(bundle);
 
@@ -134,6 +137,7 @@ export function createFreshwaterSystem(
   const streamVisuals = buildAllStreamVisuals(streams, sharedUniforms, {
     shelters: options?.shelters,
     waterSimUniforms: options?.waterSimUniforms,
+    horizonUniforms: options?.horizonUniforms,
   });
   geometries.push(...streamVisuals.geometries);
   materials.push(...streamVisuals.materials);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createFreshwaterSystem } from '../src/world/freshwaterMeshes';
+import { createHorizonFadeUniforms } from '../src/world/horizonClip';
 import { ShelterGeometry } from '../src/world/shelterGeometry';
 import { getActiveBlueprint, setActiveWorldSeed } from '../src/world/terrainMath';
 import { encodeFlowComponent, StreamBaseFlowField } from '../src/world/waterFlow';
@@ -165,10 +166,12 @@ async function verify(): Promise<void> {
   assert(bp.streams.length > 0, 'Expected streams on seed 2026');
 
   const shelters = new ShelterGeometry();
+  const horizonUniforms = createHorizonFadeUniforms(225);
   const baseFlowField = new StreamBaseFlowField();
   const freshwater = createFreshwaterSystem(bp.lakes, bp.streams, {
     shelters,
     waterSimUniforms: sim.uniforms,
+    horizonUniforms,
   });
 
   const stream0 = bp.streams[0];
@@ -317,8 +320,22 @@ async function verify(): Promise<void> {
     rainShelterDiff > 500,
     `Expected shelter roof to visibly occlude rain ripples & caustics on stream, diff=${rainShelterDiff}`
   );
+
+  // Horizon clip check: stream & streambed beyond uHorizonFadeEnd must discard completely to background
+  horizonUniforms.uHorizonFadeStart.value = 0.05;
+  horizonUniforms.uHorizonFadeEnd.value = 0.1;
+  scene.background = new THREE.Color(0x000000);
+  const clippedFrame = renderSky(0.75, 'clear');
+  const clippedSum = sumRgb(clippedFrame);
+  assert(
+    clippedSum === 0,
+    `Expected stream, bed, and boulders beyond uHorizonFadeEnd to discard cleanly, got rgbSum=${clippedSum}`
+  );
+  horizonUniforms.uHorizonFadeStart.value = 180;
+  horizonUniforms.uHorizonFadeEnd.value = 220;
+
   lines.push(
-    `stream-render: daySum=${sumRgb(dayClear)} nightSum=${sumRgb(nightClear)} flowMotionDiff=${flowMotionDiff} avgNeighborDelta=${avgNeighborDelta.toFixed(2)} shelterRainDiff=${rainShelterDiff} nearbyBoulders=${nearbyObs.length}`
+    `stream-render: daySum=${sumRgb(dayClear)} nightSum=${sumRgb(nightClear)} flowMotionDiff=${flowMotionDiff} avgNeighborDelta=${avgNeighborDelta.toFixed(2)} shelterRainDiff=${rainShelterDiff} clippedSum=${clippedSum} nearbyBoulders=${nearbyObs.length}`
   );
 
   viewRT.dispose();

@@ -51,7 +51,7 @@ The planar mirror uses a conservative horizontal-disc/frustum test even when the
 
 Terrain color and roughness share shoreline depth and swash masks; keep their different wetness response curves. The rendering fixture exercises the patched terrain material at two fixed phases.
 
-The boardwalk deck and sleepers share a world-space bounding box computed from all segment instances. Apply fog distance to the nearest point of that box and let each render camera frustum-cull the batches.
+The boardwalk deck and sleepers share a world-space bounding box computed from all segment instances. Apply fog distance to the nearest point of that box and let each render camera frustum-cull the batches. `horizonClip.ts` synchronizes a shared XZ horizon fade/discard window (`effectiveFadeMax - 4`, strictly inside `TerrainChunkManager`'s fade end) across boardwalk planks/sleepers, stream water, streambeds, stream props/culverts, and standing water planes so long meshes never poke past unloaded terrain chunks into empty sky.
 
 World initialization awaits staged construction and routes async failures through the retry overlay. Check lifetime after yielding between construction stages.
 

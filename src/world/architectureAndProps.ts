@@ -26,6 +26,10 @@ import { SoundEngine } from './soundEngine';
 import { BoxCollider } from './spatialPhysics';
 import { clamp, getActiveBlueprint, getTerrainHeight, SWAMP_WATER_Y } from './terrainMath';
 import { createFreshwaterSystem } from './freshwaterMeshes';
+import {
+  createHorizonFadeUniforms,
+  syncHorizonFadeUniforms,
+} from './horizonClip';
 import { createSharedWaterReflectionController } from './waterReflection';
 import { createReflectiveBogWater } from './waterSurface';
 import type { WaterSimSharedUniforms } from './waterSimulation';
@@ -71,6 +75,7 @@ export function buildArchitectureAndProps(
   const circleColliders: CircleCollider[] = [];
   const boxColliders: BoxCollider[] = [];
   const shelters = new ShelterGeometry();
+  const horizonUniforms = createHorizonFadeUniforms(225);
   let lightShadowsDirty = true;
   const boardwalkZones: BoardwalkZone[] = [];
   const interactiveObjects: InteractiveEntry[] = [];
@@ -275,6 +280,7 @@ export function buildArchitectureAndProps(
       shelters,
       waterSimUniforms,
       sharedReflection: waterReflection,
+      horizonUniforms,
     }
   );
   const swampWater = bogWater.mesh;
@@ -288,6 +294,7 @@ export function buildArchitectureAndProps(
     shelters,
     waterSimUniforms,
     sharedReflection: waterReflection,
+    horizonUniforms,
     isSoftwareGl,
   });
   resources.addComposite(freshwaterSystem.group, freshwaterSystem);
@@ -360,6 +367,7 @@ export function buildArchitectureAndProps(
     rand,
     shadows,
     shelters,
+    horizonUniforms,
     circleColliders,
     boxColliders,
     boardwalkZones,
@@ -519,6 +527,7 @@ export function buildArchitectureAndProps(
       }
 
       lightShadowsDirty = false;
+      syncHorizonFadeUniforms(horizonUniforms, maxRenderDist);
 
       // Distance + frustum cull bog water & mist
       const bogDx = camX - bogWaterX;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { t } from '../../i18n/i18n';
+import { applyHorizonDistanceClip } from '../horizonClip';
 import { SWAMP_WATER_Y, getActiveBlueprint, getTerrainHeight } from '../terrainMath';
 import { makeBoxPart } from './propMaterials';
 import { PropBuildContext } from './propTypes';
@@ -95,6 +96,8 @@ export function buildSignpostAndBoardwalk(
     metalness: 0.0,
     envMapIntensity: 0.42,
   });
+  applyHorizonDistanceClip(plankMat, ctx.horizonUniforms);
+  applyHorizonDistanceClip(sleeperMat, ctx.horizonUniforms);
 
   interface BoardwalkSeg {
     px: number;

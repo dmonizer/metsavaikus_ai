@@ -5,6 +5,7 @@ import type { ShelterQuality } from '../../game/survivalEngine';
 import type { CampfireFireVisual } from '../campfireFire';
 import type { PointSpatialIndex } from '../pointSpatialIndex';
 import type { WorldTextures } from '../proceduralTextures';
+import type { HorizonFadeUniforms } from '../horizonClip';
 import type { ShelterGeometry } from '../shelterGeometry';
 import type { StreamObstacleRegistry } from '../waterFlow';
 import type { SoundEngine } from '../soundEngine';
@@ -333,6 +334,7 @@ export interface PropBuildContext {
   rand: () => number;
   shadows: boolean;
   shelters: ShelterGeometry;
+  horizonUniforms: HorizonFadeUniforms;
   circleColliders: CircleCollider[];
   boxColliders: BoxCollider[];
   boardwalkZones: BoardwalkZone[];

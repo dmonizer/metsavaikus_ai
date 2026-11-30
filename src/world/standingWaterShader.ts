@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import {
+  createHorizonFadeUniforms,
+  type HorizonFadeUniforms,
+} from './horizonClip';
 import { ShelterGeometry, shelterShader } from './shelterGeometry';
 import { DEPTH_ENCODE_MIN, DEPTH_ENCODE_RANGE } from './waterDepthTexture';
 import {
@@ -108,6 +112,7 @@ export interface StandingWaterMaterialOptions {
   reflectionTexture: THREE.Texture;
   shelters?: ShelterGeometry;
   waterSimUniforms?: WaterSimSharedUniforms;
+  horizonUniforms?: HorizonFadeUniforms;
   /** Optional dynamic vertical fill offset for future draining/filling puddles. */
   fillOffset?: number;
 }
@@ -165,6 +170,8 @@ uniform vec3 uSkyTop;
 uniform vec3 uSkyHorizon;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
+uniform float uHorizonFadeStart;
+uniform float uHorizonFadeEnd;
 
 uniform float uRadius;
 uniform vec2 uCenter;
@@ -232,6 +239,8 @@ vec2 rainRippleGrad(vec2 p, float t) {
 
 void main() {
   vec2 p = vWorldPos.xz;
+  float horizDist = length(p - cameraPosition.xz);
+  if (horizDist >= uHorizonFadeEnd) discard;
   vec3 toCam = cameraPosition - vWorldPos;
   float dist = length(toCam);
   vec3 viewDir = toCam / max(dist, 0.001);
@@ -442,7 +451,8 @@ void main() {
   col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
   float bodyAlpha = mix(uMinShallowAlpha, uMaxBodyAlpha, clamp(deepMix + fresnel * 0.22, 0.0, 1.0));
-  float finalAlpha = clamp(edgeAlpha * bodyAlpha, 0.0, 1.0);
+  float horizonVis = 1.0 - smoothstep(uHorizonFadeStart, max(uHorizonFadeStart + 1.0, uHorizonFadeEnd), horizDist);
+  float finalAlpha = clamp(edgeAlpha * bodyAlpha * horizonVis, 0.0, 1.0);
 
   gl_FragColor = vec4(col, finalAlpha);
   #include <tonemapping_fragment>
@@ -477,6 +487,7 @@ export function createStandingWaterMaterial(
     ownedTextures.push(neutral.uniforms.uWaterSimHeight.value);
     simUniforms = neutral.uniforms;
   }
+  const horizonUniforms = options.horizonUniforms ?? createHorizonFadeUniforms(240);
 
   const rimFadeMargin =
     options.preset === 'bogPool'
@@ -528,6 +539,7 @@ export function createStandingWaterMaterial(
       uRimOuterMargin: { value: rimOuterMargin },
       ...shelterUniforms,
       ...simUniforms,
+      ...horizonUniforms,
     },
     vertexShader: STANDING_WATER_VERTEX,
     fragmentShader: STANDING_WATER_FRAGMENT,

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { HorizonFadeUniforms } from './horizonClip';
 import { ShelterGeometry } from './shelterGeometry';
 import { SWAMP_WATER_Y } from './terrainMath';
 import {
@@ -36,6 +37,7 @@ export interface CreateReflectiveBogWaterOptions {
   shelters?: ShelterGeometry;
   waterSimUniforms?: WaterSimSharedUniforms;
   sharedReflection?: SharedWaterReflectionController;
+  horizonUniforms?: HorizonFadeUniforms;
 }
 
 /**
@@ -73,6 +75,7 @@ export function createReflectiveBogWater(
     reflectionTexture: reflection.texture,
     shelters: options?.shelters,
     waterSimUniforms: options?.waterSimUniforms,
+    horizonUniforms: options?.horizonUniforms,
   });
 
   const mesh = new THREE.Mesh(waterGeo, matBundle.material);
