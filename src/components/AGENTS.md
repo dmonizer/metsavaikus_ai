@@ -29,7 +29,7 @@ Read this guide for `src/App.tsx` and `src/components/`. For world objects or ph
 - `FullMapModal.tsx`: expanded navigation map; `CollapseOverlay.tsx`: collapse presentation (lazy-loaded).
 - `SoundscapeDiagnosticsOverlay.tsx`: F9 diagnostics, auditioning, and config reload (lazy-loaded).
 - `DebugConsoleOverlay.tsx`, `DebugOverlayHud.tsx`: F8 debug inspector HUD and console (lazy-loaded). The Perf tab records focused captures during active play with the panel closed, exposes the Bog reflections switch for comparison runs, and exposes Water GPU Simulation toggles, CPU timing (`waterSimMs`) and active 3D splash particle counts, test ripple/obstacle triggers, and the live GPU PIP texture overlay (`waterSimulationDebug.ts`).
-- `LazyChunkBoundary.tsx`: React error boundary + Suspense fallback for lazy chunks.
+- `LazyChunkBoundary.tsx`: React error boundary and Suspense fallback for lazy chunks. Module fetch failures offer a page reload so stale tabs can load the current build.
 - `ItemArtwork.tsx`: shared item presentation; `LanguageSwitcher.tsx`: language control; `src/index.css`: shared styles.
 
 Landing/physical surface events and continuous audio share `world/surfaceMaterial.ts`; keep the runtime adapter lazy so covered surfaces do not trigger unnecessary terrain sampling.

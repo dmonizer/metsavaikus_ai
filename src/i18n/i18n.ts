@@ -685,6 +685,7 @@ const EN_DICT = {
   'lazy.loading': 'Loading…',
   'lazy.loadFailed': 'Failed to load this view.',
   'lazy.retry': 'Retry',
+  'lazy.reloadGame': 'Reload game',
   'lazy.close': 'Close',
 } as const;
 
@@ -1277,6 +1278,7 @@ const ET_DICT: TranslationDict = {
   'lazy.loading': 'Laadimine…',
   'lazy.loadFailed': 'Vaate laadimine ebaõnnestus.',
   'lazy.retry': 'Proovi uuesti',
+  'lazy.reloadGame': 'Laadi mäng uuesti',
   'lazy.close': 'Sulge',
 };
 
