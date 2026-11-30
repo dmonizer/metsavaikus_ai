@@ -215,6 +215,8 @@ export interface WaterSimDebugSnapshot {
   activeObstacles: number;
   hasStreamFlow: boolean;
   testObstacleActive: boolean;
+  waterSimMs: number;
+  splashParticles: number;
 }
 
 export interface DebugSnapshot {

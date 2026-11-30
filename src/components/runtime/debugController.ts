@@ -179,6 +179,8 @@ export interface DebugControllerDeps {
   getVegetation: () => WorldVegetationSystem | null;
   getMinimap: () => MinimapRenderer | null;
   getWaterSim: () => WaterSimulationController | null;
+  getWaterSimMs?: () => number;
+  getWaterSplashParticles?: () => number;
   onUpdatePropCircleColliders: (colliders: CircleCollider[]) => void;
   onFinishInventoryChange: (beforePublish?: () => void) => void;
   onSyncHudAndSnapshot: () => void;
@@ -738,6 +740,8 @@ export class DebugController {
           activeObstacles: st.activeObstacles,
           hasStreamFlow: st.hasStreamFlow,
           testObstacleActive: sim.getTestObstacle() !== null,
+          waterSimMs: this.deps.getWaterSimMs?.() ?? 0,
+          splashParticles: this.deps.getWaterSplashParticles?.() ?? 0,
         };
       })(),
       teleportLocations: this.getTeleportLocations(),

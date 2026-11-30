@@ -29,7 +29,14 @@ test('quality profiles scale render distance, LOD rings, foliage radius, and sha
     assert.ok(upper.bushDist > lower.bushDist);
     assert.ok(upper.shadowExtent > lower.shadowExtent);
     assert.ok(upper.grassMaxRing >= lower.grassMaxRing);
+    assert.ok(upper.waterSimResolution >= lower.waterSimResolution);
+    assert.ok(upper.waterSimSpan >= lower.waterSimSpan);
+    assert.ok(upper.waterSplashScale > lower.waterSplashScale);
+    assert.ok(upper.waterReflectionScale >= lower.waterReflectionScale);
   }
+  assert.equal(getQualityProfile(0).waterSimResolution, 0);
+  assert.equal(getQualityProfile(2).waterSimResolution, 256);
+  assert.equal(getQualityProfile(3).waterSimResolution, 512);
   assert.equal(getQualityProfile(4).maxRenderDist, 264);
 });
 

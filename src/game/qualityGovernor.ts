@@ -26,6 +26,10 @@ export interface QualityProfile {
   shadowMinSkip: number;
   shadowMoveThreshSq: number;
   dprBoostMax: number;
+  waterSimResolution: 0 | 128 | 256 | 512;
+  waterSimSpan: number;
+  waterSplashScale: number;
+  waterReflectionScale: number;
 }
 
 export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
@@ -53,6 +57,10 @@ export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
     shadowMinSkip: 10,
     shadowMoveThreshSq: 4.5,
     dprBoostMax: 0.85,
+    waterSimResolution: 0,
+    waterSimSpan: 16,
+    waterSplashScale: 0,
+    waterReflectionScale: 0,
   },
   1: {
     tier: 1,
@@ -78,6 +86,10 @@ export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
     shadowMinSkip: 6,
     shadowMoveThreshSq: 3.0,
     dprBoostMax: 0.95,
+    waterSimResolution: 128,
+    waterSimSpan: 16,
+    waterSplashScale: 0.4,
+    waterReflectionScale: 0.5,
   },
   2: {
     tier: 2,
@@ -103,6 +115,10 @@ export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
     shadowMinSkip: 4,
     shadowMoveThreshSq: 2.25,
     dprBoostMax: 1.0,
+    waterSimResolution: 256,
+    waterSimSpan: 16,
+    waterSplashScale: 0.7,
+    waterReflectionScale: 0.75,
   },
   3: {
     tier: 3,
@@ -128,6 +144,10 @@ export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
     shadowMinSkip: 2,
     shadowMoveThreshSq: 1.2,
     dprBoostMax: 1.1,
+    waterSimResolution: 512,
+    waterSimSpan: 32,
+    waterSplashScale: 1.0,
+    waterReflectionScale: 1.0,
   },
   4: {
     tier: 4,
@@ -153,6 +173,10 @@ export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
     shadowMinSkip: 1,
     shadowMoveThreshSq: 0.7,
     dprBoostMax: 1.18,
+    waterSimResolution: 512,
+    waterSimSpan: 32,
+    waterSplashScale: 1.25,
+    waterReflectionScale: 1.0,
   },
 };
 

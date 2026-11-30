@@ -1287,7 +1287,7 @@ export const DebugConsoleOverlay: React.FC<DebugConsoleOverlayProps> = ({
                   </div>
                   <div className="font-mono text-[10.5px] text-[#b8cbb7] tabular-nums">
                     {snapshot.waterSim.enabled
-                      ? `${snapshot.waterSim.resolution}×${snapshot.waterSim.resolution} / ${snapshot.waterSim.span}m (${(snapshot.waterSim.cellSize * 100).toFixed(2)}cm) · obs=${snapshot.waterSim.activeObstacles} · imp=${snapshot.waterSim.activeImpulses}${snapshot.waterSim.hasStreamFlow ? ' · stream' : ''}`
+                      ? `${snapshot.waterSim.resolution}×${snapshot.waterSim.resolution} / ${snapshot.waterSim.span}m (${(snapshot.waterSim.cellSize * 100).toFixed(2)}cm) · obs=${snapshot.waterSim.activeObstacles} · imp=${snapshot.waterSim.activeImpulses} · ${snapshot.waterSim.waterSimMs.toFixed(2)}ms · spray=${snapshot.waterSim.splashParticles}${snapshot.waterSim.hasStreamFlow ? ' · stream' : ''}`
                       : snapshot.waterSim.gpuSupported
                         ? 'Disabled'
                         : 'Unsupported (fallback)'}

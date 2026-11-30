@@ -8,8 +8,8 @@ Read this guide for `src/App.tsx` and `src/components/`. For world objects or ph
 - `MetsavaikusWorld.tsx` is an imperative runtime inside a React effect that orchestrates world lifecycle, animation frames, input listeners, and subsystem wiring across focused modules under `src/components/runtime/`:
   - `gpuAndQuality.ts`: GPU tier detection, procedural environment/reflection map, and adaptive quality/DRS controller.
   - `hudBridge.ts`: DOM HUD vitals sync, biome/weather readout, snapshot construction, and throttled minimap redraws.
-  - `playerController.ts`: walking/sprinting/swimming locomotion, shelter & floor detection, tent seating, and carried-prop updates.
-  - `interactionController.ts`: raycast targeting, deadfall breaking, bog-water focus, E/F/R actions, and dynamic prop physics.
+  - `playerController.ts`: walking/sprinting/swimming locomotion, shelter & floor detection, tent seating, carried-prop updates, and player wading/swimming/plunge water wake emission.
+  - `interactionController.ts`: raycast targeting, lazy stream-boulder promotion, deadfall breaking, bog-water focus, E/F/R actions, and dynamic prop physics with water-entry splash impulses and `water.splash` soundscape events.
   - `debugController.ts`: F8 inspector raycasts, telemetry sampling, teleport, and `MetsavaikusDebugApi`.
   - `worldActionsBuilder.ts`: React-facing command bridge implementing `WorldActions`.
 - `worldRuntimeContracts.ts` holds type-only contracts (`GamePhase`, `WorldHudRefs`, `WorldSurvivalSnapshot`, `WorldCallbacks`, `WorldActions`) shared between `App.tsx`, HUD components, and the Three.js runtime (re-exported from `MetsavaikusWorld.tsx` for compatibility). Keep `App.tsx` importing only `worldRuntimeContracts.ts` types so Three.js remains isolated in the lazy world chunk.
@@ -28,7 +28,7 @@ Read this guide for `src/App.tsx` and `src/components/`. For world objects or ph
 - `SleepAndHearthModals.tsx`: sleep preview/selection and campfire actions (lazy-loaded).
 - `FullMapModal.tsx`: expanded navigation map; `CollapseOverlay.tsx`: collapse presentation (lazy-loaded).
 - `SoundscapeDiagnosticsOverlay.tsx`: F9 diagnostics, auditioning, and config reload (lazy-loaded).
-- `DebugConsoleOverlay.tsx`, `DebugOverlayHud.tsx`: F8 debug inspector HUD and console (lazy-loaded). The Perf tab records focused captures during active play with the panel closed, exposes the Bog reflections switch for comparison runs, and exposes Water GPU Simulation toggles, test ripple/obstacle triggers, and the live GPU PIP texture overlay (`waterSimulationDebug.ts`).
+- `DebugConsoleOverlay.tsx`, `DebugOverlayHud.tsx`: F8 debug inspector HUD and console (lazy-loaded). The Perf tab records focused captures during active play with the panel closed, exposes the Bog reflections switch for comparison runs, and exposes Water GPU Simulation toggles, CPU timing (`waterSimMs`) and active 3D splash particle counts, test ripple/obstacle triggers, and the live GPU PIP texture overlay (`waterSimulationDebug.ts`).
 - `LazyChunkBoundary.tsx`: React error boundary + Suspense fallback for lazy chunks.
 - `ItemArtwork.tsx`: shared item presentation; `LanguageSwitcher.tsx`: language control; `src/index.css`: shared styles.
 

@@ -1,4 +1,4 @@
-import type { QualityTier } from '../game/qualityGovernor';
+import { getQualityProfile, type QualityTier } from '../game/qualityGovernor';
 
 export const MAX_IMPULSES_PER_STEP = 16;
 export const MAX_DYNAMIC_OBSTACLES = 32;
@@ -66,39 +66,33 @@ export interface PackedObstacleBuffer {
   count: number;
 }
 
-/**
- * Maps adaptive QualityTier + hardware flags to Phase 01 Decision 1-A grid dimensions:
- * - High/Ultra: 512x512 over 32m (6.25 cm/cell)
- * - Balanced:   256x256 over 16m (6.25 cm/cell)
- * - Low:        128x128 over 16m (12.5 cm/cell)
- * - Minimal / Software GL: disabled neutral 1x1 fallback
- */
 export function resolveWaterSimTierConfig(
   tier: QualityTier,
   isSoftwareGl: boolean,
   isLowPowerGpu = false
 ): WaterSimTierConfig {
-  if (isSoftwareGl || tier <= 0) {
+  const profile = getQualityProfile(tier);
+  if (isSoftwareGl || profile.waterSimResolution <= 0) {
     return {
       enabled: false,
       resolution: 0,
-      span: 16,
+      span: profile.waterSimSpan,
       cellSize: 0.125,
       maxSubsteps: 0,
       halfRate: false,
     };
   }
-  if (tier === 1) {
+  if (profile.waterSimResolution <= 128) {
     return {
       enabled: true,
       resolution: 128,
-      span: 16,
-      cellSize: 16 / 128,
+      span: profile.waterSimSpan,
+      cellSize: profile.waterSimSpan / 128,
       maxSubsteps: 1,
       halfRate: true,
     };
   }
-  if (tier === 2 || isLowPowerGpu) {
+  if (isLowPowerGpu && profile.waterSimResolution > 256) {
     return {
       enabled: true,
       resolution: 256,
@@ -110,9 +104,9 @@ export function resolveWaterSimTierConfig(
   }
   return {
     enabled: true,
-    resolution: 512,
-    span: 32,
-    cellSize: 32 / 512,
+    resolution: profile.waterSimResolution,
+    span: profile.waterSimSpan,
+    cellSize: profile.waterSimSpan / profile.waterSimResolution,
     maxSubsteps: WATER_SIM_MAX_SUBSTEPS,
     halfRate: false,
   };

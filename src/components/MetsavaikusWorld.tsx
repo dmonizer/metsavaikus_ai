@@ -588,6 +588,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       createWaterSimulationDebugOverlay(waterSim.uniforms);
     let streamBaseFlow: StreamBaseFlowField | null = new StreamBaseFlowField();
     let waterSplashVfx: WaterSplashVfxSystem | null = null;
+    let lastWaterSimMs = 0;
     const streamObstacleScratch: WaterObstacle[] = [];
 
     const debugCtrl = new DebugController({
@@ -626,6 +627,8 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       getVegetation: () => vegetation,
       getMinimap: () => minimap,
       getWaterSim: () => waterSim,
+      getWaterSimMs: () => lastWaterSimMs,
+      getWaterSplashParticles: () => waterSplashVfx?.activeParticleCount ?? 0,
       onUpdatePropCircleColliders: (colliders) => {
         propCircleColliders = colliders;
       },
@@ -1596,6 +1599,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
           propsMs += performance.now() - propsStart;
         }
 
+        const waterSimStart = performance.now();
         if (waterSim) {
           waterSim.setQualityTier(qualityProfile.tier);
           const win = waterSim.previewWindow(player.pos.x, player.pos.z);
@@ -1643,7 +1647,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
           waterSim.step(player.pos.x, player.pos.z, simStepDt);
         }
         if (waterSplashVfx) {
-          waterSplashVfx.setQualityTier(qualityProfile.tier);
+          waterSplashVfx.setQualityTier(qualityProfile.tier, qualityProfile.waterSplashScale);
           waterSplashVfx.setLighting({
             skyColor: skyInfo.skyHorizonColor,
             sunColor: skyInfo.sunColor,
@@ -1656,6 +1660,8 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
         } else {
           waterDisturbances.clear();
         }
+        lastWaterSimMs = performance.now() - waterSimStart;
+        propsMs += lastWaterSimMs;
 
         if (propsCtx?.needsLightShadowUpdate()) renderer.shadowMap.needsUpdate = true;
 
