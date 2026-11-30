@@ -15,6 +15,10 @@ export interface SmoothDepthTextureOptions {
   rimFadeMargin?: number;
   /** Margin from outer edge where rim fade reaches 0. */
   rimOuterMargin?: number;
+  /** Extra convex-safe pull-in margin (meters) so water alpha feathers before terrain Z-clip. */
+  convexErodeMargin?: number;
+  /** Blend weight [0..1] of 3x3 min-erosion on shallow convex spits to prevent straight triangle cuts. */
+  shallowSpitErode?: number;
   /** Signed water depth in meters (positive = submerged, negative = dry land). */
   sampleDepth: (wx: number, wz: number) => number;
 }
@@ -59,6 +63,8 @@ export function buildSmoothWaterDepthTexture(
     size,
     rimFadeMargin = 10,
     rimOuterMargin = 1.5,
+    convexErodeMargin = 0.014,
+    shallowSpitErode = 0,
     sampleDepth,
   } = options;
 
@@ -130,8 +136,32 @@ export function buildSmoothWaterDepthTexture(
 
   blurPass(raw, blurred);
 
-  for (let i = 0; i < count; i++) {
-    eroded[i] = Math.min(blurred[i], raw[i] - 0.014);
+  for (let iz = 0; iz < size; iz++) {
+    const row = iz * size;
+    const zm1 = Math.max(0, iz - 1) * size;
+    const zp1 = Math.min(size - 1, iz + 1) * size;
+    for (let ix = 0; ix < size; ix++) {
+      const i = row + ix;
+      let safe = Math.min(blurred[i], raw[i] - convexErodeMargin);
+      if (shallowSpitErode > 0 && raw[i] < 0.35) {
+        const xm1 = Math.max(0, ix - 1);
+        const xp1 = Math.min(size - 1, ix + 1);
+        const minNb = Math.min(
+          raw[zm1 + xm1],
+          raw[zm1 + ix],
+          raw[zm1 + xp1],
+          raw[row + xm1],
+          raw[i],
+          raw[row + xp1],
+          raw[zp1 + xm1],
+          raw[zp1 + ix],
+          raw[zp1 + xp1]
+        );
+        const spitPull = Math.min(safe, minNb - convexErodeMargin * 0.5);
+        safe = safe * (1 - shallowSpitErode) + spitPull * shallowSpitErode;
+      }
+      eroded[i] = safe;
+    }
   }
   blurPass(eroded, safeSmooth);
 
@@ -190,7 +220,8 @@ export function buildSmoothLakeDepthTexture(
   isSoftwareGl = false
 ): { texture: THREE.DataTexture; radius: number; size: number } {
   const radius = computeFreshwaterLakeRadius(lake);
-  const size = isSoftwareGl ? 96 : radius <= 40 ? 128 : 256;
+  // Higher shoreline resolution prevents coarse texels from letting raw terrain triangles Z-clip lake water
+  const size = isSoftwareGl ? 128 : radius <= 45 ? 256 : 384;
   const rimFadeMargin = Math.min(8, Math.max(2.5, radius * 0.16));
   const rimOuterMargin = Math.min(1.5, radius * 0.04);
 
@@ -201,6 +232,8 @@ export function buildSmoothLakeDepthTexture(
     size,
     rimFadeMargin,
     rimOuterMargin,
+    convexErodeMargin: 0.055,
+    shallowSpitErode: 0.65,
     sampleDepth: (wx, wz) => {
       const groundY = getTerrainHeight(wx, wz);
       let depth = lake.waterY - groundY;
