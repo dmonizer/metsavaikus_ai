@@ -4,6 +4,7 @@ import { getActiveBlueprint, getTerrainHeight, setActiveWorldSeed } from './terr
 import {
   computePropSplashImpulse,
   computeStreamBedFloorY,
+  computeSwimIdleSway,
   emitPlayerPlungeDisturbance,
   isHeavySinkingProp,
   PlayerWaterWaker,
@@ -249,4 +250,54 @@ test('computeStreamBedFloorY keeps stones on top of the visual streambed and pre
   const lake = bp.lakes[0];
   const rawLakeY = getTerrainHeight(lake.x, lake.z, bp);
   assert.equal(computeStreamBedFloorY(lake.x, lake.z, rawLakeY, bp), rawLakeY);
+});
+
+test('idle swimming produces smooth up-down and left-right sway plus small alternating ripples', () => {
+  const zeroSway = computeSwimIdleSway(1.2, 0);
+  assert.equal(zeroSway.y, 0);
+  assert.equal(zeroSway.lateral, 0);
+  assert.equal(zeroSway.roll, 0);
+
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  for (let i = 0; i < 80; i++) {
+    const s = computeSwimIdleSway(i * 0.15, 1);
+    if (s.y < minY) minY = s.y;
+    if (s.y > maxY) maxY = s.y;
+    if (s.lateral < minLat) minLat = s.lateral;
+    if (s.lateral > maxLat) maxLat = s.lateral;
+  }
+  assert.ok(minY < -0.03 && maxY > 0.03);
+  assert.ok(minLat < -0.04 && maxLat > 0.04);
+
+  const waker = new PlayerWaterWaker();
+  const queue = new WaterDisturbanceQueue();
+  const impulses: WaterImpulse[] = [];
+  for (let i = 0; i < 60; i++) {
+    waker.step(
+      {
+        dt: 0.05,
+        x: 0,
+        z: 0,
+        vx: 0,
+        vz: 0,
+        yaw: 0,
+        speedMps: 0,
+        onGround: false,
+        onBoardwalk: false,
+        inWater: true,
+        isSwimming: true,
+        waterDepth: 1.6,
+        waterY: 0.4,
+        waterKind: 'lake',
+      },
+      (imp) => impulses.push({ ...imp }),
+      queue
+    );
+  }
+  assert.ok(impulses.length >= 2, `expected small idle treading ripples, got ${impulses.length}`);
+  assert.ok(impulses[0].x > 0.3 && impulses[1].x < -0.3);
+  assert.ok(impulses[0].strength < -0.5);
 });

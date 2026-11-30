@@ -138,6 +138,20 @@ export function computeSplashBurstParams(
       };
     }
     case 'swim_stroke': {
+      if (energy < 0.22) {
+        return {
+          dropletCount: 0,
+          mistCount: 0,
+          speedMin: 0,
+          speedMax: 0,
+          sizeMin: 0.02,
+          sizeMax: 0.03,
+          lifeMin: 0.1,
+          lifeMax: 0.2,
+          spreadRadius: 0.12,
+          coneAngle: 0.65,
+        };
+      }
       const droplets = Math.max(3, Math.round((6 + energy * 12) * scale));
       const mist = Math.max(1, Math.round((1 + energy * 4) * scale));
       return {

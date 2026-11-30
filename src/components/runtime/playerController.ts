@@ -25,6 +25,7 @@ import { moveSphere, pushCharacterOut } from '../../world/spatialPhysics';
 import { resolveSurfaceMaterial } from '../../world/surfaceMaterial';
 import { isPointOnBoardwalkZone } from '../../world/architectureAndProps';
 import {
+  computeSwimIdleSway,
   emitPlayerPlungeDisturbance,
   PlayerWaterWaker,
   type WaterDisturbanceQueue,
@@ -136,6 +137,8 @@ export class PlayerController {
   readonly seatedStartPos = new THREE.Vector3();
 
   vomitLurchTimer = 0;
+  private swimIdleBlend = 0;
+  private swimSwayPhase = 0;
 
   private readonly waterWaker = new PlayerWaterWaker();
   private playerWaterObstacle: WaterObstacle | null = null;
@@ -305,6 +308,8 @@ export class PlayerController {
     this.playerSpeedMps = 0;
     this.lastLocomotion = 'idle';
     this.playerWaterObstacle = null;
+    this.swimIdleBlend = 0;
+    this.swimSwayPhase = 0;
     this.waterWaker.reset();
     this.deps.keysHeld.clear();
     this.deps.keysJustPressed.clear();
@@ -778,10 +783,27 @@ export class PlayerController {
     );
 
     let bobY = 0;
+    let swimSwayLat = 0;
+    let swimSwayRoll = 0;
+    const isIdleSwimming = isSwimming && !moving;
+    const blendRate = isIdleSwimming ? 3.2 : 5.5;
+    this.swimIdleBlend = THREE.MathUtils.lerp(
+      this.swimIdleBlend,
+      isIdleSwimming ? 1 : 0,
+      Math.min(1, dt * blendRate)
+    );
+    if (this.swimIdleBlend > 0.001) {
+      this.swimSwayPhase += dt * 1.95;
+      const sway = computeSwimIdleSway(this.swimSwayPhase, this.swimIdleBlend);
+      bobY += sway.y;
+      swimSwayLat = sway.lateral;
+      swimSwayRoll = sway.roll;
+    }
+
     if (isSwimming) {
-      this.bobPhase += dt * (moving ? 5.2 : 2.3);
-      bobY = Math.sin(this.bobPhase) * (moving ? 0.032 : 0.018);
       if (moving) {
+        this.bobPhase += dt * 5.2;
+        bobY += Math.sin(this.bobPhase) * 0.032 * (1 - this.swimIdleBlend);
         this.stepTimer += dt * 1.15;
         if (this.stepTimer >= 1) {
           this.stepTimer = 0;
@@ -822,11 +844,15 @@ export class PlayerController {
       ? Math.max(activeWaterY + SWIM_EYE_ABOVE_WATER - 0.05, rawCamY)
       : rawCamY;
 
-    camera.position.set(this.pos.x + shiverX, safeCamY, this.pos.z);
+    camera.position.set(
+      this.pos.x + shiverX + _right.x * swimSwayLat,
+      safeCamY,
+      this.pos.z + _right.z * swimSwayLat
+    );
     camera.rotation.set(
       THREE.MathUtils.clamp(this.pitch + vomitPitchOffset, -Math.PI * 0.48, Math.PI * 0.48),
       this.yaw,
-      0,
+      swimSwayRoll,
       'YXZ'
     );
     camera.updateMatrixWorld();

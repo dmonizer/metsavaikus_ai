@@ -224,6 +224,24 @@ export function emitPlayerPlungeDisturbance(
   return { impulse, energy };
 }
 
+export interface SwimIdleSwayOffset {
+  y: number;
+  lateral: number;
+  roll: number;
+}
+
+export function computeSwimIdleSway(phase: number, idleBlend: number): SwimIdleSwayOffset {
+  const b = clamp(idleBlend, 0, 1);
+  if (b <= 0.0001) {
+    return { y: 0, lateral: 0, roll: 0 };
+  }
+  return {
+    y: Math.sin(phase) * 0.042 * b,
+    lateral: Math.sin(phase * 0.67 + 0.8) * 0.055 * b,
+    roll: Math.sin(phase * 0.67 + 0.4) * 0.014 * b,
+  };
+}
+
 export class PlayerWaterWaker {
   private strideAccum = 0;
   private strokeAccum = 0;
@@ -283,7 +301,7 @@ export class PlayerWaterWaker {
       this.obstacleScratch.submerged = 1;
 
       const moving = input.speedMps > 0.22;
-      const cadence = moving ? 1.35 + Math.min(1.1, input.speedMps * 0.36) : 0.42;
+      const cadence = moving ? 1.35 + Math.min(1.1, input.speedMps * 0.36) : 0.95;
       this.strokeAccum += dt * cadence;
 
       if (this.strokeAccum >= 1) {
@@ -291,17 +309,17 @@ export class PlayerWaterWaker {
         const side = this.armSide;
         this.armSide = side === 1 ? -1 : 1;
 
-        const reachFwd = moving ? 0.54 : 0.34;
+        const reachFwd = moving ? 0.54 : 0.36;
         const reachLat = side * 0.46;
         const px = input.x + fwdX * reachFwd + rightX * reachLat;
         const pz = input.z + fwdZ * reachFwd + rightZ * reachLat;
-        const energy = moving ? clamp(0.38 + input.speedMps * 0.18, 0.38, 0.9) : 0.22;
+        const energy = moving ? clamp(0.38 + input.speedMps * 0.18, 0.38, 0.9) : 0.16;
 
         this.impulseScratch.x = px;
         this.impulseScratch.z = pz;
-        this.impulseScratch.radius = 0.28 + energy * 0.18;
-        this.impulseScratch.strength = -(0.65 + energy * 1.25);
-        this.impulseScratch.foam = 0.36 + energy * 0.48;
+        this.impulseScratch.radius = moving ? 0.28 + energy * 0.18 : 0.25;
+        this.impulseScratch.strength = moving ? -(0.65 + energy * 1.25) : -0.82;
+        this.impulseScratch.foam = moving ? 0.36 + energy * 0.48 : 0.16;
         onImpulse?.(this.impulseScratch);
         queue?.push(
           'swim_stroke',
