@@ -1,4 +1,4 @@
-import { GamepadReader, getStandardGamepad, NEUTRAL_GAMEPAD_INPUT, type GamepadSettings } from '../game/gamepadInput';
+import { GamepadReader, getStandardGamepad, NEUTRAL_GAMEPAD_INPUT, resolveGamepadBindings, TOUCHPAD_BUTTON, type GamepadSettings } from '../game/gamepadInput';
 import { renderMainView } from './runtime/renderMainView';
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
@@ -857,6 +857,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       if (code === 'Tab' || code === 'KeyB') {
         if (phaseRef.current === 'playing') {
           if (rejectIfSwimming()) return;
+          gamepad.reset();
           callbacksRef.current.onToggleBackpack();
         }
         return;
@@ -864,11 +865,13 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
 
       if (code === 'KeyM') {
         if (phaseRef.current === 'playing') {
+          gamepad.reset();
           callbacksRef.current.onToggleFullMap();
         }
         return;
       }
 
+      gamepad.reset();
       if (uiModalOpen) {
         callbacksRef.current.onCloseModals();
         return;
@@ -1145,13 +1148,17 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       let gamepadInput = NEUTRAL_GAMEPAD_INPUT;
       if (curPhase === 'playing' && !isSimFrozen && !debugPanelOpen && !diagnosticsOpen &&
           !uiModalOpen && !document.hidden && document.hasFocus()) {
-        const { bindings, swapSticks, invertLook, sensitivity } = gamepadSettingsRef.current;
-        gamepad.update(getStandardGamepad(), swapSticks);
-        if (gamepad.wasPressed(bindings.pause)) {
+        const pad = getStandardGamepad();
+        const settings = gamepadSettingsRef.current;
+        const { swapSticks, invertLook, sensitivity } = settings;
+        gamepad.update(pad, swapSticks);
+        const bindings = pad ? resolveGamepadBindings(settings.bindings, !!pad.buttons[TOUCHPAD_BUTTON]) : settings.bindings;
+        const menuAction = gamepad.menuAction(bindings, now);
+        if (menuAction === 'pause') {
           handleOverlayControl('KeyP');
         } else if (gamepad.wasPressed(bindings.backpack)) {
           handleOverlayControl('KeyB');
-        } else if (gamepad.wasPressed(bindings.map)) {
+        } else if (menuAction === 'map') {
           handleOverlayControl('KeyM');
         } else {
           if (gamepad.wasPressed(bindings.flashlight)) handleGameplayControl('KeyL');

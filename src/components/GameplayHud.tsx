@@ -56,7 +56,7 @@ export function GameplayHud({
   onStandUpFromTent,
 }: GameplayHudProps) {
   const { t } = useLanguage();
-  const button = (action: GamepadAction) => controller ? GAMEPAD_BUTTONS[controller.bindings[action]] : '';
+  const button = (action: GamepadAction) => controller ? (GAMEPAD_BUTTONS[controller.bindings[action]] ?? '') : '';
   const withControllerButtons = (text: string) => controller ? text
     .replaceAll('[E]', `[E · ${button('interact')}]`)
     .replaceAll('[F]', `[F · ${button('push')}]`)
@@ -558,7 +558,10 @@ export function GameplayHud({
       {!snapshot?.seatedInTent && (
         <div className="hidden md:block absolute bottom-5 right-5 text-[11px] text-[#9eb09d] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
           {controller ? t(controller.swapSticks ? 'gamepad.hudHintSwapped' : 'gamepad.hudHint', {
-            pack: button('backpack'), map: button('map'), pause: button('pause'),
+            pack: button('backpack'),
+            map: controller.bindings.map === controller.bindings.pause
+              ? t('gamepad.holdButton', { button: button('map') }) : button('map'),
+            pause: button('pause'),
           }) : t('hud.controlsHint')}
         </div>
       )}

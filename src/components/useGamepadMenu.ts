@@ -1,18 +1,18 @@
 import { useEffect, useEffectEvent, useState, type RefObject } from 'react';
-import { GamepadReader, getStandardGamepad } from '../game/gamepadInput';
+import { GamepadReader, getStandardGamepad, resolveGamepadBindings, TOUCHPAD_BUTTON, type GamepadBindings } from '../game/gamepadInput';
 
 export function useGamepadMenu(
   root: RefObject<HTMLDivElement | null>,
   enabled: boolean,
-  backButton: number,
+  bindings: GamepadBindings,
   onBack: () => void,
-): boolean {
-  const [connected, setConnected] = useState(false);
+): number {
+  const [buttonCount, setButtonCount] = useState(0);
   const goBack = useEffectEvent(onBack);
-  const setConnection = useEffectEvent((value: boolean) => {
-    if (value !== connected) setConnected(value);
+  const setConnection = useEffectEvent((count: number) => {
+    if (count !== buttonCount) setButtonCount(count);
   });
-  const backControl = useEffectEvent(() => backButton);
+  const backControl = useEffectEvent((hasTouchpad: boolean) => resolveGamepadBindings(bindings, hasTouchpad).pause);
 
   useEffect(() => {
     const reader = new GamepadReader();
@@ -21,7 +21,7 @@ export function useGamepadMenu(
     const poll = () => {
       frame = requestAnimationFrame(poll);
       const pad = document.hidden ? undefined : getStandardGamepad();
-      setConnection(!!pad);
+      setConnection(pad?.buttons.length ?? 0);
       if (!enabled || !document.hasFocus()) {
         reader.reset();
         return;
@@ -34,8 +34,20 @@ export function useGamepadMenu(
         root.current?.querySelector('[data-testid="title-screen"], [data-testid="sleeping-overlay"]');
       if (!scope) return;
 
-      const back = backControl();
-      if (reader.wasPressed(1) || (back > 1 && back < 12 && reader.wasPressed(back))) {
+      const previousSlot = reader.wasPressed(4);
+      const nextSlot = reader.wasPressed(5);
+      if (previousSlot || nextSlot) {
+        const slots = Array.from(scope.querySelectorAll<HTMLButtonElement>('[data-gamepad-wheel-slot]'));
+        if (slots.length > 0) {
+          const selected = slots.findIndex((slot) => slot.getAttribute('aria-pressed') === 'true');
+          const next = selected < 0 ? 0 : (selected + (nextSlot ? 1 : -1) + slots.length) % slots.length;
+          slots[next].click();
+          return;
+        }
+      }
+
+      const back = backControl(!!pad?.buttons[TOUCHPAD_BUTTON]);
+      if (reader.wasPressed(1) || (((back > 1 && back < 12) || back === TOUCHPAD_BUTTON) && reader.wasPressed(back))) {
         goBack();
         return;
       }
@@ -81,5 +93,5 @@ export function useGamepadMenu(
     return () => cancelAnimationFrame(frame);
   }, [enabled, root]);
 
-  return connected;
+  return buttonCount;
 }

@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  DEFAULT_GAMEPAD_SETTINGS, GamepadReader, parseGamepadSettings, rebindGamepad,
+  DEFAULT_GAMEPAD_SETTINGS, GamepadReader, MAP_HOLD_MS, parseGamepadSettings, rebindGamepad,
+  resolveGamepadBindings, TOUCHPAD_BUTTON,
 } from './gamepadInput';
 
 function pad(axes = [0, 0, 0, 0], pressed: number[] = [], index = 0): NonNullable<Parameters<GamepadReader['update']>[0]> {
   return {
     axes, index, id: 'test controller',
-    buttons: Array.from({ length: 16 }, (_, button) => ({
+    buttons: Array.from({ length: 18 }, (_, button) => ({
       pressed: false, touched: false, value: pressed.includes(button) ? 1 : 0,
     })),
   };
@@ -47,9 +48,74 @@ test('bindings swap conflicts and round-trip through validated saved settings', 
   const changed = rebindGamepad(initial, 'jump', initial.bindings.sprint);
   assert.equal(changed.bindings.jump, initial.bindings.sprint);
   assert.equal(changed.bindings.sprint, initial.bindings.jump);
-  assert.equal(initial.bindings.jump, 2);
+  assert.equal(initial.bindings.jump, 7);
   assert.deepEqual(parseGamepadSettings(JSON.stringify(changed)), changed);
   assert.deepEqual(parseGamepadSettings('{"bindings":{"jump":0}}'), initial);
-  assert.deepEqual(parseGamepadSettings('{"bindings":{"jump":17}}'), initial);
+  assert.deepEqual(parseGamepadSettings('{"bindings":{"jump":16}}'), initial);
   assert.deepEqual(parseGamepadSettings('{'), initial);
+});
+
+test('the touchpad opens pause on release or opens the map once after a hold', () => {
+  const { bindings } = DEFAULT_GAMEPAD_SETTINGS;
+  assert.equal(bindings.interact, 0);
+  assert.equal(bindings.sprint, 6);
+  assert.equal(bindings.jump, 7);
+  assert.equal(bindings.pause, TOUCHPAD_BUTTON);
+  assert.equal(bindings.map, TOUCHPAD_BUTTON);
+
+  const reader = new GamepadReader();
+  reader.update(pad());
+  reader.update(pad(undefined, [TOUCHPAD_BUTTON]));
+  assert.equal(reader.menuAction(bindings, 100), null);
+  reader.update(pad());
+  assert.equal(reader.menuAction(bindings, 200), 'pause');
+
+  reader.update(pad(undefined, [TOUCHPAD_BUTTON]));
+  assert.equal(reader.menuAction(bindings, 300), null);
+  reader.update(pad(undefined, [TOUCHPAD_BUTTON]));
+  assert.equal(reader.menuAction(bindings, 300 + MAP_HOLD_MS - 1), null);
+  reader.update(pad(undefined, [TOUCHPAD_BUTTON]));
+  assert.equal(reader.menuAction(bindings, 300 + MAP_HOLD_MS), 'map');
+  reader.update(pad());
+  assert.equal(reader.menuAction(bindings, 900), null);
+
+  reader.update(pad(undefined, [TOUCHPAD_BUTTON]));
+  assert.equal(reader.menuAction(bindings, 1000), null);
+  reader.update(undefined);
+  assert.equal(reader.menuAction(bindings, 1100), null);
+});
+
+test('touchpad fallback avoids occupied buttons, and separate remaps trigger immediately', () => {
+  const { bindings } = DEFAULT_GAMEPAD_SETTINGS;
+  assert.deepEqual(resolveGamepadBindings(bindings, true), bindings);
+  const fallback = resolveGamepadBindings(bindings, false);
+  assert.equal(fallback.pause, 9);
+  assert.equal(fallback.map, 9);
+  const changed = rebindGamepad(DEFAULT_GAMEPAD_SETTINGS, 'jump', 9);
+  assert.notEqual(resolveGamepadBindings(changed.bindings, false).map, 9);
+
+  const split = rebindGamepad(DEFAULT_GAMEPAD_SETTINGS, 'map', 8);
+  assert.equal(split.bindings.pause, TOUCHPAD_BUTTON);
+  const reader = new GamepadReader();
+  reader.update(pad());
+  reader.update(pad(undefined, [8]));
+  assert.equal(reader.menuAction(split.bindings, 100), 'map');
+});
+
+test('saved old defaults migrate while custom buttons and camera settings are preserved', () => {
+  const previous = {
+    sprint: 0, jump: 2, interact: 3, push: 7, inspect: 6, crouch: 10,
+    backpack: 4, map: 8, flashlight: 12, pause: 9,
+  };
+  assert.deepEqual(parseGamepadSettings(JSON.stringify({ bindings: previous, invertLook: true })), {
+    ...DEFAULT_GAMEPAD_SETTINGS,
+    invertLook: true,
+  });
+  const custom = { ...previous, pause: 5 };
+  assert.deepEqual(parseGamepadSettings(JSON.stringify({ bindings: custom })).bindings, custom);
+  const shared = rebindGamepad(DEFAULT_GAMEPAD_SETTINGS, 'map', 0);
+  assert.equal(shared.bindings.map, 0);
+  assert.equal(shared.bindings.pause, 0);
+  assert.equal(shared.bindings.interact, TOUCHPAD_BUTTON);
+  assert.deepEqual(parseGamepadSettings(JSON.stringify(shared)), shared);
 });

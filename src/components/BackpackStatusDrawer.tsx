@@ -28,6 +28,7 @@ import { ItemArtwork } from './ItemArtwork';
 
 interface BackpackStatusDrawerProps {
   survival: PlayerSurvivalState;
+  controllerConnected: boolean;
   inventory: InventoryState;
   discoveredPercent: number;
   shelterLabel: string | null;
@@ -138,6 +139,7 @@ function describeSectorPath(
 
 export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
   survival,
+  controllerConnected,
   inventory,
   discoveredPercent,
   shelterLabel,
@@ -761,7 +763,7 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
           {/* Right: Circular Radial Backpack Wheel */}
           <div className="lg:col-span-8 p-4 md:p-5 flex flex-col items-center justify-center bg-[#0d1410]">
             <div className="w-full flex items-center justify-between text-[11px] text-[#8da38c] mb-2 px-1">
-              <span>{t('backpack.wheelHint')}</span>
+              <span>{t(controllerConnected ? 'gamepad.wheelHint' : 'backpack.wheelHint')}</span>
               <span className="font-mono tabular-nums text-[#b5c7b4]">
                 {t('backpack.wheelItemsCount', { count: slots.length })}
               </span>
@@ -877,6 +879,7 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
                           : `wheel-node-${slot.itemId}`
                     }
                     aria-label={itemName}
+                    data-gamepad-wheel-slot
                     aria-pressed={isSelected}
                     title={itemName}
                     onMouseEnter={() => setSelectedKey(slot.key)}

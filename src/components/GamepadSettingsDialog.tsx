@@ -19,6 +19,7 @@ const controlStyle = 'rounded border border-white/20 bg-[#18231c] px-3 py-1.5 te
 
 export function GamepadSettingsDialog({ settings, connected, onChange, onClose }: Props) {
   const { t } = useLanguage();
+  const sharedMapButton = settings.bindings.map === settings.bindings.pause;
   const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -62,11 +63,11 @@ export function GamepadSettingsDialog({ settings, connected, onChange, onClose }
       <div className="mt-4 grid gap-2 border-t border-white/12 pt-4 text-sm">
         {GAMEPAD_ACTIONS.map((action) => (
           <label key={action} className="flex items-center justify-between gap-3">
-            {t(`gamepad.action.${action}`)}
+            {sharedMapButton && action === 'map' ? t('gamepad.mapHold') : t(`gamepad.action.${action}`)}
             <select className={controlStyle} value={settings.bindings[action]} data-gamepad-confirm
               onBlur={(event) => { event.currentTarget.value = String(settings.bindings[action]); }}
               onChange={(event) => onChange(rebindGamepad(settings, action, Number(event.target.value)))}>
-              {GAMEPAD_BUTTONS.map((name, index) => <option key={name} value={index}>{name}</option>)}
+              {GAMEPAD_BUTTONS.map((name, index) => name && <option key={name} value={index}>{name}</option>)}
             </select>
           </label>
         ))}

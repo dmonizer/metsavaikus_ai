@@ -1,6 +1,6 @@
 import { GamepadSettingsDialog } from './components/GamepadSettingsDialog';
 import { useGamepadMenu } from './components/useGamepadMenu';
-import { loadGamepadSettings, saveGamepadSettings } from './game/gamepadInput';
+import { loadGamepadSettings, resolveGamepadBindings, saveGamepadSettings, TOUCHPAD_BUTTON } from './game/gamepadInput';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import {
@@ -670,10 +670,10 @@ export default function App() {
     actionsRef.current?.wakeEarly();
   }, []);
 
-  const gamepadConnected = useGamepadMenu(
+  const gamepadButtonCount = useGamepadMenu(
     appRef,
     phase !== 'playing' || anyGameplayModalOpen || diagnosticsOpen || debugPanelOpen,
-    gamepadSettings.bindings.pause,
+    gamepadSettings.bindings,
     () => {
       if (controlsOpen) setControlsOpen(false);
       else if (diagnosticsOpen) setDiagnosticsOpen(false);
@@ -764,7 +764,10 @@ export default function App() {
           hudRefs={hudRefs}
           anyGameplayModalOpen={anyGameplayModalOpen}
           prompt={prompt}
-          controller={gamepadConnected ? gamepadSettings : null}
+          controller={gamepadButtonCount ? {
+            ...gamepadSettings,
+            bindings: resolveGamepadBindings(gamepadSettings.bindings, gamepadButtonCount > TOUCHPAD_BUTTON),
+          } : null}
           basket={basket}
           totalWorldMushrooms={totalWorldMushrooms}
           edibleCount={edibleCount}
@@ -794,6 +797,7 @@ export default function App() {
           onClose={() => setBackpackOpen(false)}
         >
           <LazyBackpackStatusDrawer.Component
+            controllerConnected={gamepadButtonCount > 0}
             survival={snapshot.survival}
             inventory={snapshot.inventory}
             discoveredPercent={snapshot.discoveredPercent}
@@ -985,7 +989,7 @@ export default function App() {
       {controlsOpen && (phase === 'title' || phase === 'paused') && (
         <GamepadSettingsDialog
           settings={gamepadSettings}
-          connected={gamepadConnected}
+          connected={gamepadButtonCount > 0}
           onChange={setGamepadSettings}
           onClose={() => setControlsOpen(false)}
         />

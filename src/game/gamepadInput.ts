@@ -1,9 +1,9 @@
 export const GAMEPAD_BUTTONS = [
   '✕ / A', '○ / B', '□ / X', '△ / Y', 'L1 / LB', 'R1 / RB', 'L2 / LT', 'R2 / RT',
-  'Share / View', 'Options / Menu', 'L3 / LS', 'R3 / RS', '↑', '↓', '←', '→',
+  'Share / View', 'Options / Menu', 'L3 / LS', 'R3 / RS', '↑', '↓', '←', '→', null, 'Touchpad',
 ] as const;
 
-export const DEFAULT_GAMEPAD_BINDINGS = {
+const LEGACY_GAMEPAD_BINDINGS = {
   sprint: 0,
   jump: 2,
   interact: 3,
@@ -14,6 +14,20 @@ export const DEFAULT_GAMEPAD_BINDINGS = {
   map: 8,
   flashlight: 12,
   pause: 9,
+} as const;
+
+export const TOUCHPAD_BUTTON = 17;
+export const MAP_HOLD_MS = 450;
+
+export const DEFAULT_GAMEPAD_BINDINGS = {
+  ...LEGACY_GAMEPAD_BINDINGS,
+  sprint: 6,
+  jump: 7,
+  interact: 0,
+  push: 3,
+  inspect: 2,
+  map: TOUCHPAD_BUTTON,
+  pause: TOUCHPAD_BUTTON,
 } as const;
 
 export type GamepadAction = keyof typeof DEFAULT_GAMEPAD_BINDINGS;
@@ -39,10 +53,36 @@ const storageKey = 'metsavaikus_gamepad';
 
 export function rebindGamepad(settings: GamepadSettings, action: GamepadAction, button: number): GamepadSettings {
   const bindings = { ...settings.bindings };
-  const previous = GAMEPAD_ACTIONS.find((other) => bindings[other] === button);
-  if (previous) bindings[previous] = bindings[action];
+  const original = bindings[action];
+  if (original === button) return settings;
+  const occupants = GAMEPAD_ACTIONS.filter((other) => bindings[other] === button);
+  if (!occupants.every((other) => canShareButton(action, other))) {
+    for (const other of occupants) bindings[other] = original;
+    for (const other of GAMEPAD_ACTIONS) {
+      if (canShareButton(action, other) && bindings[other] === original && !occupants.includes(other)) {
+        bindings[other] = button;
+      }
+    }
+  }
   bindings[action] = button;
   return { ...settings, bindings };
+}
+
+function canShareButton(action: GamepadAction, other: GamepadAction): boolean {
+  return (action === 'map' && other === 'pause') || (action === 'pause' && other === 'map');
+}
+
+export function resolveGamepadBindings(bindings: GamepadBindings, hasTouchpad: boolean): GamepadBindings {
+  if (hasTouchpad || !GAMEPAD_ACTIONS.some((action) => bindings[action] === TOUCHPAD_BUTTON)) {
+    return bindings;
+  }
+  const occupied = new Set(GAMEPAD_ACTIONS.map((action) => bindings[action]));
+  const fallback = !occupied.has(9) ? 9 : GAMEPAD_BUTTONS.findIndex((label, index) => label && !occupied.has(index));
+  const resolved = { ...bindings };
+  for (const action of GAMEPAD_ACTIONS) {
+    if (resolved[action] === TOUCHPAD_BUTTON) resolved[action] = fallback;
+  }
+  return resolved;
 }
 
 export function parseGamepadSettings(raw: string | null): GamepadSettings {
@@ -50,10 +90,14 @@ export function parseGamepadSettings(raw: string | null): GamepadSettings {
     const saved: Partial<GamepadSettings> | null = JSON.parse(raw ?? 'null');
     if (!saved) return DEFAULT_GAMEPAD_SETTINGS;
     const bindings = { ...DEFAULT_GAMEPAD_BINDINGS, ...saved.bindings };
-    const buttons = GAMEPAD_ACTIONS.map((action) => bindings[action]);
+    const oldDefaults = GAMEPAD_ACTIONS.every((action) => saved.bindings?.[action] === LEGACY_GAMEPAD_BINDINGS[action]);
+    const valid = GAMEPAD_ACTIONS.every((action) => {
+      const button = bindings[action];
+      return Number.isInteger(button) && !!GAMEPAD_BUTTONS[button] &&
+        GAMEPAD_ACTIONS.every((other) => other === action || bindings[other] !== button || canShareButton(action, other));
+    });
     return {
-      bindings: buttons.every((button) => Number.isInteger(button) && button >= 0 && button < GAMEPAD_BUTTONS.length) &&
-        new Set(buttons).size === buttons.length ? bindings : DEFAULT_GAMEPAD_BINDINGS,
+      bindings: valid && !oldDefaults ? bindings : DEFAULT_GAMEPAD_BINDINGS,
       swapSticks: saved.swapSticks === true,
       invertLook: saved.invertLook === true,
       sensitivity: typeof saved.sensitivity === 'number' && Number.isFinite(saved.sensitivity)
@@ -118,6 +162,7 @@ export class GamepadReader {
   private blocked = 0;
   private moveArmed = false;
   private lookArmed = false;
+  private menuPressStartedAt: number | null = null;
   pressed = 0;
   move = neutralStick;
   look = neutralStick;
@@ -126,6 +171,7 @@ export class GamepadReader {
     this.padKey = '';
     this.held = this.blocked = this.pressed = 0;
     this.moveArmed = this.lookArmed = false;
+    this.menuPressStartedAt = null;
     this.move = this.look = neutralStick;
   }
 
@@ -156,6 +202,28 @@ export class GamepadReader {
     this.lookArmed ||= look === neutralStick;
     this.move = this.moveArmed ? move : neutralStick;
     this.look = this.lookArmed ? look : neutralStick;
+  }
+
+  menuAction(bindings: GamepadBindings, now: number): 'map' | 'pause' | null {
+    if (bindings.map !== bindings.pause) {
+      this.menuPressStartedAt = null;
+      if (this.wasPressed(bindings.pause)) return 'pause';
+      return this.wasPressed(bindings.map) ? 'map' : null;
+    }
+
+    const button = bindings.pause;
+    if (this.wasPressed(button)) this.menuPressStartedAt = now;
+    if (this.menuPressStartedAt === null) return null;
+
+    if (now - this.menuPressStartedAt >= MAP_HOLD_MS) {
+      this.menuPressStartedAt = null;
+      return 'map';
+    }
+    if (!this.isHeld(button)) {
+      this.menuPressStartedAt = null;
+      return 'pause';
+    }
+    return null;
   }
 
   isHeld(button: number): boolean {
