@@ -148,6 +148,7 @@ uniform float uRainIntensity;
 uniform float uFillOffset;
 
 uniform sampler2D uReflectionMap;
+uniform vec2 uReflectionTexelSize;
 uniform sampler2D uDepthMap;
 uniform float uHasReflection;
 
@@ -282,37 +283,39 @@ void main() {
   vec2 wd = normalize(uWindDir);
   vec2 wdPerp = vec2(-wd.y, wd.x);
 
-  // Multi-directional wind swells & capillary chop (suppressed cleanly when uWindWaveScale == 0)
+  // Multi-directional wind swells & capillary chop (suppressed cleanly when uWindWaveScale == 0).
+  // Directions stay fanned within ~25 deg of wind direction at calm physical phase speeds so storm
+  // swells roll steadily across the lake instead of bouncing nervously from shore to shore.
   vec2 grad = vec2(0.0);
   float waveCrest = 0.0;
   if (uWindWaveScale > 0.001) {
-    vec2 d1 = normalize(wd + wdPerp * 0.16);
-    vec2 d2 = normalize(wd - wdPerp * 0.32);
-    vec2 d3 = normalize(wd * 0.82 + wdPerp * 0.57);
-    vec2 d4 = normalize(wd * 0.52 - wdPerp * 0.85);
+    vec2 d1 = normalize(wd + wdPerp * 0.09);
+    vec2 d2 = normalize(wd - wdPerp * 0.21);
+    vec2 d3 = normalize(wd + wdPerp * 0.36);
+    vec2 d4 = normalize(wd - wdPerp * 0.44);
 
-    float spd = mix(0.55, 2.45, clamp(windNorm, 0.0, 1.0));
-    float ph1 = dot(p, d1) * 0.88 - t * (1.30 * spd);
-    float ph2 = dot(p, d2) * 1.54 - t * (1.72 * spd);
-    float ph3 = dot(p, d3) * 2.90 - t * (2.38 * spd);
-    float ph4 = dot(p, d4) * 5.25 - t * (3.15 * spd);
-    float ph5 = dot(p, wd) * 9.50 - t * (4.25 * spd);
+    float spd = mix(0.38, 1.08, clamp(windNorm, 0.0, 1.0));
+    float ph1 = dot(p, d1) * 0.68 - t * (0.92 * spd);
+    float ph2 = dot(p, d2) * 1.18 - t * (1.28 * spd);
+    float ph3 = dot(p, d3) * 2.15 - t * (1.75 * spd);
+    float ph4 = dot(p, d4) * 3.85 - t * (2.35 * spd);
 
+    // Organic noise-modulated crest height (never uniform parallel stripes)
+    float crestMod = vnoise(p * 0.34 - wd * (t * 0.28 * spd));
     waveCrest = clamp(
-      (sin(ph1) * 0.52 + sin(ph2) * 0.30 + sin(ph3) * 0.18) * 0.5 + 0.5,
+      (sin(ph1) * 0.50 + sin(ph2) * 0.32 + sin(ph3) * 0.18) * 0.5 + 0.5,
       0.0,
       1.0
-    ) * clamp(windNorm, 0.0, 1.25) * shoreCalm;
+    ) * (0.55 + 0.45 * crestMod) * clamp(windNorm, 0.0, 1.15) * shoreCalm;
 
-    float swellScale = (0.0018 + windNorm * windNorm * 0.165) * shoreCalm * uWindWaveScale;
-    float chopScale = (0.001 + windNorm * 0.095) * (0.35 + 0.65 * distFade) * shoreCalm * uWindWaveScale;
+    float swellScale = (0.0016 + windNorm * windNorm * 0.115) * shoreCalm * uWindWaveScale;
+    float chopScale = (0.0009 + windNorm * 0.068) * (0.35 + 0.65 * distFade) * shoreCalm * uWindWaveScale;
 
     grad +=
-      d1 * (cos(ph1) * 0.88 * swellScale) +
-      d2 * (cos(ph2) * 0.72 * swellScale) +
-      d3 * (cos(ph3) * 0.56 * chopScale) +
-      d4 * (cos(ph4) * 0.38 * chopScale) +
-      wd * (cos(ph5) * 0.24 * chopScale * distFade);
+      d1 * (cos(ph1) * 0.68 * swellScale) +
+      d2 * (cos(ph2) * 0.58 * swellScale) +
+      d3 * (cos(ph3) * 0.44 * chopScale) +
+      d4 * (cos(ph4) * 0.28 * chopScale);
   }
 
   // Subtle calm shoreline lapping shimmer (scaled by uSwashScale -> 0 on trail puddles)
@@ -370,19 +373,22 @@ void main() {
     vec2 baseUv = vReflClip.xy / vReflClip.w;
     // Respond to BOTH wind swells AND live GPU wake/splash/rain slopes (even in dead-calm puddles!)
     float simDistort = clamp(length(simGrad) * 0.16, 0.0, 0.14);
-    float rainDistort = uRainIntensity * 0.018;
-    float distortMag = max(mix(0.008, 0.125, clamp(windNorm, 0.0, 1.0)), max(simDistort, rainDistort));
+    float rainDistort = uRainIntensity * 0.014;
+    float distortMag = max(mix(0.007, 0.095, clamp(windNorm, 0.0, 1.0)), max(simDistort, rainDistort));
     vec2 uvDistort = vec2(nrm.x, nrm.z * 0.75) * distortMag / (0.35 + dist * 0.015);
     vec2 sampleUv = baseUv + uvDistort;
     vec2 clampedUv = clamp(sampleUv, vec2(0.004), vec2(0.996));
-    vec3 planarCol = texture2D(uReflectionMap, clampedUv).rgb;
 
-    if (windNorm > 0.30) {
-      float blurAmt = (windNorm - 0.30) * 0.0046;
-      vec3 pA = texture2D(uReflectionMap, clamp(clampedUv + vec2(0.0, blurAmt), vec2(0.004), vec2(0.996))).rgb;
-      vec3 pB = texture2D(uReflectionMap, clamp(clampedUv - vec2(0.0, blurAmt), vec2(0.004), vec2(0.996))).rgb;
-      planarCol = planarCol * 0.5 + (pA + pB) * 0.25;
-    }
+    // Smooth 5-tap rotated-grid tent filter removes distant texel stair-stepping & shimmer in motion
+    float farBlur = smoothstep(8.0, 48.0, dist);
+    float filterScale = mix(0.85, 1.75, farBlur) + clamp(windNorm, 0.0, 1.0) * 1.35;
+    vec2 tx = uReflectionTexelSize * filterScale;
+    vec3 p0 = texture2D(uReflectionMap, clampedUv).rgb;
+    vec3 p1 = texture2D(uReflectionMap, clamp(clampedUv + vec2(tx.x * 0.9, tx.y * 0.45), vec2(0.004), vec2(0.996))).rgb;
+    vec3 p2 = texture2D(uReflectionMap, clamp(clampedUv + vec2(-tx.x * 0.9, -tx.y * 0.45), vec2(0.004), vec2(0.996))).rgb;
+    vec3 p3 = texture2D(uReflectionMap, clamp(clampedUv + vec2(-tx.x * 0.45, tx.y * 1.15), vec2(0.004), vec2(0.996))).rgb;
+    vec3 p4 = texture2D(uReflectionMap, clamp(clampedUv + vec2(tx.x * 0.45, -tx.y * 1.15), vec2(0.004), vec2(0.996))).rgb;
+    vec3 planarCol = p0 * 0.36 + (p1 + p2 + p3 + p4) * 0.16;
 
     float edgeX = smoothstep(0.0, 0.05, sampleUv.x) * smoothstep(1.0, 0.95, sampleUv.x);
     float edgeY = smoothstep(0.0, 0.05, sampleUv.y) * smoothstep(1.0, 0.95, sampleUv.y);
@@ -412,18 +418,24 @@ void main() {
     col += uSunColor * (spec + broadSpec);
   }
 
-  // Organic shoreline meniscus, wind crests/shore foam, and live sim wake/inflow foam
+  // Organic advected value-noise foam (never sin*cos checkerboard dots!) + day/night illumination
   float meniscus = smoothstep(-0.004, 0.018, effDepth) * (1.0 - smoothstep(0.018, 0.068, effDepth));
   float calmMeniscus = meniscus * (0.08 + (0.03 + 0.11 * activeWave) * uSwashScale);
-  float foamNoise = sin(p.x * 4.8 + p.y * 3.1 - t * 2.2) * cos(p.x * 2.9 - p.y * 5.4 + t * 1.7);
-  float crestFoam = smoothstep(0.56, 0.90, waveCrest + foamNoise * 0.18)
-    * smoothstep(0.42, 1.15, windNorm) * 0.36 * uWindWaveScale;
+  float fn1 = vnoise(p * 1.45 - wd * (t * 0.42));
+  float fn2 = vnoise(p * 3.85 - wd * (t * 0.85) + vec2(fn1 * 1.2, -fn1 * 0.9));
+  float foamNoise = fn1 * 0.58 + fn2 * 0.42;
+  float crestFoam = smoothstep(0.66, 0.94, waveCrest * 0.72 + foamNoise * 0.42)
+    * smoothstep(0.62, 1.20, windNorm) * 0.22 * uWindWaveScale;
   float shoreRipple = smoothstep(0.01, 0.15, depth) * (1.0 - smoothstep(0.15, 0.34, depth));
-  float shoreFoam = shoreRipple * (0.45 + 0.55 * sin(dot(p, wd) * 5.0 - t * 2.8))
-    * smoothstep(0.22, 0.95, windNorm) * 0.24 * uWindWaveScale;
-  float liveWakeFoam = simF.a * simFade * 0.52;
-  vec3 foamCol = mix(uFoamTint, uSkyHorizon * 0.88, 0.38);
-  col = mix(col, foamCol, clamp(calmMeniscus + crestFoam + shoreFoam + liveWakeFoam, 0.0, 0.55));
+  float shoreFoam = shoreRipple * smoothstep(0.35, 0.82, foamNoise)
+    * smoothstep(0.32, 1.05, windNorm) * 0.20 * uWindWaveScale;
+  float liveWakeFoam = simF.a * simFade * (0.45 + 0.55 * fn2) * 0.52;
+
+  // Scale foam luminance by ambient day/night sky light so foam NEVER glows white at night!
+  float skyLuma = dot(uSkyHorizon, vec3(0.28, 0.54, 0.18));
+  float foamLight = clamp(max(uSunDir.y * 1.65 + 0.14, skyLuma * 1.55), 0.07, 1.0);
+  vec3 foamCol = mix(uFoamTint * foamLight, uSkyHorizon * 0.92, 0.45);
+  col = mix(col, foamCol, clamp(calmMeniscus + crestFoam + shoreFoam + liveWakeFoam, 0.0, 0.45));
 
   // Exponential distance fog matching Three.js FogExp2
   float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
@@ -484,6 +496,7 @@ export function createStandingWaterMaterial(
       uWindDir: { value: new THREE.Vector2(0.84, 0.54).normalize() },
       uRainIntensity: { value: 0.0 },
       uReflectionMap: { value: options.reflectionTexture },
+      uReflectionTexelSize: { value: new THREE.Vector2(1 / 1024, 1 / 512) },
       uDepthMap: { value: options.depthTexture },
       uTextureMatrix: { value: textureMatrix },
       uHasReflection: { value: 0.0 },

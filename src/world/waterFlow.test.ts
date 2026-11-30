@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getActiveBlueprint, setActiveWorldSeed } from './terrainMath';
+import { getActiveBlueprint, getTerrainHeight, setActiveWorldSeed } from './terrainMath';
+import { createWorldBlueprint } from './worldBlueprint';
 import {
   decodeFlowComponent,
   encodeFlowComponent,
@@ -128,5 +129,25 @@ test('encodeFlowComponent and decodeFlowComponent round-trip within 8-bit precis
   for (const v of [-2.8, -1.25, 0, 0.75, 2.9]) {
     const dec = decodeFlowComponent(encodeFlowComponent(v));
     assert.ok(Math.abs(dec - v) < 0.03, `Expected round-trip within 0.03 for ${v}, got ${dec}`);
+  }
+});
+
+test('streams never float above surrounding bog or forest terrain like a raised aqueduct', () => {
+  for (let seed = 2020; seed <= 2027; seed++) {
+    const bp = createWorldBlueprint(seed);
+    for (const st of bp.streams) {
+      for (let i = 1; i < st.points.length - 1; i++) {
+        const pt = st.points[i];
+        const perpX = -pt.flowZ;
+        const perpZ = pt.flowX;
+        const leftBankY = getTerrainHeight(pt.x + perpX * 5.0, pt.z + perpZ * 5.0, bp);
+        const rightBankY = getTerrainHeight(pt.x - perpX * 5.0, pt.z - perpZ * 5.0, bp);
+        const surroundingY = Math.max(leftBankY, rightBankY);
+        assert.ok(
+          pt.waterY <= surroundingY + 0.55,
+          `Seed ${seed} ${st.name} pt[${i}] (${st.targetKind}) waterY=${pt.waterY.toFixed(2)} floats above surrounding ground=${surroundingY.toFixed(2)}`
+        );
+      }
+    }
   }
 });

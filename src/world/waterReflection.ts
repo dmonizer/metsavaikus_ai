@@ -98,6 +98,7 @@ export function selectActiveReflectionTarget<T extends ReflectionCandidate>(
 
 export interface SharedWaterReflectionController {
   readonly texture: THREE.Texture;
+  readonly texelSize: THREE.Vector2;
   registerTarget: (target: ReflectiveWaterTarget) => void;
   unregisterTarget: (id: string) => void;
   getActiveTargetId: () => string | null;
@@ -113,15 +114,18 @@ export interface SharedWaterReflectionController {
 /**
  * Single-pass dynamic planar reflection controller shared across all standing-water bodies
  * (bog pools, freshwater lakes, and future trail puddles).
- * Reuses one WebGLRenderTarget and aligns the mirrored camera + Eric Lengyel oblique near-plane
- * to whichever visible water elevation is active each frame (at most 1 reflection pass/frame).
+ * Reuses one aspect-aware WebGLRenderTarget and aligns the mirrored camera + Eric Lengyel oblique
+ * near-plane to whichever visible water elevation is active each frame (at most 1 reflection pass/frame).
  */
 export function createSharedWaterReflectionController(
   isSoftwareGl: boolean,
   isLowPowerGpu: boolean
 ): SharedWaterReflectionController {
-  const rtSize = isSoftwareGl ? 256 : isLowPowerGpu ? 384 : 512;
-  const reflectionRT = new THREE.WebGLRenderTarget(rtSize, rtSize, {
+  // Widescreen 1024x512 on desktop eliminates blocky horizontal pixelation on distant lake shores
+  const rtWidth = isSoftwareGl ? 256 : isLowPowerGpu ? 512 : 1024;
+  const rtHeight = isSoftwareGl ? 256 : isLowPowerGpu ? 384 : 512;
+  const texelSize = new THREE.Vector2(1 / rtWidth, 1 / rtHeight);
+  const reflectionRT = new THREE.WebGLRenderTarget(rtWidth, rtHeight, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     format: THREE.RGBAFormat,
@@ -165,11 +169,15 @@ export function createSharedWaterReflectionController(
 
   return {
     texture: reflectionRT.texture,
+    texelSize,
     registerTarget: (target: ReflectiveWaterTarget) => {
       const idx = targets.findIndex((t) => t.id === target.id);
       if (idx >= 0) targets[idx] = target;
       else targets.push(target);
       target.material.uniforms.uReflectionMap.value = reflectionRT.texture;
+      if (target.material.uniforms.uReflectionTexelSize) {
+        target.material.uniforms.uReflectionTexelSize.value.copy(texelSize);
+      }
       target.material.uniforms.uHasReflection.value = 0.0;
     },
     unregisterTarget: (id: string) => {

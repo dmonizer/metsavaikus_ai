@@ -1408,7 +1408,7 @@ function buildStreamWaterGeometry(
 
   for (let i = 0; i < rowCount; i++) {
     const s = samples[i];
-    const lakeMouthFade = smoothstep(0.0, 5.5, s.distFromEnd);
+    const lakeMouthFade = smoothstep(0.15, 2.6, s.distFromEnd);
     // Fade water cleanly away inside road culvert pipe embankments so it never pokes through the road
     const mouthFade = lakeMouthFade * (1 - s.culvertMask);
 

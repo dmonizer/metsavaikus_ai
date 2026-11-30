@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getStreamSampleAt, getTerrainHeight, SWAMP_WATER_Y } from './terrainMath';
+import { smoothstep } from './terrainRelief';
 import type { LakeBlueprint } from './worldBlueprint';
 
 export const DEPTH_ENCODE_MIN = -0.65;
@@ -204,14 +205,17 @@ export function buildSmoothLakeDepthTexture(
       const groundY = getTerrainHeight(wx, wz);
       let depth = lake.waterY - groundY;
       const st = getStreamSampleAt(wx, wz);
-      if (
-        st &&
-        st.progress > 0.86 &&
-        st.dist < st.halfWidth + 1.4 &&
-        Math.abs(st.waterY - lake.waterY) < 0.22
-      ) {
-        const mouthBlend = 1 - Math.min(1, st.dist / (st.halfWidth + 1.4));
-        depth = Math.max(depth, st.depth * mouthBlend);
+      if (st && st.dist < st.halfWidth + 2.2) {
+        const aboveLake = st.waterY - lake.waterY;
+        const channelWeight = 1 - smoothstep(st.halfWidth * 0.4, st.halfWidth + 2.0, st.dist);
+        if (aboveLake > 0.012) {
+          // Gently dissolve the flat lake plane before it intersects the uphill sloped V-streambed
+          const uphillCut = smoothstep(0.012, 0.085, aboveLake) * channelWeight;
+          depth = depth * (1 - uphillCut) + (-0.28) * uphillCut;
+        } else if (st.progress > 0.92 && Math.abs(aboveLake) <= 0.012) {
+          const mouthBlend = (1 - Math.min(1, st.dist / (st.halfWidth + 1.0))) * smoothstep(0.92, 0.99, st.progress);
+          depth = Math.max(depth, st.depth * mouthBlend * 0.65);
+        }
       }
       return depth;
     },

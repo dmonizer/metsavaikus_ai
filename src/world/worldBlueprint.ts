@@ -494,6 +494,30 @@ function sampleBaseDryTerrain(
   return evaluateBaseDryLandFromNoise(x, z, nBase4, nDetail2, hills, rawBog);
 }
 
+/**
+ * Samples effective terrain elevation including flat sphagnum bog depression so streams
+ * entering the peat bog descend smoothly to SWAMP_WATER_Y at the bog edge instead of floating
+ * above the bog plain like a raised aqueduct.
+ */
+function sampleStreamGroundTerrain(
+  x: number,
+  z: number,
+  hills: readonly HillMassifBlueprint[],
+  bogLobes: readonly BogLobeBlueprint[],
+  bogBounds: WorldBounds2D
+): number {
+  const rawBog = evaluateRawBogMask(x, z, bogLobes, bogBounds);
+  const nBase4 = fbm(x * 0.008, z * 0.008, 4);
+  const nDetail2 = fbm(x * 0.03, z * 0.03, 2);
+  let h = evaluateBaseDryLandFromNoise(x, z, nBase4, nDetail2, hills, rawBog);
+  if (rawBog > 0.001) {
+    const bogH = SWAMP_WATER_Y + 0.22 + nDetail2 * 0.09;
+    const bogBlend = smoothstep(0.0, 0.68, rawBog);
+    h = h * (1 - bogBlend) + bogH * bogBlend;
+  }
+  return h;
+}
+
 function estimateLocalSlope(
   x: number,
   z: number,
@@ -1439,7 +1463,7 @@ function generateDownhillStreams(
         env;
       const px = clampWorld(bestStart.x + ux * (mouthDist * t) + perpX * lateral, 55);
       const pz = clampWorld(bestStart.z + uz * (mouthDist * t) + perpZ * lateral, 55);
-      const sh = sampleBaseDryTerrain(px, pz, hills, bogLobes, bogBounds);
+      const sh = sampleStreamGroundTerrain(px, pz, hills, bogLobes, bogBounds);
       rawPts.push({ x: px, z: pz, sampledH: sh });
     }
 
