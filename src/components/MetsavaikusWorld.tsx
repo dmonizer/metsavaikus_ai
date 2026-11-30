@@ -1,3 +1,4 @@
+import { GamepadReader, getStandardGamepad, NEUTRAL_GAMEPAD_INPUT, type GamepadSettings } from '../game/gamepadInput';
 import { renderMainView } from './runtime/renderMainView';
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
@@ -149,6 +150,7 @@ interface MetsavaikusWorldProps {
   callbacks: WorldCallbacks;
   actionsRef: React.MutableRefObject<WorldActions | null>;
   basket: MushroomBasket;
+  gamepadSettings: GamepadSettings;
 }
 
 const _camForward = new THREE.Vector3(0, 0, -1);
@@ -163,8 +165,12 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
   hudRefs,
   callbacks,
   actionsRef,
+  gamepadSettings,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+
+  const gamepadSettingsRef = useRef(gamepadSettings);
+  gamepadSettingsRef.current = gamepadSettings;
 
   const phaseRef = useRef<GamePhase>(phase);
   phaseRef.current = phase;
@@ -395,6 +401,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
     let programsDeltaWindow = 0;
     const perfSample = createInitialPerfSample(gpu, qualityCtrl.currentDpr);
 
+    const gamepad = new GamepadReader();
     const keysHeld = new Set<string>();
     const keysJustPressed = new Set<string>();
     const chunkStats: ChunkVisibilityStats = { visibleChunks: 0, lod0: 0, lod1: 0, lod2: 0 };
@@ -828,17 +835,52 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       const { dx, dy } = clampMouseLookDelta(e.movementX, e.movementY);
       if (dx === 0 && dy === 0) return;
       const sens = 0.0022;
-      player.yaw -= dx * sens;
+      applyLook(dx * sens, dy * sens);
+    };
+
+    const applyLook = (yawDelta: number, pitchDelta: number) => {
+      player.yaw -= yawDelta;
       if (player.seatedTent) {
         const rel = THREE.MathUtils.clamp(player.yaw - player.seatedBaseYaw, -1.48, 1.48);
         player.yaw = player.seatedBaseYaw + rel;
-        player.pitch = THREE.MathUtils.clamp(player.pitch - dy * sens, -0.46, 0.52);
+        player.pitch = THREE.MathUtils.clamp(player.pitch - pitchDelta, -0.46, 0.52);
       } else {
         player.pitch = THREE.MathUtils.clamp(
-          player.pitch - dy * sens,
+          player.pitch - pitchDelta,
           -Math.PI * 0.48,
           Math.PI * 0.48
         );
+      }
+    };
+
+    const handleOverlayControl = (code: string) => {
+      if (code === 'Tab' || code === 'KeyB') {
+        if (phaseRef.current === 'playing') {
+          if (rejectIfSwimming()) return;
+          callbacksRef.current.onToggleBackpack();
+        }
+        return;
+      }
+
+      if (code === 'KeyM') {
+        if (phaseRef.current === 'playing') {
+          callbacksRef.current.onToggleFullMap();
+        }
+        return;
+      }
+
+      if (uiModalOpen) {
+        callbacksRef.current.onCloseModals();
+        return;
+      }
+      if (phaseRef.current === 'playing') {
+        if (document.pointerLockElement) document.exitPointerLock?.();
+        player.resetIdleMotionFlags(false);
+        soundscape.engine.stopMovementLoops();
+        sound.suspend();
+        callbacksRef.current.onPhaseChange('paused');
+      } else if (phaseRef.current === 'paused') {
+        actionsRef.current?.resumePlaying();
       }
     };
 
@@ -876,38 +918,10 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
         return;
       }
 
-      if (code === 'Tab' || code === 'KeyB') {
-        if (phaseRef.current === 'playing') {
-          if (rejectIfSwimming()) return;
-          callbacksRef.current.onToggleBackpack();
-        }
-        return;
-      }
-
-      if (code === 'KeyM') {
-        if (phaseRef.current === 'playing') {
-          callbacksRef.current.onToggleFullMap();
-        }
-        return;
-      }
-
-      if (code === 'KeyP' || (code === 'Escape' && !pointerLocked)) {
-        if (code === 'Escape' && (diagnosticsOpen || debugPanelOpen) && !uiModalOpen) {
-          return;
-        }
-        if (uiModalOpen) {
-          callbacksRef.current.onCloseModals();
-          return;
-        }
-        if (phaseRef.current === 'playing') {
-          if (document.pointerLockElement) document.exitPointerLock?.();
-          player.resetIdleMotionFlags(false);
-          soundscape.engine.stopMovementLoops();
-          sound.suspend();
-          callbacksRef.current.onPhaseChange('paused');
-        } else if (phaseRef.current === 'paused') {
-          actionsRef.current?.resumePlaying();
-        }
+      if (code === 'Tab' || code === 'KeyB' || code === 'KeyM' || code === 'KeyP' ||
+          (code === 'Escape' && !pointerLocked)) {
+        if (code === 'Escape' && (diagnosticsOpen || debugPanelOpen) && !uiModalOpen) return;
+        handleOverlayControl(code);
         return;
       }
 
@@ -918,6 +932,10 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       }
       keysHeld.add(code);
 
+      handleGameplayControl(code);
+    };
+
+    const handleGameplayControl = (code: string) => {
       if (code === 'KeyL') actionsRef.current?.toggleFlashlight();
       if (code === 'KeyJ') actionsRef.current?.toggleWearItem('rain_jacket');
       if (code === 'KeyT') actionsRef.current?.advanceTime();
@@ -950,6 +968,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
     };
 
     const clearInputs = () => {
+      gamepad.reset();
       keysHeld.clear();
       keysJustPressed.clear();
       mouseDragging = false;
@@ -1123,6 +1142,44 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
         prevTickPhase = curPhase;
       }
 
+      let gamepadInput = NEUTRAL_GAMEPAD_INPUT;
+      if (curPhase === 'playing' && !isSimFrozen && !debugPanelOpen && !diagnosticsOpen &&
+          !uiModalOpen && !document.hidden && document.hasFocus()) {
+        const { bindings, swapSticks, invertLook, sensitivity } = gamepadSettingsRef.current;
+        gamepad.update(getStandardGamepad(), swapSticks);
+        if (gamepad.wasPressed(bindings.pause)) {
+          handleOverlayControl('KeyP');
+        } else if (gamepad.wasPressed(bindings.backpack)) {
+          handleOverlayControl('KeyB');
+        } else if (gamepad.wasPressed(bindings.map)) {
+          handleOverlayControl('KeyM');
+        } else {
+          if (gamepad.wasPressed(bindings.flashlight)) handleGameplayControl('KeyL');
+          if (gamepad.wasPressed(bindings.interact)) handleGameplayControl('KeyE');
+          else if (gamepad.wasPressed(bindings.push)) handleGameplayControl('KeyF');
+          else if (gamepad.wasPressed(bindings.inspect)) handleGameplayControl('KeyR');
+
+          const jumpPressed = gamepad.wasPressed(bindings.jump);
+          if (player.seatedTent && (jumpPressed || Math.hypot(gamepad.move.x, gamepad.move.y) > 0.25)) {
+            player.exitTentSeat(false);
+          } else {
+            gamepadInput = {
+              move: gamepad.move,
+              look: {
+                x: gamepad.look.x * sensitivity,
+                y: gamepad.look.y * sensitivity * (invertLook ? -1 : 1),
+              },
+              sprint: gamepad.isHeld(bindings.sprint),
+              crouch: gamepad.isHeld(bindings.crouch),
+              jump: gamepad.isHeld(bindings.jump),
+              jumpPressed,
+            };
+          }
+        }
+      } else {
+        gamepad.reset();
+      }
+
       let playerMs = 0;
       let propsMs = 0;
       let skyMs = 0;
@@ -1160,7 +1217,13 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
         skyTimeScale = debugCtrl.clockSpeedMult;
         for (let step = 0; step < frameTiming.stepCount; step++) {
           const t0 = performance.now();
+          const { x: lookX, y: lookY } = gamepadInput.look;
+          if (lookX || lookY) {
+            applyLook(lookX * 2.5 * frameTiming.stepSec, lookY * 2 * frameTiming.stepSec);
+          }
           const moveRes = player.step(frameTiming.stepSec, {
+            gamepad: gamepadInput,
+            gamepadJumpPressed: step === 0 && gamepadInput.jumpPressed,
             noClip: debugCtrl.noClip,
             moveSpeedMult: debugCtrl.moveSpeedMult,
           });

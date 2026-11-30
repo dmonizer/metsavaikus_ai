@@ -1,0 +1,79 @@
+import { useEffect, useRef } from 'react';
+import {
+  DEFAULT_GAMEPAD_SETTINGS,
+  GAMEPAD_ACTIONS,
+  GAMEPAD_BUTTONS,
+  rebindGamepad,
+  type GamepadSettings,
+} from '../game/gamepadInput';
+import { useLanguage } from '../i18n/i18n';
+
+interface Props {
+  settings: GamepadSettings;
+  connected: boolean;
+  onChange: (settings: GamepadSettings) => void;
+  onClose: () => void;
+}
+
+const controlStyle = 'rounded border border-white/20 bg-[#18231c] px-3 py-1.5 text-[#eef3ec]';
+
+export function GamepadSettingsDialog({ settings, connected, onChange, onClose }: Props) {
+  const { t } = useLanguage();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-modal="true"
+      aria-labelledby="gamepad-settings-title"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onKeyDown={(event) => event.stopPropagation()}
+      className="fixed inset-0 m-auto max-h-[90dvh] w-[min(92vw,30rem)] overflow-y-auto rounded-lg border border-white/12 bg-[#101813] p-5 text-[#eef3ec] backdrop:bg-[#070b09]/78"
+    >
+      <div className="flex items-center justify-between gap-4">
+        <h2 id="gamepad-settings-title" className="font-display text-xl">{t('gamepad.title')}</h2>
+        <button type="button" autoFocus className={controlStyle} onClick={onClose}>{t('gamepad.back')}</button>
+      </div>
+      <p role="status" className="mt-2 text-sm text-[#a5b9a4]">
+        {t(connected ? 'gamepad.connected' : 'gamepad.disconnected')}
+      </p>
+      <div className="mt-4 grid gap-2 text-sm">
+        <label className="flex justify-between gap-3">
+          {t('gamepad.swapSticks')}
+          <input type="checkbox" checked={settings.swapSticks}
+            onChange={(event) => onChange({ ...settings, swapSticks: event.target.checked })} />
+        </label>
+        <label className="flex justify-between gap-3">
+          {t('gamepad.invertLook')}
+          <input type="checkbox" checked={settings.invertLook}
+            onChange={(event) => onChange({ ...settings, invertLook: event.target.checked })} />
+        </label>
+        <label className="flex justify-between gap-3">
+          {t('gamepad.sensitivity')}
+          <input type="range" min={0.5} max={2} step={0.1} value={settings.sensitivity}
+            onChange={(event) => onChange({ ...settings, sensitivity: event.target.valueAsNumber })} />
+        </label>
+      </div>
+      <div className="mt-4 grid gap-2 border-t border-white/12 pt-4 text-sm">
+        {GAMEPAD_ACTIONS.map((action) => (
+          <label key={action} className="flex items-center justify-between gap-3">
+            {t(`gamepad.action.${action}`)}
+            <select className={controlStyle} value={settings.bindings[action]}
+              onChange={(event) => onChange(rebindGamepad(settings, action, Number(event.target.value)))}>
+              {GAMEPAD_BUTTONS.map((name, index) => <option key={name} value={index}>{name}</option>)}
+            </select>
+          </label>
+        ))}
+      </div>
+      <p className="mt-3 text-xs text-[#a5b9a4]">{t('gamepad.swapHint')}</p>
+      <button type="button" className={`mt-4 ${controlStyle}`} onClick={() => onChange(DEFAULT_GAMEPAD_SETTINGS)}>
+        {t('gamepad.reset')}
+      </button>
+    </dialog>
+  );
+}

@@ -1,5 +1,6 @@
 import { Backpack, Map as MapIcon, Moon, Pause, Tent, Volume2, VolumeX } from 'lucide-react';
 import type { MouseEvent } from 'react';
+import { GAMEPAD_BUTTONS, type GamepadAction, type GamepadSettings } from '../game/gamepadInput';
 import type { InteractionPromptData, MushroomBasket } from '../game/gameLogic';
 import { useLanguage } from '../i18n/i18n';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -9,6 +10,7 @@ export interface GameplayHudProps {
   hudRefs: WorldHudRefs;
   anyGameplayModalOpen: boolean;
   prompt: InteractionPromptData | null;
+  controller: GamepadSettings | null;
   basket: MushroomBasket;
   totalWorldMushrooms: number;
   edibleCount: number;
@@ -33,6 +35,7 @@ export function GameplayHud({
   hudRefs,
   anyGameplayModalOpen,
   prompt,
+  controller,
   basket,
   totalWorldMushrooms,
   edibleCount,
@@ -53,6 +56,11 @@ export function GameplayHud({
   onStandUpFromTent,
 }: GameplayHudProps) {
   const { t } = useLanguage();
+  const button = (action: GamepadAction) => controller ? GAMEPAD_BUTTONS[controller.bindings[action]] : '';
+  const withControllerButtons = (text: string) => controller ? text
+    .replaceAll('[E]', `[E · ${button('interact')}]`)
+    .replaceAll('[F]', `[F · ${button('push')}]`)
+    .replaceAll('[R]', `[R · ${button('inspect')}]`) : text;
   const navMode = snapshot?.navigationMode ?? 'both';
   const showNavCanvas = navMode !== 'none';
   const showCompassHeading = navMode === 'compass' || navMode === 'both';
@@ -227,7 +235,7 @@ export function GameplayHud({
           className="absolute top-[56%] left-1/2 -translate-x-1/2 bg-[#0a0f0c]/88 border border-white/15 rounded-md px-4 py-2 text-center max-w-md"
         >
           <div className="text-sm font-semibold text-[#f3e4c3]">{prompt.title}</div>
-          <div className="mt-0.5 text-xs text-[#c4d1c2]">{prompt.actionsText}</div>
+          <div className="mt-0.5 text-xs text-[#c4d1c2]">{withControllerButtons(prompt.actionsText)}</div>
         </div>
       )}
 
@@ -245,7 +253,9 @@ export function GameplayHud({
                   ? t('tentSeated.statusRain')
                   : t('tentSeated.statusDry')}
               </div>
-              <div className="text-[10.5px] text-[#98ae97]">{t('tentSeated.hint')}</div>
+              <div className="text-[10.5px] text-[#98ae97]">{controller
+                ? t('gamepad.tentHint', { pack: button('backpack'), interact: button('interact'), jump: button('jump') })
+                : t('tentSeated.hint')}</div>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -286,7 +296,7 @@ export function GameplayHud({
       <div className="absolute bottom-5 left-5 flex flex-col items-start gap-2">
         {carryLabel && (
           <div className="text-xs font-medium text-[#f0dfb4] bg-[#0c120e]/84 border border-white/10 rounded px-2.5 py-1 drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
-            {carryLabel}
+            {withControllerButtons(carryLabel)}
           </div>
         )}
 
@@ -547,7 +557,9 @@ export function GameplayHud({
       {/* Bottom-Right: Quiet Control Reminder */}
       {!snapshot?.seatedInTent && (
         <div className="hidden md:block absolute bottom-5 right-5 text-[11px] text-[#9eb09d] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-          {t('hud.controlsHint')}
+          {controller ? t(controller.swapSticks ? 'gamepad.hudHintSwapped' : 'gamepad.hudHint', {
+            pack: button('backpack'), map: button('map'), pause: button('pause'),
+          }) : t('hud.controlsHint')}
         </div>
       )}
     </div>

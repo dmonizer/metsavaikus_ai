@@ -1,3 +1,6 @@
+import { GamepadSettingsDialog } from './components/GamepadSettingsDialog';
+import { useGamepadMenu } from './components/useGamepadMenu';
+import { loadGamepadSettings, saveGamepadSettings } from './game/gamepadInput';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import {
@@ -129,6 +132,10 @@ function getInitialQualityMode(): QualityMode {
 }
 
 export default function App() {
+  const appRef = useRef<HTMLDivElement>(null);
+  const [gamepadSettings, setGamepadSettings] = useState(loadGamepadSettings);
+  const [controlsOpen, setControlsOpen] = useState(false);
+  useEffect(() => saveGamepadSettings(gamepadSettings), [gamepadSettings]);
   const [worldSeed, setWorldSeed] = useState<number>(getInitialSeed);
   const [phase, setPhase] = useState<GamePhase>(getInitialPhase);
   const [packingSelection, setPackingSelection] = useState<PackingSelection>(
@@ -663,6 +670,19 @@ export default function App() {
     actionsRef.current?.wakeEarly();
   }, []);
 
+  const gamepadConnected = useGamepadMenu(
+    appRef,
+    phase !== 'playing' || anyGameplayModalOpen || diagnosticsOpen || debugPanelOpen,
+    gamepadSettings.bindings.pause,
+    () => {
+      if (controlsOpen) setControlsOpen(false);
+      else if (diagnosticsOpen) setDiagnosticsOpen(false);
+      else if (debugPanelOpen) setDebugPanelOpen(false);
+      else if (anyGameplayModalOpen) callbacks.onCloseModals();
+      else if (phase === 'paused') handleResumeClick();
+      else if (phase === 'packing') handleReturnToTitle();
+    },
+  );
   const edibleCount = basket.edible;
   const boleteEdibleCount = basket.bySpecies.kivipuravik + basket.bySpecies.kasepuravik;
   const effectiveResolutionScale =
@@ -678,7 +698,7 @@ export default function App() {
   const packWeightKg = snapshot ? computeInventoryWeightKg(snapshot.inventory) : 0;
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#0b100d] text-[#eef3ec]">
+    <div ref={appRef} className="relative w-screen h-screen overflow-hidden bg-[#0b100d] text-[#eef3ec]">
       {/* Isolated WebGL Canvas Viewport */}
       <LazyChunkBoundary
         fallback={<div data-testid="world-loading-fallback" className="fixed inset-0 bg-[#0b100d]" />}
@@ -698,6 +718,7 @@ export default function App() {
           callbacks={callbacks}
           actionsRef={actionsRef}
           basket={basket}
+          gamepadSettings={gamepadSettings}
         />
       </LazyChunkBoundary>
 
@@ -743,6 +764,7 @@ export default function App() {
           hudRefs={hudRefs}
           anyGameplayModalOpen={anyGameplayModalOpen}
           prompt={prompt}
+          controller={gamepadConnected ? gamepadSettings : null}
           basket={basket}
           totalWorldMushrooms={totalWorldMushrooms}
           edibleCount={edibleCount}
@@ -932,6 +954,7 @@ export default function App() {
           onResolutionSliderChange={handleResolutionSliderChange}
           onResolutionAutoReset={handleResolutionAutoReset}
           onQualityModeChange={handleQualityModeChange}
+          onOpenControls={() => setControlsOpen(true)}
           onStartPacking={handleOpenPacking}
         />
       )}
@@ -951,10 +974,20 @@ export default function App() {
           onResolutionSliderChange={handleResolutionSliderChange}
           onResolutionAutoReset={handleResolutionAutoReset}
           onQualityModeChange={handleQualityModeChange}
+          onOpenControls={() => setControlsOpen(true)}
           onResume={handleResumeClick}
           onNewMap={handleNewProceduralMap}
           onRestart={handleRestartClick}
           onReturnToTitle={handleReturnToTitle}
+        />
+      )}
+
+      {controlsOpen && (phase === 'title' || phase === 'paused') && (
+        <GamepadSettingsDialog
+          settings={gamepadSettings}
+          connected={gamepadConnected}
+          onChange={setGamepadSettings}
+          onClose={() => setControlsOpen(false)}
         />
       )}
 

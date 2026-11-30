@@ -17,6 +17,7 @@ export interface TitleScreenProps {
   onResolutionSliderChange: (nextScale: number) => void;
   onResolutionAutoReset: () => void;
   onQualityModeChange: (rawValue: string) => void;
+  onOpenControls: () => void;
   onStartPacking: () => void;
 }
 
@@ -32,6 +33,7 @@ export function TitleScreen({
   onResolutionSliderChange,
   onResolutionAutoReset,
   onQualityModeChange,
+  onOpenControls,
   onStartPacking,
 }: TitleScreenProps) {
   const { t } = useLanguage();
@@ -134,6 +136,10 @@ export function TitleScreen({
             <span aria-hidden="true" className="size-4 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />
           )}
           <span role="status">{loadingStage ? t(`title.loading.${loadingStage}`) : t('title.enterCountryside')}</span>
+        </button>
+        <button type="button" onClick={onOpenControls}
+          className="ml-3 px-3 py-2 text-sm rounded border border-white/20 bg-[#18231c] hover:bg-[#223127]">
+          {t('gamepad.settings')}
         </button>
       </div>
 

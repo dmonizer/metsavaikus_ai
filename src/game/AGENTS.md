@@ -17,3 +17,5 @@ Shared geometry/collision belongs in [../world/AGENTS.md](../world/AGENTS.md), r
 Keep sleep preview and actual sleep using `stepSleepSlice`. Preserve inventory accounting and one-time collection. For rule changes run the relevant colocated tests, then the full `npm test` and type check. Browser verification is needed for phase transitions and physical interactions that pure tests do not exercise.
 
 The walking replay drains completed `PerfCapture` frames after each leg. Diagnostics attached to a pending tick travel with its following start-to-start interval.
+
+- `gamepadInput.ts`: standard Gamepad mappings, persisted settings, button edge tracking and radial stick dead zones. On a device or input context change, buttons and sticks held at entry must return to neutral before they can act.
