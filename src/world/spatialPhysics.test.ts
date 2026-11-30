@@ -6,6 +6,8 @@ import {
   moveSphere,
   pushCharacterOut,
   pushSphereOut,
+  resolveDynamicSpherePair,
+  resolveDynamicVsStaticSphere,
   sweepSphere,
 } from './spatialPhysics';
 
@@ -76,4 +78,48 @@ test('characters resolve sideways at low walls and can stand above them', () => 
   const above = new THREE.Vector3(-0.2, 0.81, 0);
   pushCharacterOut(above, 0.42, 1.8, lowWall);
   assert.equal(above.x, -0.2);
+});
+
+test('dynamic spheres separate cleanly, transfer momentum, and wake resting boulders on collision', () => {
+  const moving = {
+    pos: new THREE.Vector3(0, 0.2, 0),
+    vel: new THREE.Vector3(5, 0, 0),
+    angVel: new THREE.Vector3(),
+    radius: 0.2,
+    mass: 2.0,
+    resting: false,
+  };
+  const resting = {
+    pos: new THREE.Vector3(0.32, 0.2, 0),
+    vel: new THREE.Vector3(0, 0, 0),
+    angVel: new THREE.Vector3(),
+    radius: 0.2,
+    mass: 2.0,
+    resting: true,
+  };
+
+  const hit = resolveDynamicSpherePair(moving, resting, 0.45);
+  assert.ok(hit);
+  assert.ok(hit.impactSpeed >= 4.9);
+  assert.ok(moving.pos.distanceTo(resting.pos) >= 0.4);
+  assert.equal(resting.resting, false);
+  assert.ok(resting.vel.x > 2.5);
+  assert.ok(moving.vel.x < 2.0);
+});
+
+test('dynamic sphere bounces off static boulder without penetrating', () => {
+  const stone = {
+    pos: new THREE.Vector3(0.45, 0.2, 0),
+    vel: new THREE.Vector3(-6, 0, 0),
+    angVel: new THREE.Vector3(),
+    radius: 0.2,
+    mass: 2.0,
+    resting: false,
+  };
+
+  const hit = resolveDynamicVsStaticSphere(stone, 0, 0.2, 0, 0.35, 0.5);
+  assert.ok(hit);
+  assert.ok(hit.impactSpeed >= 5.9);
+  assert.ok(stone.pos.x >= 0.55);
+  assert.ok(stone.vel.x > 2.5);
 });

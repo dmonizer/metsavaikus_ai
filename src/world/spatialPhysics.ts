@@ -299,3 +299,147 @@ export function isSegmentObstructed(
   }
   return false;
 }
+
+export interface DynamicSphereBody {
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  angVel: THREE.Vector3;
+  radius: number;
+  mass: number;
+  resting: boolean;
+}
+
+export interface SphereCollisionOutcome {
+  impactSpeed: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export function resolveDynamicSpherePair(
+  a: DynamicSphereBody,
+  b: DynamicSphereBody,
+  restitution = 0.42
+): SphereCollisionOutcome | null {
+  const dx = b.pos.x - a.pos.x;
+  const dy = b.pos.y - a.pos.y;
+  const dz = b.pos.z - a.pos.z;
+  const minDist = a.radius + b.radius;
+  const distSq = dx * dx + dy * dy + dz * dz;
+  if (distSq >= minDist * minDist) return null;
+
+  const dist = Math.sqrt(distSq);
+  let nx = 1;
+  let ny = 0;
+  let nz = 0;
+  if (dist > 1e-5) {
+    const invDist = 1 / dist;
+    nx = dx * invDist;
+    ny = dy * invDist;
+    nz = dz * invDist;
+  }
+
+  const invMassA = 1 / Math.max(0.1, a.mass);
+  const invMassB = 1 / Math.max(0.1, b.mass);
+  const invMassSum = invMassA + invMassB;
+
+  const overlap = minDist - dist + 0.001;
+  const sepA = overlap * (invMassA / invMassSum);
+  const sepB = overlap * (invMassB / invMassSum);
+  a.pos.x -= nx * sepA;
+  a.pos.y -= ny * sepA;
+  a.pos.z -= nz * sepA;
+  b.pos.x += nx * sepB;
+  b.pos.y += ny * sepB;
+  b.pos.z += nz * sepB;
+
+  const rvx = b.vel.x - a.vel.x;
+  const rvy = b.vel.y - a.vel.y;
+  const rvz = b.vel.z - a.vel.z;
+  const vn = rvx * nx + rvy * ny + rvz * nz;
+  const impactSpeed = vn < 0 ? -vn : 0;
+
+  if (vn < 0) {
+    const j = (-(1 + restitution) * vn) / invMassSum;
+    const jx = nx * j;
+    const jy = ny * j;
+    const jz = nz * j;
+    a.vel.x -= jx * invMassA;
+    a.vel.y -= jy * invMassA;
+    a.vel.z -= jz * invMassA;
+    b.vel.x += jx * invMassB;
+    b.vel.y += jy * invMassB;
+    b.vel.z += jz * invMassB;
+
+    const spinKick = Math.min(6, impactSpeed * 0.9);
+    a.angVel.x += nz * spinKick * 0.5;
+    a.angVel.z -= nx * spinKick * 0.5;
+    b.angVel.x -= nz * spinKick * 0.5;
+    b.angVel.z += nx * spinKick * 0.5;
+
+    if (impactSpeed > 0.2) {
+      a.resting = false;
+      b.resting = false;
+    }
+  }
+
+  return {
+    impactSpeed,
+    x: a.pos.x + nx * a.radius,
+    y: a.pos.y + ny * a.radius,
+    z: a.pos.z + nz * a.radius,
+  };
+}
+
+export function resolveDynamicVsStaticSphere(
+  body: DynamicSphereBody,
+  sx: number,
+  sy: number,
+  sz: number,
+  staticRadius: number,
+  restitution = 0.45
+): SphereCollisionOutcome | null {
+  const dx = body.pos.x - sx;
+  const dy = body.pos.y - sy;
+  const dz = body.pos.z - sz;
+  const minDist = body.radius + staticRadius;
+  const distSq = dx * dx + dy * dy + dz * dz;
+  if (distSq >= minDist * minDist) return null;
+
+  const dist = Math.sqrt(distSq);
+  let nx = 1;
+  let ny = 0;
+  let nz = 0;
+  if (dist > 1e-5) {
+    const invDist = 1 / dist;
+    nx = dx * invDist;
+    ny = dy * invDist;
+    nz = dz * invDist;
+  }
+
+  const overlap = minDist - dist + 0.001;
+  body.pos.x += nx * overlap;
+  body.pos.y += ny * overlap;
+  body.pos.z += nz * overlap;
+
+  const vn = body.vel.x * nx + body.vel.y * ny + body.vel.z * nz;
+  const impactSpeed = vn < 0 ? -vn : 0;
+
+  if (vn < 0) {
+    const impulse = -(1 + restitution) * vn;
+    body.vel.x += nx * impulse;
+    body.vel.y += ny * impulse;
+    body.vel.z += nz * impulse;
+
+    const spinKick = Math.min(7, impactSpeed * 1.1);
+    body.angVel.x += nz * spinKick * 0.5;
+    body.angVel.z -= nx * spinKick * 0.5;
+  }
+
+  return {
+    impactSpeed,
+    x: sx + nx * staticRadius,
+    y: sy + ny * staticRadius,
+    z: sz + nz * staticRadius,
+  };
+}

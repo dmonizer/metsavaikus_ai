@@ -637,6 +637,8 @@ export function buildArchitectureAndProps(
     findTargetStreamBoulder: (rayOrigin, rayDir, maxDist, isObstructed) =>
       streamBoulderPromoter.findTarget(rayOrigin, rayDir, maxDist, isObstructed),
     promoteStreamBoulder: (instanceIndex) => streamBoulderPromoter.promote(instanceIndex),
+    queryNearbyStreamBoulders: (x, z, searchRadius, out) =>
+      streamBoulderPromoter.queryNearbyUnpromoted(x, z, searchRadius, out),
     renderWaterReflection: (renderer, renderScene, cam, enabled) =>
       waterReflection.render(renderer, renderScene, cam, enabled),
     spawnMushroomAt: (x: number, z: number, species: MushroomSpecies) => {

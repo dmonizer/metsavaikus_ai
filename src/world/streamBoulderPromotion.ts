@@ -70,14 +70,22 @@ export interface StreamBoulderPromoterDeps {
 export class StreamBoulderPromoter {
   private readonly specByIndex = new Map<number, StreamBoulderInstanceSpec>();
   private readonly buckets = new Map<number, StreamBoulderInstanceSpec[]>();
+  private readonly colliderBuckets = new Map<number, StreamBoulderInstanceSpec[]>();
   private readonly promoted = new Map<number, InteractiveEntry>();
 
   constructor(private readonly deps: StreamBoulderPromoterDeps) {
     for (let i = 0; i < deps.specs.length; i++) {
       const s = deps.specs[i];
+      const key = toCell(s.pz) * GRID_DIM + toCell(s.px);
+      let colBucket = this.colliderBuckets.get(key);
+      if (!colBucket) {
+        colBucket = [];
+        this.colliderBuckets.set(key, colBucket);
+      }
+      colBucket.push(s);
+
       if (s.mobility === 'immovable') continue;
       this.specByIndex.set(s.instanceIndex, s);
-      const key = toCell(s.pz) * GRID_DIM + toCell(s.px);
       let bucket = this.buckets.get(key);
       if (!bucket) {
         bucket = [];
@@ -85,6 +93,39 @@ export class StreamBoulderPromoter {
       }
       bucket.push(s);
     }
+  }
+
+  queryNearbyUnpromoted(
+    x: number,
+    z: number,
+    searchRadius: number,
+    out: StreamBoulderInstanceSpec[]
+  ): number {
+    out.length = 0;
+    if (!this.deps.boulderBatch || this.colliderBuckets.size === 0) return 0;
+    const pad = searchRadius + 0.6;
+    const cMinX = toCell(x - pad);
+    const cMaxX = toCell(x + pad);
+    const cMinZ = toCell(z - pad);
+    const cMaxZ = toCell(z + pad);
+
+    for (let cz = cMinZ; cz <= cMaxZ; cz++) {
+      for (let cx = cMinX; cx <= cMaxX; cx++) {
+        const bucket = this.colliderBuckets.get(cz * GRID_DIM + cx);
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const s = bucket[i];
+          if (this.promoted.has(s.instanceIndex)) continue;
+          const reach = searchRadius + s.radius;
+          const dx = s.px - x;
+          const dz = s.pz - z;
+          if (dx * dx + dz * dz <= reach * reach) {
+            out.push(s);
+          }
+        }
+      }
+    }
+    return out.length;
   }
 
   get movableCount(): number {

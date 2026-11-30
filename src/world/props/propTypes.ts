@@ -7,7 +7,10 @@ import type { PointSpatialIndex } from '../pointSpatialIndex';
 import type { WorldTextures } from '../proceduralTextures';
 import type { HorizonFadeUniforms } from '../horizonClip';
 import type { ShelterGeometry } from '../shelterGeometry';
-import type { StreamBoulderHoverTarget } from '../streamBoulderPromotion';
+import type {
+  StreamBoulderHoverTarget,
+  StreamBoulderInstanceSpec,
+} from '../streamBoulderPromotion';
 import type { StreamObstacleRegistry } from '../waterFlow';
 import type { SoundEngine } from '../soundEngine';
 import type { BoxCollider } from '../spatialPhysics';
@@ -245,6 +248,12 @@ export interface WorldPropsContext {
     isObstructed?: (hitDist: number) => boolean
   ) => StreamBoulderHoverTarget | null;
   promoteStreamBoulder: (instanceIndex: number) => InteractiveEntry | null;
+  queryNearbyStreamBoulders: (
+    x: number,
+    z: number,
+    searchRadius: number,
+    out: StreamBoulderInstanceSpec[]
+  ) => number;
   renderWaterReflection: (
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,

@@ -129,6 +129,14 @@ test('StreamBoulderPromoter targets, lazily promotes, hides instance, and deacti
 
   assert.equal(promoter.promote(2), null);
 
+  const nearby: StreamBoulderInstanceSpec[] = [];
+  promoter.queryNearbyUnpromoted(6, -2, 0.5, nearby);
+  assert.equal(nearby.length, 1);
+  assert.equal(nearby[0].instanceIndex, 2);
+
+  promoter.queryNearbyUnpromoted(0, -2, 0.5, nearby);
+  assert.equal(nearby.length, 0);
+
   resources.dispose();
   geo.dispose();
   mat.dispose();

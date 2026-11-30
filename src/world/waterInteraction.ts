@@ -152,6 +152,21 @@ export class WaterDisturbanceQueue {
   }
 }
 
+export type WaterImpactEventType =
+  | 'water.impact.stone'
+  | 'water.impact.wood'
+  | 'water.impact.metal'
+  | 'water.impact.object';
+
+export function resolveWaterImpactEventType(
+  materialType: string | undefined
+): WaterImpactEventType {
+  if (materialType === 'stone' || materialType === 'concrete') return 'water.impact.stone';
+  if (materialType === 'wood') return 'water.impact.wood';
+  if (materialType === 'metal') return 'water.impact.metal';
+  return 'water.impact.object';
+}
+
 export function isHeavySinkingProp(
   materialType: string | undefined,
   mass: number

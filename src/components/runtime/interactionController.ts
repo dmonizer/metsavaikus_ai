@@ -16,17 +16,27 @@ import { PlayerSurvivalState, refillBottlesFromSource } from '../../game/surviva
 import { evaluateBogWaterFocusTarget, SWIM_ENTER_DEPTH, SWIM_EXIT_DEPTH } from '../../game/waterPhysics';
 import { getItemName, getMushroomCopy, t } from '../../i18n/i18n';
 import type { SurfaceMaterial } from '../../soundscape/types';
-import type { InteractiveEntry, WorldPropsContext } from '../../world/architectureAndProps';
+import type { CircleCollider, InteractiveEntry, WorldPropsContext } from '../../world/architectureAndProps';
 import type { DeadfallLogTarget, WorldVegetationSystem } from '../../world/foliageFactory';
-import type { StreamBoulderHoverTarget } from '../../world/streamBoulderPromotion';
+import type {
+  StreamBoulderHoverTarget,
+  StreamBoulderInstanceSpec,
+} from '../../world/streamBoulderPromotion';
 import { selectUnobstructedInteractiveHit } from '../../world/interactionTargeting';
 import type { SoundEngine } from '../../world/soundEngine';
 import type { SimulatorSoundscape } from '../../world/soundscapeAdapter';
-import { findNearestColliderObstructionDistance, moveSphere, sweepSphere } from '../../world/spatialPhysics';
+import {
+  findNearestColliderObstructionDistance,
+  moveSphere,
+  resolveDynamicSpherePair,
+  resolveDynamicVsStaticSphere,
+  sweepSphere,
+} from '../../world/spatialPhysics';
 import {
   computePropSplashImpulse,
   computeStreamBedFloorY,
   isHeavySinkingProp,
+  resolveWaterImpactEventType,
   type WaterDisturbanceQueue,
 } from '../../world/waterInteraction';
 import type { WaterImpulse } from '../../world/waterSimulationMath';
@@ -82,6 +92,8 @@ export class InteractionController {
   private readonly raycaster = new THREE.Raycaster();
   private readonly nearbyInteractiveEntries: InteractiveEntry[] = [];
   private readonly nearbyInteractives: THREE.Object3D[] = [];
+  private readonly nearbyStreamBoulders: StreamBoulderInstanceSpec[] = [];
+  private readonly nearbyVegColliders: CircleCollider[] = [];
   private readonly propInWater = new WeakSet<InteractiveEntry>();
 
   constructor(private readonly deps: InteractionControllerDeps) {
@@ -596,6 +608,184 @@ export class InteractionController {
       propsCtx.invalidateLightShadows();
       obj.vel.y -= 15.0 * dt;
       moveSphere(obj.mesh.position, obj.vel, dt, obj.radius, propsCtx.boxColliders);
+
+      const bodyA = {
+        pos: obj.mesh.position,
+        vel: obj.vel,
+        angVel: obj.angVel,
+        radius: obj.radius,
+        mass: obj.mass,
+        resting: obj.resting,
+      };
+
+      for (let j = 0; j < propsCtx.dynamicObjects.length; j++) {
+        if (j === i) continue;
+        const other = propsCtx.dynamicObjects[j];
+        if (other === player.carrying || other.gathered || !other.mesh.visible) continue;
+        if (!other.resting && j < i) continue;
+        const bodyB = {
+          pos: other.mesh.position,
+          vel: other.vel,
+          angVel: other.angVel,
+          radius: other.radius,
+          mass: other.mass,
+          resting: other.resting,
+        };
+        const hit = resolveDynamicSpherePair(bodyA, bodyB, 0.44);
+        if (!hit) continue;
+        obj.resting = bodyA.resting;
+        other.resting = bodyB.resting;
+        propsCtx.updateInteractivePosition(other);
+        if (hit.impactSpeed >= 0.45) {
+          const matA = obj.materialType ?? 'wood';
+          const matB = other.materialType ?? 'wood';
+          const impactMat: SurfaceMaterial =
+            matA === 'stone' || matB === 'stone'
+              ? 'stone'
+              : matA === 'metal' || matB === 'metal'
+                ? 'metal'
+                : matA;
+          const intensity = Math.min(1.25, Math.max(0.25, hit.impactSpeed / 7.2));
+          this.emitPhysicalOutcome({
+            type: 'object.impact',
+            origin: 'environment',
+            x: hit.x,
+            y: hit.y,
+            z: hit.z,
+            intensity,
+            fallbackStrength: intensity,
+            material: impactMat,
+            breakable: Boolean(obj.breakable || other.breakable),
+            broken: false,
+            dedupeKey: `prop_col_${Math.min(i, j)}_${Math.max(i, j)}_${Math.floor(elapsed * 9)}`,
+          });
+        }
+      }
+
+      const nearbyBoulderCount = propsCtx.queryNearbyStreamBoulders(
+        obj.mesh.position.x,
+        obj.mesh.position.z,
+        obj.radius + 0.15,
+        this.nearbyStreamBoulders
+      );
+      for (let bIdx = 0; bIdx < nearbyBoulderCount; bIdx++) {
+        const spec = this.nearbyStreamBoulders[bIdx];
+        const dx = obj.mesh.position.x - spec.px;
+        const dy = obj.mesh.position.y - spec.py;
+        const dz = obj.mesh.position.z - spec.pz;
+        const sumR = obj.radius + spec.radius;
+        if (dx * dx + dy * dy + dz * dz >= sumR * sumR) continue;
+
+        let impactHit = null;
+        if (spec.mobility !== 'immovable' && obj.vel.lengthSq() >= 1.25) {
+          const promoted = propsCtx.promoteStreamBoulder(spec.instanceIndex);
+          if (promoted) {
+            const bodyB = {
+              pos: promoted.mesh.position,
+              vel: promoted.vel,
+              angVel: promoted.angVel,
+              radius: promoted.radius,
+              mass: promoted.mass,
+              resting: promoted.resting,
+            };
+            impactHit = resolveDynamicSpherePair(bodyA, bodyB, 0.45);
+            obj.resting = bodyA.resting;
+            promoted.resting = bodyB.resting;
+            propsCtx.updateInteractivePosition(promoted);
+          }
+        }
+        if (!impactHit) {
+          impactHit = resolveDynamicVsStaticSphere(
+            bodyA,
+            spec.px,
+            spec.py,
+            spec.pz,
+            spec.radius,
+            0.46
+          );
+        }
+        if (impactHit && impactHit.impactSpeed >= 0.45) {
+          const intensity = Math.min(1.25, Math.max(0.25, impactHit.impactSpeed / 7.2));
+          this.emitPhysicalOutcome({
+            type: 'object.impact',
+            origin: 'environment',
+            x: impactHit.x,
+            y: impactHit.y,
+            z: impactHit.z,
+            intensity,
+            fallbackStrength: intensity,
+            material: 'stone',
+            breakable: Boolean(obj.breakable),
+            broken: false,
+            dedupeKey: `boulder_col_${i}_${spec.instanceIndex}_${Math.floor(elapsed * 9)}`,
+          });
+        }
+      }
+
+      for (let cIdx = 0; cIdx < propsCtx.circleColliders.length; cIdx++) {
+        const c = propsCtx.circleColliders[cIdx];
+        const hit = resolveDynamicVsStaticSphere(
+          bodyA,
+          c.x,
+          obj.mesh.position.y,
+          c.z,
+          c.r,
+          0.42
+        );
+        if (hit && hit.impactSpeed >= 0.65) {
+          const intensity = Math.min(1.2, Math.max(0.25, hit.impactSpeed / 7.5));
+          this.emitPhysicalOutcome({
+            type: 'object.impact',
+            origin: 'environment',
+            x: hit.x,
+            y: hit.y,
+            z: hit.z,
+            intensity,
+            fallbackStrength: intensity,
+            material: obj.materialType ?? 'stone',
+            breakable: Boolean(obj.breakable),
+            broken: false,
+            dedupeKey: `circle_col_${i}_${cIdx}_${Math.floor(elapsed * 9)}`,
+          });
+        }
+      }
+
+      const vegetation = this.deps.getVegetation();
+      if (vegetation) {
+        vegetation.queryNearbyColliders(
+          obj.mesh.position.x,
+          obj.mesh.position.z,
+          this.nearbyVegColliders
+        );
+        for (let vIdx = 0; vIdx < this.nearbyVegColliders.length; vIdx++) {
+          const c = this.nearbyVegColliders[vIdx];
+          const hit = resolveDynamicVsStaticSphere(
+            bodyA,
+            c.x,
+            obj.mesh.position.y,
+            c.z,
+            c.r,
+            0.4
+          );
+          if (hit && hit.impactSpeed >= 0.65) {
+            const intensity = Math.min(1.2, Math.max(0.25, hit.impactSpeed / 7.5));
+            this.emitPhysicalOutcome({
+              type: 'object.impact',
+              origin: 'environment',
+              x: hit.x,
+              y: hit.y,
+              z: hit.z,
+              intensity,
+              fallbackStrength: intensity,
+              material: obj.materialType === 'stone' ? 'stone' : 'wood',
+              breakable: Boolean(obj.breakable),
+              broken: false,
+              dedupeKey: `veg_col_${i}_${Math.round(c.x)}_${Math.round(c.z)}_${Math.floor(elapsed * 9)}`,
+            });
+          }
+        }
+      }
+
       obj.mesh.rotation.x += obj.angVel.x * dt;
       obj.mesh.rotation.y += obj.angVel.y * dt;
       obj.mesh.rotation.z += obj.angVel.z * dt;
@@ -634,8 +824,11 @@ export class InteractionController {
             obj.vel.x,
             obj.vel.z
           );
+          const objMaterial = obj.materialType ?? 'wood';
+          const waterImpactEvent = resolveWaterImpactEventType(objMaterial);
+          const impactSpeed = Math.hypot(obj.vel.x, obj.vel.y, obj.vel.z);
           this.deps.soundscape.engine.emitEvent({
-            type: 'water.splash',
+            type: waterImpactEvent,
             origin: 'environment',
             simulationTimestamp: this.deps.getSimClockMs(),
             position: {
@@ -644,12 +837,16 @@ export class InteractionController {
               z: obj.mesh.position.z,
             },
             intensity: 0.35 + splash.energy * 0.9,
-            dedupeKey: `water_splash_${obj.name}_${Math.floor(elapsed * 6)}`,
+            dedupeKey: `${waterImpactEvent}_${obj.name}_${Math.floor(elapsed * 6)}`,
             dedupeWindowMs: 140,
             payload: {
-              material: 'water',
+              material: objMaterial,
+              surface: 'water',
               waterKind: objWater.kind,
-              energy: splash.energy,
+              massKg: Math.round(obj.mass * 100) / 100,
+              radiusM: Math.round(obj.radius * 100) / 100,
+              impactSpeed: Math.round(impactSpeed * 100) / 100,
+              energy: Math.round(splash.energy * 100) / 100,
             },
           });
           if (obj.vel.y < -0.5) obj.vel.y *= sinksInWater ? 0.55 : 0.4;

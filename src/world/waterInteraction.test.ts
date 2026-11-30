@@ -8,6 +8,7 @@ import {
   emitPlayerPlungeDisturbance,
   isHeavySinkingProp,
   PlayerWaterWaker,
+  resolveWaterImpactEventType,
   StormWaterDripEmitter,
   WaterDisturbanceQueue,
   type WaterDisturbanceEvent,
@@ -168,6 +169,12 @@ test('computePropSplashImpulse and emitPlayerPlungeDisturbance scale monotonical
   assert.equal(isHeavySinkingProp('wood', 4.5), false);
   assert.equal(isHeavySinkingProp(undefined, 3.0), true);
   assert.equal(isHeavySinkingProp(undefined, 0.5), false);
+
+  assert.equal(resolveWaterImpactEventType('stone'), 'water.impact.stone');
+  assert.equal(resolveWaterImpactEventType('concrete'), 'water.impact.stone');
+  assert.equal(resolveWaterImpactEventType('wood'), 'water.impact.wood');
+  assert.equal(resolveWaterImpactEventType('metal'), 'water.impact.metal');
+  assert.equal(resolveWaterImpactEventType(undefined), 'water.impact.object');
 
   const queue = new WaterDisturbanceQueue();
   const impulses: WaterImpulse[] = [];

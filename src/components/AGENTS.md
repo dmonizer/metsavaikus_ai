@@ -9,7 +9,7 @@ Read this guide for `src/App.tsx` and `src/components/`. For world objects or ph
   - `gpuAndQuality.ts`: GPU tier detection, procedural environment/reflection map, and adaptive quality/DRS controller.
   - `hudBridge.ts`: DOM HUD vitals sync, biome/weather readout, snapshot construction, and throttled minimap redraws.
   - `playerController.ts`: walking/sprinting/swimming locomotion, shelter & floor detection, tent seating, carried-prop updates, and player wading/swimming/plunge water wake emission.
-  - `interactionController.ts`: raycast targeting, lazy stream-boulder promotion, deadfall breaking, bog-water focus, E/F/R actions, and dynamic prop physics with water-entry splash impulses and `water.splash` soundscape events.
+  - `interactionController.ts`: raycast targeting, lazy stream-boulder promotion, deadfall breaking, bog-water focus, E/F/R actions, and dynamic prop physics with sphere-vs-sphere/boulder/static collisions (`object.impact`) and material-classified water-entry splashes (`water.impact.stone`, `water.impact.wood`, `water.impact.metal`, `water.impact.object`).
   - `debugController.ts`: F8 inspector raycasts, telemetry sampling, teleport, and `MetsavaikusDebugApi`.
   - `worldActionsBuilder.ts`: React-facing command bridge implementing `WorldActions`.
 - `worldRuntimeContracts.ts` holds type-only contracts (`GamePhase`, `WorldHudRefs`, `WorldSurvivalSnapshot`, `WorldCallbacks`, `WorldActions`) shared between `App.tsx`, HUD components, and the Three.js runtime (re-exported from `MetsavaikusWorld.tsx` for compatibility). Keep `App.tsx` importing only `worldRuntimeContracts.ts` types so Three.js remains isolated in the lazy world chunk.
