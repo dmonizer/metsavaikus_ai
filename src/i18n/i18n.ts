@@ -241,6 +241,7 @@ const EN_DICT = {
     'Paper Map not carried — showing fog-of-war memory sketch only. Pack or pick up a Paper Map for the minimap and full survey detail.',
   'fullMap.noticeNoCompass':
     'Paper Map without Magnetic Compass — terrain reveals as you explore, but live position & bearing are hidden.',
+  'fullMap.hintController': 'Left stick ↑/↓ to zoom · Right stick to pan',
   'fullMap.hintPanZoom': 'Drag to pan · Scroll to zoom · [M] or [Esc] to close',
   'fullMap.legend.explored': 'Explored',
   'fullMap.legend.fog': 'Unexplored Fog',
@@ -842,6 +843,7 @@ const ET_DICT: TranslationDict = {
     'Paberkaarti pole kaasas — kuvatakse ainult läbi udu mäletatav maastik. Võta kaasa paberkaart minikaardi ja täpsema kartograafia jaoks.',
   'fullMap.noticeNoCompass':
     'Paberkaart ilma magnetkompassita — maastik avaneb liikudes, kuid reaalajas asukoht ja suund on peidetud.',
+  'fullMap.hintController': 'Vasak kang ↑/↓ suumib · Parem kang nihutab',
   'fullMap.hintPanZoom': 'Lohista nihutamiseks · Keri suumimiseks · [M] või [Esc] sulgemiseks',
   'fullMap.legend.explored': 'Avastatud',
   'fullMap.legend.fog': 'Avastamata udu',

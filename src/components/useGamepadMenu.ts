@@ -7,12 +7,15 @@ import { showHoldFeedback } from './holdFeedback';
 
 const ACTION_FLASH_MS = 180;
 
+export type MapStickInput = (zoomY: number, panX: number, panY: number, deltaSeconds: number) => void;
+
 export function useGamepadMenu(
   root: RefObject<HTMLDivElement | null>,
   enabled: boolean,
   bindings: GamepadBindings,
   onBack: () => void,
   onCaptureButton: ((button: number) => void) | null,
+  mapStickInput: RefObject<MapStickInput | null>,
 ): number {
   const [buttonCount, setButtonCount] = useState(0);
   const goBack = useEffectEvent(onBack);
@@ -32,6 +35,7 @@ export function useGamepadMenu(
     const reader = new GamepadReader();
     const actionHold = new ButtonHold();
     let frame = 0;
+    let lastFrameAt: number | null = null;
     let holdTarget: HTMLButtonElement | null = null;
     let heldItemKey: string | undefined;
     let flashUntil = 0;
@@ -47,6 +51,7 @@ export function useGamepadMenu(
 
     const resetInput = () => {
       reader.reset();
+      lastFrameAt = null;
       if (holdTarget) clearAction();
     };
 
@@ -63,7 +68,11 @@ export function useGamepadMenu(
       wasCapturing = capture;
       const activeBindings = resolveBindings(!!pad.buttons[TOUCHPAD_BUTTON]);
       reader.update(pad, false, { bindings: activeBindings, now, capture });
-      if (!reader.pressed && !holdTarget) return;
+      const deltaSeconds = lastFrameAt === null ? 0 : Math.min(0.05, (now - lastFrameAt) / 1000);
+      lastFrameAt = now;
+      const mapInput = mapStickInput.current;
+      const moveMap = mapInput && (reader.move.y || reader.look.x || reader.look.y);
+      if (!reader.pressed && !holdTarget && !moveMap) return;
       if (captureInput(reader)) return;
 
       const dialogs = root.current?.querySelectorAll<HTMLElement>('[aria-modal="true"]');
@@ -93,6 +102,10 @@ export function useGamepadMenu(
         clearAction();
         goBack();
         return;
+      }
+
+      if (scope.hasAttribute('data-gamepad-map') && moveMap) {
+        mapInput(reader.move.y, reader.look.x, reader.look.y, deltaSeconds);
       }
 
       const focused = document.activeElement;
@@ -166,7 +179,7 @@ export function useGamepadMenu(
       document.removeEventListener('visibilitychange', resetInput);
       clearAction();
     };
-  }, [enabled, root]);
+  }, [enabled, root, mapStickInput]);
 
   return buttonCount;
 }

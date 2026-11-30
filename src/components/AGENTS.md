@@ -26,7 +26,7 @@ Read this guide for `src/App.tsx` and `src/components/`. For world objects or ph
 - `PackingModal.tsx`: starting equipment selection (lazy-loaded).
 - `BackpackStatusDrawer.tsx`: inventory and player status/actions (lazy-loaded).
 - `SleepAndHearthModals.tsx`: sleep preview/selection and campfire actions (lazy-loaded).
-- `FullMapModal.tsx`: expanded navigation map; `CollapseOverlay.tsx`: collapse presentation (lazy-loaded).
+- `FullMapModal.tsx`: expanded navigation map with mouse and controller transforms. The menu reader sends left-stick zoom and right-stick pan only to the active map dialog. `CollapseOverlay.tsx`: collapse presentation (lazy-loaded).
 - `SoundscapeDiagnosticsOverlay.tsx`: F9 diagnostics, auditioning, and config reload (lazy-loaded).
 - `DebugConsoleOverlay.tsx`, `DebugOverlayHud.tsx`: F8 debug inspector HUD and console (lazy-loaded). The Perf tab records focused captures during active play with the panel closed, exposes the Bog reflections switch for comparison runs, and exposes Water GPU Simulation toggles, CPU timing (`waterSimMs`) and active 3D splash particle counts, test ripple/obstacle triggers, and the live GPU PIP texture overlay (`waterSimulationDebug.ts`).
 - `LazyChunkBoundary.tsx`: React error boundary and Suspense fallback for lazy chunks. Module fetch failures offer a page reload so stale tabs can load the current build.
