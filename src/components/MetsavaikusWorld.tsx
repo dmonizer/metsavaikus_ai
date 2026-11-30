@@ -59,6 +59,14 @@ import {
 } from '../world/minimapMath';
 import { createWorldTextures, WorldTextures } from '../world/proceduralTextures';
 import {
+  createWaterSimulation,
+  type WaterSimulationController,
+} from '../world/waterSimulation';
+import {
+  createWaterSimulationDebugOverlay,
+  type WaterSimulationDebugOverlay,
+} from '../world/waterSimulationDebug';
+import {
   AmbientShelter,
   SoundEngine,
 } from '../world/soundEngine';
@@ -549,6 +557,15 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       onSyncHudAndSnapshot: syncHudAndSnapshot,
     });
 
+    let waterSim: WaterSimulationController | null = createWaterSimulation({
+      renderer,
+      initialTier: qualityCtrl.governor.getProfile().tier,
+      isSoftwareGl: gpu.isSoftwareGl,
+      isLowPowerGpu: gpu.isLowPowerGpu,
+    });
+    let waterSimDebug: WaterSimulationDebugOverlay | null =
+      createWaterSimulationDebugOverlay(waterSim.uniforms);
+
     const debugCtrl = new DebugController({
       scene,
       worldSeed,
@@ -584,6 +601,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       getTerrainMgr: () => terrainMgr,
       getVegetation: () => vegetation,
       getMinimap: () => minimap,
+      getWaterSim: () => waterSim,
       onUpdatePropCircleColliders: (colliders) => {
         propCircleColliders = colliders;
       },
@@ -1554,6 +1572,11 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
           propsMs += performance.now() - propsStart;
         }
 
+        if (waterSim) {
+          waterSim.setQualityTier(qualityProfile.tier);
+          waterSim.step(player.pos.x, player.pos.z, dt);
+        }
+
         if (propsCtx?.needsLightShadowUpdate()) renderer.shadowMap.needsUpdate = true;
 
         if (!gpu.isSoftwareGl && weatherSky.isSunCastingShadow) {
@@ -1670,6 +1693,9 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       renderMainView(renderer, scene, camera, reflected);
       const tr1 = performance.now();
       probe?.endRender();
+      if (waterSimDebug && debugCtrl.waterDebugMode !== 'off') {
+        waterSimDebug.render(renderer, debugCtrl.waterDebugMode);
+      }
       renderer.domElement.dataset.ready = 'true';
       renderer.domElement.dataset.drawCalls = String(renderer.info.render.calls);
       renderer.domElement.dataset.triangles = String(renderer.info.render.triangles);
@@ -1958,6 +1984,10 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       weatherSky.dispose();
       propsCtx?.dispose();
       propsCtx = null;
+      waterSimDebug?.dispose();
+      waterSimDebug = null;
+      waterSim?.dispose();
+      waterSim = null;
       minimap?.dispose();
       minimap = null;
       textures?.dispose();

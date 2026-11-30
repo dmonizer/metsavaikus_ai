@@ -9,6 +9,7 @@ import {
   DebugSnapshot,
   DebugTargetHit,
   TeleportLocation,
+  WaterDebugMode,
 } from '../../game/debugTypes';
 import {
   addItemToInventory,
@@ -49,6 +50,7 @@ import type { FogOfWarMap, MinimapRenderer } from '../../world/minimapMath';
 import type { SoundEngine, SpatialAmbienceStats, SpatialAudioEvent, SpatialClipKind } from '../../world/soundEngine';
 import { saveSoundscapeSnapshotToStorage, SimulatorSoundscape } from '../../world/soundscapeAdapter';
 import type { TerrainChunkManager } from '../../world/terrainChunkManager';
+import type { WaterSimulationController } from '../../world/waterSimulation';
 import {
   distToRoadDetail,
   getActiveBlueprint,
@@ -176,6 +178,7 @@ export interface DebugControllerDeps {
   getTerrainMgr: () => TerrainChunkManager | null;
   getVegetation: () => WorldVegetationSystem | null;
   getMinimap: () => MinimapRenderer | null;
+  getWaterSim: () => WaterSimulationController | null;
   onUpdatePropCircleColliders: (colliders: CircleCollider[]) => void;
   onFinishInventoryChange: (beforePublish?: () => void) => void;
   onSyncHudAndSnapshot: () => void;
@@ -281,6 +284,7 @@ export class DebugController {
   replayProbe: ReplayProbe | null = null;
   readonly perfCapture: PerfCapture;
   perfReflectionsEnabled = true;
+  waterDebugMode: WaterDebugMode = 'off';
 
   private nextDebugEventId = 1;
   private readonly inspectRaycaster = new THREE.Raycaster();
@@ -719,6 +723,23 @@ export class DebugController {
       perf: this.buildPerfSnapshot(),
       perfCapture: this.perfCapture.getStatus(),
       perfReflectionsEnabled: this.perfReflectionsEnabled,
+      waterDebugMode: this.waterDebugMode,
+      waterSim: (() => {
+        const sim = this.deps.getWaterSim();
+        if (!sim) return null;
+        const st = sim.getStatus();
+        return {
+          enabled: st.enabled,
+          gpuSupported: st.gpuSupported,
+          resolution: st.resolution,
+          span: st.span,
+          cellSize: st.cellSize,
+          activeImpulses: st.activeImpulses,
+          activeObstacles: st.activeObstacles,
+          hasStreamFlow: st.hasStreamFlow,
+          testObstacleActive: sim.getTestObstacle() !== null,
+        };
+      })(),
       teleportLocations: this.getTeleportLocations(),
     };
   }
@@ -1029,6 +1050,41 @@ export class DebugController {
       dumpPerfCaptureText: () => this.perfCapture.dumpText(),
       setPerfReflectionsEnabled: (enabled) => {
         if (!this.perfCapture.active) this.perfReflectionsEnabled = enabled;
+      },
+      setWaterSimEnabled: (enabled) => {
+        const sim = this.deps.getWaterSim();
+        if (!sim) return;
+        sim.setEnabled(enabled);
+        this.pushDebugEvent('debug', 'debug.water_sim', enabled ? 'Water GPU sim enabled' : 'Water GPU sim disabled');
+      },
+      setWaterDebugMode: (mode) => {
+        this.waterDebugMode = mode;
+        this.pushDebugEvent('debug', 'debug.water_view', `Water debug PIP: ${mode}`);
+      },
+      triggerTestWaterRipple: () => {
+        const sim = this.deps.getWaterSim();
+        if (!sim) return;
+        const { player } = this.deps;
+        const target = this.pickedHit?.point;
+        const tx = target ? target.x : player.pos.x - Math.sin(player.yaw) * 2.2;
+        const tz = target ? target.z : player.pos.z - Math.cos(player.yaw) * 2.2;
+        sim.pushImpulse({ x: tx, z: tz, radius: 0.42, strength: -0.9, foam: 0.85 });
+        this.pushDebugEvent('debug', 'debug.water_ripple', `Test ripple at (${tx.toFixed(1)}, ${tz.toFixed(1)})`);
+      },
+      toggleTestWaterObstacle: () => {
+        const sim = this.deps.getWaterSim();
+        if (!sim) return;
+        if (sim.getTestObstacle()) {
+          sim.setTestObstacle(null);
+          this.pushDebugEvent('debug', 'debug.water_obstacle', 'Test water obstacle removed');
+        } else {
+          const { player } = this.deps;
+          const target = this.pickedHit?.point;
+          const tx = target ? target.x : player.pos.x - Math.sin(player.yaw) * 2.4;
+          const tz = target ? target.z : player.pos.z - Math.cos(player.yaw) * 2.4;
+          sim.setTestObstacle({ x: tx, z: tz, radius: 0.35, submerged: 1.0 });
+          this.pushDebugEvent('debug', 'debug.water_obstacle', `Test water obstacle placed at (${tx.toFixed(1)}, ${tz.toFixed(1)})`);
+        }
       },
     };
   }

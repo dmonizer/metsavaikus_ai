@@ -25,6 +25,7 @@ import {
   DebugEventSource,
   DebugSnapshot,
   SpawnCategory,
+  WaterDebugMode,
 } from '../game/debugTypes';
 import { ITEM_CATALOG, ItemId, WaterQuality } from '../game/itemCatalog';
 import { PERF_CAPTURE_SECONDS } from '../game/perfCapture';
@@ -1277,6 +1278,78 @@ export const DebugConsoleOverlay: React.FC<DebugConsoleOverlayProps> = ({
                 <p role="status" className="text-[11px] text-amber-300">{t('perf.copyFailed')}</p>
               )}
             </div>
+
+            {snapshot.waterSim && (
+              <div className="rounded-md bg-[#0f1712] border border-white/10 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9eb39d]">
+                    Water GPU Simulation
+                  </div>
+                  <div className="font-mono text-[10.5px] text-[#b8cbb7] tabular-nums">
+                    {snapshot.waterSim.enabled
+                      ? `${snapshot.waterSim.resolution}×${snapshot.waterSim.resolution} / ${snapshot.waterSim.span}m (${(snapshot.waterSim.cellSize * 100).toFixed(2)}cm) · obs=${snapshot.waterSim.activeObstacles} · imp=${snapshot.waterSim.activeImpulses}${snapshot.waterSim.hasStreamFlow ? ' · stream' : ''}`
+                      : snapshot.waterSim.gpuSupported
+                        ? 'Disabled'
+                        : 'Unsupported (fallback)'}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-[#b8cbb7]">
+                    <input
+                      type="checkbox"
+                      checked={snapshot.waterSim.enabled}
+                      disabled={!snapshot.waterSim.gpuSupported}
+                      onChange={event => actions.setWaterSimEnabled(event.currentTarget.checked)}
+                      data-testid="water-sim-toggle"
+                      className="accent-emerald-500"
+                    />
+                    GPU Water Sim
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => actions.triggerTestWaterRipple()}
+                    disabled={!snapshot.waterSim.enabled}
+                    data-testid="water-sim-test-ripple"
+                    className="px-2.5 py-1 rounded bg-sky-700/75 hover:bg-sky-600/80 border border-sky-300/20 text-[11px] cursor-pointer disabled:opacity-45 disabled:cursor-default"
+                  >
+                    Drop Test Ripple
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => actions.toggleTestWaterObstacle()}
+                    disabled={!snapshot.waterSim.enabled}
+                    data-testid="water-sim-test-obstacle"
+                    className={`px-2.5 py-1 rounded border text-[11px] cursor-pointer disabled:opacity-45 disabled:cursor-default ${
+                      snapshot.waterSim.testObstacleActive
+                        ? 'bg-amber-600/80 hover:bg-amber-500/80 border-amber-300/30 text-white'
+                        : 'bg-[#1d2e23] hover:bg-[#2a4233] border-white/12 text-[#d8e6d7]'
+                    }`}
+                  >
+                    {snapshot.waterSim.testObstacleActive ? 'Remove Test Obstacle' : 'Place Test Obstacle'}
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-[10px] uppercase tracking-wider text-[#9eb39d] mr-1">
+                    PIP View:
+                  </span>
+                  {(['off', 'height', 'normals', 'obstacles', 'foam', 'velocity'] as WaterDebugMode[]).map(mode => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => actions.setWaterDebugMode(mode)}
+                      data-testid={`water-debug-mode-${mode}`}
+                      className={`px-2 py-0.5 rounded text-[10.5px] font-mono cursor-pointer border ${
+                        snapshot.waterDebugMode === mode
+                          ? 'bg-emerald-600/80 border-emerald-300/35 text-white'
+                          : 'bg-[#16221b] hover:bg-[#1f3126] border-white/10 text-[#b8cbb7]'
+                      }`}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {perf ? (
               <>

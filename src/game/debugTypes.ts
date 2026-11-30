@@ -203,6 +203,20 @@ export interface TeleportLocation {
   z: number;
 }
 
+export type WaterDebugMode = 'off' | 'height' | 'normals' | 'obstacles' | 'foam' | 'velocity';
+
+export interface WaterSimDebugSnapshot {
+  enabled: boolean;
+  gpuSupported: boolean;
+  resolution: number;
+  span: number;
+  cellSize: number;
+  activeImpulses: number;
+  activeObstacles: number;
+  hasStreamFlow: boolean;
+  testObstacleActive: boolean;
+}
+
 export interface DebugSnapshot {
   simDay: number;
   hourOfDay: number;
@@ -236,6 +250,8 @@ export interface DebugSnapshot {
   perf: DebugPerfSnapshot | null;
   perfCapture: PerfCaptureStatus;
   perfReflectionsEnabled: boolean;
+  waterDebugMode: WaterDebugMode;
+  waterSim: WaterSimDebugSnapshot | null;
   teleportLocations: TeleportLocation[];
 }
 
@@ -302,4 +318,8 @@ export interface DebugActions {
   stopPerfCapture: () => void;
   dumpPerfCaptureText: () => string;
   setPerfReflectionsEnabled: (enabled: boolean) => void;
+  setWaterSimEnabled: (enabled: boolean) => void;
+  setWaterDebugMode: (mode: WaterDebugMode) => void;
+  triggerTestWaterRipple: () => void;
+  toggleTestWaterObstacle: () => void;
 }
