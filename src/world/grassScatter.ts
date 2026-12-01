@@ -1,3 +1,10 @@
+import {
+  FOREST_TRACK_CENTER_MAX,
+  ROAD_STYLES,
+  resolveRoadKind,
+  type RoadKind,
+} from './roadStyles';
+
 export interface TileSamplePoint {
   lx: number;
   lz: number;
@@ -152,19 +159,64 @@ export function buildDeterministicShuffle(count: number, seed: number): Uint32Ar
   return order;
 }
 
-/**
- * Computes organic feathered grass & undergrowth acceptance along road/trail verges
- * instead of a sharp razor-straight cutoff line.
- */
 export function computeRoadVergeCoverage(
   distToRoad: number,
-  isTrail: boolean,
+  roadKindOrIsTrail: RoadKind | boolean,
   edgeJitterSigned: number,
   randRoll: number,
-  tallLayer = false
+  tallLayer = false,
+  medianPatch = 0.5
 ): RoadVergeResult {
-  const inner = (isTrail ? 1.2 : 1.95) + edgeJitterSigned * 0.42;
-  const outer = (isTrail ? 2.25 : 3.55) + edgeJitterSigned * 0.52;
+  const kind = resolveRoadKind(roadKindOrIsTrail);
+
+  if (kind === 'forest_track') {
+    const centerOuter = FOREST_TRACK_CENTER_MAX + edgeJitterSigned * 0.1;
+    if (distToRoad < centerOuter) {
+      if (tallLayer || medianPatch <= 0.42) {
+        return { keep: false, heightScale: 0 };
+      }
+      const patchT = clamp01((medianPatch - 0.42) / 0.36);
+      const patchSmooth = patchT * patchT * (3 - 2 * patchT);
+      const edgeTaper = 1 - smoothstep01((distToRoad - 0.22) / 0.26);
+      const prob = patchSmooth * edgeTaper * 0.78;
+      if (randRoll > prob) {
+        return { keep: false, heightScale: 0 };
+      }
+      return {
+        keep: true,
+        heightScale: 0.32 + patchSmooth * 0.34,
+      };
+    }
+
+    const inner = (tallLayer ? 1.45 : 1.18) + edgeJitterSigned * 0.28;
+    const outer = (tallLayer ? 2.65 : 2.2) + edgeJitterSigned * 0.42;
+    if (distToRoad < inner) {
+      return { keep: false, heightScale: 0 };
+    }
+    if (distToRoad >= outer) {
+      return { keep: true, heightScale: 1 };
+    }
+    const t = (distToRoad - inner) / Math.max(0.1, outer - inner);
+    const smooth = t * t * (3 - 2 * t);
+    const prob = tallLayer ? smooth * 0.62 : 0.16 + smooth * 0.84;
+    if (randRoll > prob) {
+      return { keep: false, heightScale: 0 };
+    }
+    return {
+      keep: true,
+      heightScale: tallLayer ? 0.55 + smooth * 0.45 : 0.44 + smooth * 0.56,
+    };
+  }
+
+  const inner =
+    kind === 'single_track'
+      ? (tallLayer ? 0.72 : 0.44) + edgeJitterSigned * 0.16
+      : (tallLayer ? 3.45 : 3.15) + edgeJitterSigned * 0.42;
+  const outer =
+    kind === 'single_track'
+      ? (tallLayer ? 1.65 : 1.12) + edgeJitterSigned * 0.24
+      : (tallLayer ? 5.05 : 4.45) + edgeJitterSigned * 0.52;
+
   if (distToRoad < inner) {
     return { keep: false, heightScale: 0 };
   }
@@ -183,18 +235,63 @@ export function computeRoadVergeCoverage(
   };
 }
 
-/**
- * Softer road/trail verge feathering for short ground-hugging filler grass & creeping moss
- * so shoulders transition organically from gravel into mossy short turf before taller grass begins.
- */
 export function computeRoadVergeFillerCoverage(
   distToRoad: number,
-  isTrail: boolean,
+  roadKindOrIsTrail: RoadKind | boolean,
   edgeJitterSigned: number,
-  randRoll: number
+  randRoll: number,
+  medianPatch = 0.5
 ): RoadVergeResult {
-  const inner = (isTrail ? 0.92 : 1.62) + edgeJitterSigned * 0.48;
-  const outer = (isTrail ? 2.15 : 3.35) + edgeJitterSigned * 0.58;
+  const kind = resolveRoadKind(roadKindOrIsTrail);
+
+  if (kind === 'forest_track') {
+    const centerOuter = FOREST_TRACK_CENTER_MAX + 0.04 + edgeJitterSigned * 0.1;
+    if (distToRoad < centerOuter) {
+      if (medianPatch <= 0.34) {
+        return { keep: false, heightScale: 0 };
+      }
+      const patchT = clamp01((medianPatch - 0.34) / 0.38);
+      const patchSmooth = patchT * patchT * (3 - 2 * patchT);
+      const edgeTaper = 1 - smoothstep01((distToRoad - 0.26) / 0.26);
+      const prob = patchSmooth * edgeTaper * 0.88;
+      if (randRoll > prob) {
+        return { keep: false, heightScale: 0 };
+      }
+      return {
+        keep: true,
+        heightScale: 0.38 + patchSmooth * 0.42,
+      };
+    }
+
+    const inner = 1.12 + edgeJitterSigned * 0.26;
+    const outer = 2.05 + edgeJitterSigned * 0.4;
+    if (distToRoad < inner) {
+      return { keep: false, heightScale: 0 };
+    }
+    if (distToRoad >= outer) {
+      return { keep: true, heightScale: 1 };
+    }
+    const t = (distToRoad - inner) / Math.max(0.1, outer - inner);
+    const smooth = t * t * (3 - 2 * t);
+    const prob = 0.2 + smooth * 0.8;
+    if (randRoll > prob) {
+      return { keep: false, heightScale: 0 };
+    }
+    return {
+      keep: true,
+      heightScale: 0.38 + smooth * 0.62,
+    };
+  }
+
+  const inner =
+    kind === 'single_track'
+      ? 0.38 + edgeJitterSigned * 0.14
+      : 3.0 + edgeJitterSigned * 0.42;
+  const outer =
+    kind === 'single_track'
+      ? 0.94 + edgeJitterSigned * 0.24
+      : 4.1 + edgeJitterSigned * 0.52;
+
   if (distToRoad < inner) {
     return { keep: false, heightScale: 0 };
   }
@@ -235,7 +332,7 @@ export function computeOpennessFactor(
   villageDist: number,
   villageClearingRadius: number,
   roadDist: number,
-  isTrail: boolean,
+  roadKindOrIsTrail: RoadKind | boolean,
   swampFactor: number,
   islandMask: number,
   gladeNoise = 0
@@ -247,14 +344,11 @@ export function computeOpennessFactor(
     openness = Math.max(openness, smoothstep01(t));
   }
 
-  if (isTrail) {
-    if (roadDist < 5.2) {
-      const t = 1 - (roadDist - 2.6) / 2.6;
-      openness = Math.max(openness, smoothstep01(t) * 0.72);
-    }
-  } else if (roadDist < 10.2) {
-    const t = 1 - (roadDist - 5.6) / 4.6;
-    openness = Math.max(openness, smoothstep01(t));
+  const roadStyle = ROAD_STYLES[resolveRoadKind(roadKindOrIsTrail)];
+  if (roadDist < roadStyle.opennessOuter) {
+    const span = Math.max(0.5, roadStyle.opennessOuter - roadStyle.opennessInner);
+    const t = 1 - (roadDist - roadStyle.opennessInner) / span;
+    openness = Math.max(openness, smoothstep01(t) * roadStyle.opennessPeak);
   }
 
   if (swampFactor > 0.25) {

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { MushroomSpecies } from '../../game/gameLogic';
 import { ITEM_CATALOG, ItemId, MUSHROOM_TO_ITEM_ID } from '../../game/itemCatalog';
 import { getItemName, t } from '../../i18n/i18n';
+import { ROAD_STYLES } from '../roadStyles';
 import {
   SWAMP_WATER_Y,
   canPlaceStoneAt,
@@ -524,15 +525,16 @@ export function createDynamicPropsSystem(
   for (let i = 0; i < 55; i++) {
     const lx = (ctx.rand() - 0.5) * 920;
     const lz = (ctx.rand() - 0.5) * 920;
-    if (getSwampFactor(lx, lz) < 0.32 && distToRoadDetail(lx, lz).dist > 4.2) {
+    const stumpRoad = distToRoadDetail(lx, lz, bp);
+    if (getSwampFactor(lx, lz) < 0.32 && stumpRoad.dist > ROAD_STYLES[stumpRoad.kind].propClearance) {
       spawnLyingStump(lx, lz);
     }
   }
   for (let i = 0; i < 48; i++) {
     const sx = (ctx.rand() - 0.5) * 900;
     const sz = (ctx.rand() - 0.5) * 900;
-    // STRICT INVARIANT: peat bog has NO stones — fieldstones only spawn in dry forest
-    if (canPlaceStoneAt(sx, sz, bp) && distToRoadDetail(sx, sz).dist > 3.5) {
+    const stoneRoad = distToRoadDetail(sx, sz, bp);
+    if (canPlaceStoneAt(sx, sz, bp) && stoneRoad.dist > ROAD_STYLES[stoneRoad.kind].propClearance) {
       spawnStone(sx, sz);
     }
   }

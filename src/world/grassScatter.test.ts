@@ -94,25 +94,41 @@ test('buildDeterministicShuffle eliminates row/column striping when slicing pref
   assert.ok(Math.abs(evenCols - oddCols) <= 28, `Expected balanced even/odd cols, got ${evenCols} vs ${oddCols}`);
 });
 
-test('computeRoadVergeCoverage feathers road shoulders and keeps tall undergrowth sparser near verges', () => {
-  const onRoad = computeRoadVergeCoverage(0.8, false, 0, 0.05);
-  assert.equal(onRoad.keep, false);
+test('computeRoadVergeCoverage feathers gravel road, 2-rut forest track, and narrow single track', () => {
+  assert.equal(computeRoadVergeCoverage(0.8, 'gravel_road', 0, 0.05).keep, false);
+  assert.equal(computeRoadVergeCoverage(2.5, 'gravel_road', 0, 0.05).keep, false);
 
-  const shoulderShort = computeRoadVergeCoverage(2.5, false, 0, 0.25);
-  assert.equal(shoulderShort.keep, true);
-  assert.ok(shoulderShort.heightScale > 0.4 && shoulderShort.heightScale < 0.95);
+  const gravelShoulder = computeRoadVergeCoverage(3.65, 'gravel_road', 0, 0.25);
+  assert.equal(gravelShoulder.keep, true);
+  assert.ok(gravelShoulder.heightScale > 0.4 && gravelShoulder.heightScale < 0.95);
 
-  const openMeadow = computeRoadVergeCoverage(6.0, false, 0, 0.99);
+  const openMeadow = computeRoadVergeCoverage(6.0, 'gravel_road', 0, 0.99);
   assert.equal(openMeadow.keep, true);
   assert.equal(openMeadow.heightScale, 1);
 
-  const tallVergeBlocked = computeRoadVergeCoverage(2.3, false, 0, 0.5, true);
-  assert.equal(tallVergeBlocked.keep, false);
+  assert.equal(computeRoadVergeCoverage(3.7, 'gravel_road', 0, 0.5, true).keep, false);
 
-  // Filler short grass & moss feather slightly closer to the shoulder than medium grass
-  const fillerRoadEdge = computeRoadVergeFillerCoverage(1.85, false, 0, 0.2);
-  assert.equal(fillerRoadEdge.keep, true);
-  assert.ok(fillerRoadEdge.heightScale >= 0.38 && fillerRoadEdge.heightScale < 0.85);
+  const fillerGravelEdge = computeRoadVergeFillerCoverage(3.25, 'gravel_road', 0, 0.2);
+  assert.equal(fillerGravelEdge.keep, true);
+  assert.ok(fillerGravelEdge.heightScale >= 0.38 && fillerGravelEdge.heightScale < 0.85);
+
+  assert.equal(computeRoadVergeCoverage(0.8, 'forest_track', 0, 0.01, false, 0.9).keep, false);
+  assert.equal(computeRoadVergeFillerCoverage(0.8, 'forest_track', 0, 0.01, 0.9).keep, false);
+
+  const centerPatchyGrass = computeRoadVergeCoverage(0.12, 'forest_track', 0, 0.2, false, 0.85);
+  assert.equal(centerPatchyGrass.keep, true);
+  assert.ok(centerPatchyGrass.heightScale > 0.3 && centerPatchyGrass.heightScale < 0.75);
+  assert.equal(computeRoadVergeCoverage(0.12, 'forest_track', 0, 0.05, false, 0.15).keep, false);
+  assert.equal(computeRoadVergeCoverage(0.12, 'forest_track', 0, 0.05, true, 0.95).keep, false);
+
+  const centerPatchyFiller = computeRoadVergeFillerCoverage(0.12, 'forest_track', 0, 0.2, 0.85);
+  assert.equal(centerPatchyFiller.keep, true);
+  assert.equal(computeRoadVergeFillerCoverage(0.12, 'forest_track', 0, 0.05, 0.15).keep, false);
+
+  assert.equal(computeRoadVergeCoverage(0.2, 'single_track', 0, 0.01).keep, false);
+  const singleEdgeFiller = computeRoadVergeFillerCoverage(0.55, 'single_track', 0, 0.2);
+  assert.equal(singleEdgeFiller.keep, true);
+  assert.equal(computeRoadVergeCoverage(1.2, 'single_track', 0, 0.99).heightScale, 1);
 });
 
 test('Grass and tall undergrowth scale helpers produce wide randomized height diversity in open areas', () => {

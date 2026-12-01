@@ -11,6 +11,11 @@ import {
   WorldBlueprint,
 } from './worldBlueprint';
 import {
+  FOREST_TRACK_RUT_OFFSET,
+  ROAD_STYLES,
+  type RoadKind,
+} from './roadStyles';
+import {
   clamp01,
   evaluateBaseDryLandFromNoise,
   evaluateBogPoolMask,
@@ -24,6 +29,8 @@ import {
   WORLD_HALF,
   WORLD_SIZE,
 } from './terrainRelief';
+
+export type { RoadKind };
 
 export {
   clamp01,
@@ -106,12 +113,9 @@ function getGridCell(grid: UniformSpatialGrid, x: number, z: number): Int32Array
 export interface RoadDistanceInfo {
   dist: number;
   isTrail: boolean;
+  kind: RoadKind;
 }
 
-/**
- * O(1) spatial-grid accelerated road & trail distance query.
- * Exact within ~18m of trails and ~24m of gravel roads; returns { dist: 999, isTrail: false } elsewhere.
- */
 export function distToRoadDetail(
   x: number,
   z: number,
@@ -119,44 +123,62 @@ export function distToRoadDetail(
 ): RoadDistanceInfo {
   const cell = getGridCell(bp.roadGrid, x, z);
   if (!cell || cell.length === 0) {
-    return { dist: 999, isTrail: false };
+    return { dist: 999, isTrail: false, kind: 'gravel_road' };
   }
 
-  let minMain = 999;
-  let minTrail = 999;
+  let minGravel = 999;
+  let minTrack = 999;
+  let minSingle = 999;
   const segs = bp.roadSegments;
 
   for (let i = 0; i < cell.length; i++) {
     const seg = segs[cell[i]];
-    if (seg.isTrail) {
+    if (seg.kind === 'gravel_road') {
       if (
-        x < seg.minX - minTrail ||
-        x > seg.maxX + minTrail ||
-        z < seg.minZ - minTrail ||
-        z > seg.maxZ + minTrail
+        x < seg.minX - minGravel ||
+        x > seg.maxX + minGravel ||
+        z < seg.minZ - minGravel ||
+        z > seg.maxZ + minGravel
       ) {
         continue;
       }
       const d = pointToSegmentDistance(x, z, seg.ax, seg.az, seg.bx, seg.bz);
-      if (d < minTrail) minTrail = d;
+      if (d < minGravel) minGravel = d;
+    } else if (seg.kind === 'forest_track') {
+      if (
+        x < seg.minX - minTrack ||
+        x > seg.maxX + minTrack ||
+        z < seg.minZ - minTrack ||
+        z > seg.maxZ + minTrack
+      ) {
+        continue;
+      }
+      const d = pointToSegmentDistance(x, z, seg.ax, seg.az, seg.bx, seg.bz);
+      if (d < minTrack) minTrack = d;
     } else {
       if (
-        x < seg.minX - minMain ||
-        x > seg.maxX + minMain ||
-        z < seg.minZ - minMain ||
-        z > seg.maxZ + minMain
+        x < seg.minX - minSingle ||
+        x > seg.maxX + minSingle ||
+        z < seg.minZ - minSingle ||
+        z > seg.maxZ + minSingle
       ) {
         continue;
       }
       const d = pointToSegmentDistance(x, z, seg.ax, seg.az, seg.bx, seg.bz);
-      if (d < minMain) minMain = d;
+      if (d < minSingle) minSingle = d;
     }
   }
 
-  if (minMain <= minTrail + 0.5) {
-    return { dist: minMain, isTrail: false };
+  if (minGravel <= 3.6 || (minGravel <= minTrack + 1.2 && minGravel <= minSingle + 2.0)) {
+    return { dist: minGravel, isTrail: false, kind: 'gravel_road' };
   }
-  return { dist: minTrail, isTrail: true };
+  if (minTrack <= 1.85 || minTrack <= minSingle + 0.7) {
+    return { dist: minTrack, isTrail: true, kind: 'forest_track' };
+  }
+  if (minSingle < 999) {
+    return { dist: minSingle, isTrail: true, kind: 'single_track' };
+  }
+  return { dist: 999, isTrail: false, kind: 'gravel_road' };
 }
 
 export function distToRoad(x: number, z: number, bp: WorldBlueprint = activeBlueprint): number {
@@ -475,14 +497,13 @@ export function evaluateTerrainFromNoise(
   // 1. Dry-land rolling forest + Estonian moraine hills (20-40m relief)
   let h = evaluateBaseDryLandFromNoise(x, z, nBase4, nDetail2, bp.hillMassifs, rawBog);
 
-  // Fast O(1) road cell lookup without heap allocation when cell is empty
   let roadDist = 999;
-  let roadIsTrail = false;
+  let roadKind: RoadKind = 'gravel_road';
   const roadCell = getGridCell(bp.roadGrid, x, z);
   if (roadCell && roadCell.length > 0) {
     const roadInfo = distToRoadDetail(x, z, bp);
     roadDist = roadInfo.dist;
-    roadIsTrail = roadInfo.isTrail;
+    roadKind = roadInfo.kind;
   }
 
   // 2. Large flat peat bog plain + localized bog lake systems (laugastik) + varying-size bog islands
@@ -559,8 +580,8 @@ export function evaluateTerrainFromNoise(
       const bankSpan = 3.8;
       const bankOuter = st.halfWidth + bankSpan;
       if (st.dist < bankOuter) {
-        // Protect road & trail decks whenever a stream crosses under them through a drainage pipe
-        const roadDeckHalf = roadIsTrail ? 2.15 : 3.55;
+        const roadStyle = ROAD_STYLES[roadKind];
+        const roadDeckHalf = roadStyle.culvertDeckHalf;
         const roadShoulderOuter = roadDeckHalf + 1.95;
         const culvertMask =
           roadDist < roadShoulderOuter ? 1 - smoothstep(roadDeckHalf, roadShoulderOuter, roadDist) : 0;
@@ -602,10 +623,9 @@ export function evaluateTerrainFromNoise(
           }
         }
 
-        // Maintain dry earth/gravel embankment cover above the drainage pipe across the road deck
         if (culvertMask > 0.02 && st.dist < st.halfWidth + 2.4) {
           const alongRoadCover = 1 - smoothstep(st.halfWidth + 0.4, st.halfWidth + 2.4, st.dist);
-          const minCoverY = st.waterY + (roadIsTrail ? 0.56 : 0.78);
+          const minCoverY = st.waterY + roadStyle.culvertMinCover;
           if (h < minCoverY) {
             h = h + (minCoverY - h) * culvertMask * alongRoadCover;
           }
@@ -639,12 +659,24 @@ export function evaluateTerrainFromNoise(
     }
   }
 
-  // 6. Gentle road crown smoothing (never lets gravel road drown in low spots)
-  if (!roadIsTrail && roadDist < 8.5) {
-    const tRoad = 1 - smoothstep(2.6, 8.5, roadDist);
-    const minRoadY = SWAMP_WATER_Y + 0.75;
+  if (roadKind === 'gravel_road' && roadDist < 8.5) {
+    const tRoad = 1 - smoothstep(2.9, 8.5, roadDist);
+    const minRoadY = SWAMP_WATER_Y + 0.78;
     if (h < minRoadY) {
       h = h * (1 - tRoad) + minRoadY * tRoad;
+    }
+    const crownProfile = 1 - smoothstep(0.0, 3.2, roadDist);
+    h += crownProfile * 0.07;
+    if (rawBog < 0.08 && h > SWAMP_WATER_Y + 0.95 && roadDist > 3.2 && roadDist < 5.7) {
+      const ditchDelta = (roadDist - 4.45) / 1.15;
+      const ditchMask = Math.max(0, 1 - ditchDelta * ditchDelta);
+      h -= ditchMask * ditchMask * 0.085;
+    }
+  } else if (roadKind === 'forest_track' && roadDist < 1.65 && rawBog < 0.08 && h > SWAMP_WATER_Y + 0.45) {
+    const rutDelta = Math.abs(roadDist - FOREST_TRACK_RUT_OFFSET);
+    if (rutDelta < 0.36) {
+      const rutMask = 1 - smoothstep(0.0, 0.36, rutDelta);
+      h -= rutMask * 0.045;
     }
   }
 
@@ -892,8 +924,9 @@ export function getBiomeInfo(
   if (swamp > 0.42) return { id: 'swamp', label: 'Kõrgesoo raba' };
 
   const roadInfo = distToRoadDetail(x, z, bp);
-  if (roadInfo.dist < 4.5) {
-    return { id: 'road', label: roadInfo.isTrail ? 'Metsarada' : 'Kruusatee' };
+  const roadStyle = ROAD_STYLES[roadInfo.kind];
+  if (roadInfo.dist < roadStyle.biomeRadius) {
+    return { id: 'road', label: roadStyle.biomeLabel };
   }
 
   const lake = getLakeSampleAt(x, z, bp);

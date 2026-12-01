@@ -2322,6 +2322,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
             forestTex: loadedTextures.terrainForestTex,
             meadowTex: loadedTextures.terrainMeadowTex,
             roadTex: loadedTextures.terrainRoadTex,
+            trackTex: loadedTextures.terrainTrackTex,
             mossTex: loadedTextures.mossCarpetTex,
           }
         );

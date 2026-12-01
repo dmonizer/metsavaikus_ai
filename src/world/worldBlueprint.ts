@@ -1,4 +1,5 @@
 import { createSeededRandom } from './seededRandom';
+import { ROAD_STYLES, type RoadKind } from './roadStyles';
 import {
   BogLobeBlueprint,
   BogPoolBlueprint,
@@ -15,6 +16,8 @@ import {
   fbm,
   smoothstep,
 } from './terrainRelief';
+
+export type { RoadKind };
 
 export type HutDecayState = 'intact' | 'sagging' | 'roofless' | 'ruins';
 
@@ -163,7 +166,6 @@ export interface StreamPointBlueprint {
 export interface StreamCulvertBlueprint {
   x: number;
   z: number;
-  /** Unit vector along stream centerline passing through the pipe. */
   flowX: number;
   flowZ: number;
   waterY: number;
@@ -171,6 +173,7 @@ export interface StreamCulvertBlueprint {
   pipeRadius: number;
   pipeLength: number;
   isTrail: boolean;
+  roadKind: RoadKind;
 }
 
 export const STREAM_SAMPLE_MARGIN = 4.5;
@@ -198,8 +201,8 @@ export interface RoadSegmentBlueprint {
   az: number;
   bx: number;
   bz: number;
+  kind: RoadKind;
   isTrail: boolean;
-  /** True for primary trunk/branch main-road segments (used for roadCenterX & navigation). */
   isMainRoad?: boolean;
   minX: number;
   maxX: number;
@@ -354,17 +357,18 @@ function makeRoadSegment(
   az: number,
   bx: number,
   bz: number,
-  isTrail: boolean,
-  isMainRoad = false
+  kind: RoadKind
 ): RoadSegmentBlueprint {
-  const pad = isTrail ? 6 : 10;
+  const style = ROAD_STYLES[kind];
+  const pad = style.segmentBoundsPad;
   return {
     ax,
     az,
     bx,
     bz,
-    isTrail,
-    isMainRoad,
+    kind,
+    isTrail: style.isTrail,
+    isMainRoad: kind === 'gravel_road',
     minX: Math.min(ax, bx) - pad,
     maxX: Math.max(ax, bx) + pad,
     minZ: Math.min(az, bz) - pad,
@@ -1154,26 +1158,39 @@ function distToRoadSegments(
   x: number,
   z: number,
   roadSegments: readonly RoadSegmentBlueprint[]
-): { dist: number; isTrail: boolean } {
-  let bestDist = Infinity;
-  let bestTrail = true;
+): { dist: number; isTrail: boolean; kind: RoadKind } {
+  let minGravel = Infinity;
+  let minTrack = Infinity;
+  let minSingle = Infinity;
   for (let i = 0; i < roadSegments.length; i++) {
     const s = roadSegments[i];
-    const pad = Math.min(bestDist, 14);
+    const currentMin = s.kind === 'gravel_road' ? minGravel : s.kind === 'forest_track' ? minTrack : minSingle;
+    const pad = Math.min(currentMin, 14);
     if (x < s.minX - pad || x > s.maxX + pad || z < s.minZ - pad || z > s.maxZ + pad) continue;
     const d = distToSegment2D(x, z, s.ax, s.az, s.bx, s.bz);
-    if (d < bestDist) {
-      bestDist = d;
-      bestTrail = s.isTrail;
+    if (s.kind === 'gravel_road') {
+      if (d < minGravel) minGravel = d;
+    } else if (s.kind === 'forest_track') {
+      if (d < minTrack) minTrack = d;
+    } else if (d < minSingle) {
+      minSingle = d;
     }
   }
-  return { dist: bestDist, isTrail: bestTrail };
+  if (minGravel <= 3.6 || (minGravel <= minTrack + 1.2 && minGravel <= minSingle + 2.0)) {
+    return { dist: minGravel, isTrail: false, kind: 'gravel_road' };
+  }
+  if (minTrack <= 1.85 || minTrack <= minSingle + 0.7) {
+    return { dist: minTrack, isTrail: true, kind: 'forest_track' };
+  }
+  return { dist: minSingle, isTrail: true, kind: 'single_track' };
 }
 
-/**
- * Detects any place where a stream crosses a road or forest trail and records a
- * drainage pipe (culvert) specification so terrain, water, and 3D pipe geometry agree.
- */
+function roadKindPriority(kind: RoadKind): number {
+  if (kind === 'gravel_road') return 2;
+  if (kind === 'forest_track') return 1;
+  return 0;
+}
+
 function populateStreamCulverts(
   streams: readonly StreamBlueprint[],
   roadSegments: readonly RoadSegmentBlueprint[],
@@ -1189,7 +1206,6 @@ function populateStreamCulverts(
     const pts = st.points;
     if (pts.length < 2) continue;
 
-    // Sample stream centerline every ~1.2m and group contiguous road/trail crossing runs
     interface CrossingHit {
       x: number;
       z: number;
@@ -1197,27 +1213,26 @@ function populateStreamCulverts(
       flowX: number;
       flowZ: number;
       roadDist: number;
-      isTrail: boolean;
+      roadKind: RoadKind;
     }
     let currentRun: CrossingHit[] = [];
 
     const flushRun = (): void => {
       if (currentRun.length === 0) return;
-      // Pick the sample closest to the exact road centerline inside this crossing run
       let best = currentRun[0];
-      let hasMainRoad = !best.isTrail;
+      let highestKind: RoadKind = best.roadKind;
       for (let i = 1; i < currentRun.length; i++) {
         const c = currentRun[i];
-        if (!c.isTrail) hasMainRoad = true;
+        if (roadKindPriority(c.roadKind) > roadKindPriority(highestKind)) {
+          highestKind = c.roadKind;
+        }
         if (c.roadDist < best.roadDist) best = c;
       }
-      const isTrail = !hasMainRoad;
-      const pipeRadius = isTrail ? 0.27 : 0.35;
-      const pipeLength = isTrail ? 5.2 : 8.4;
+      const style = ROAD_STYLES[highestKind];
       const baseGround = sampleBaseDryTerrain(best.x, best.z, hills, bogLobes, bogBounds);
-      const roadY = Math.max(baseGround, best.waterY + pipeRadius * 2 + (isTrail ? 0.16 : 0.28));
+      const coverAllowance = highestKind === 'gravel_road' ? 0.28 : 0.16;
+      const roadY = Math.max(baseGround, best.waterY + style.culvertPipeRadius * 2 + coverAllowance);
 
-      // Avoid duplicate culverts within 12m along the same stream
       const tooClose = st.culverts.some((c) => Math.hypot(c.x - best.x, c.z - best.z) < 12);
       if (!tooClose) {
         st.culverts.push({
@@ -1227,9 +1242,10 @@ function populateStreamCulverts(
           flowZ: best.flowZ,
           waterY: best.waterY,
           roadY,
-          pipeRadius,
-          pipeLength,
-          isTrail,
+          pipeRadius: style.culvertPipeRadius,
+          pipeLength: style.culvertPipeLength,
+          isTrail: style.isTrail,
+          roadKind: highestKind,
         });
       }
       currentRun = [];
@@ -1243,15 +1259,14 @@ function populateStreamCulverts(
       for (let k = 0; k < steps; k++) {
         const t = k / steps;
         const progress = (i + t) / (pts.length - 1);
-        // Never build a road culvert inside the lake mouth itself
-        if (progress > 0.90) {
+        if (progress > 0.9) {
           flushRun();
           continue;
         }
         const px = a.x + (b.x - a.x) * t;
         const pz = a.z + (b.z - a.z) * t;
         const r = distToRoadSegments(px, pz, roadSegments);
-        const threshold = r.isTrail ? 2.45 : 4.05;
+        const threshold = ROAD_STYLES[r.kind].culvertThreshold;
         if (r.dist < threshold) {
           let fx = a.flowX + (b.flowX - a.flowX) * t;
           let fz = a.flowZ + (b.flowZ - a.flowZ) * t;
@@ -1265,7 +1280,7 @@ function populateStreamCulverts(
             flowX: fx,
             flowZ: fz,
             roadDist: r.dist,
-            isTrail: r.isTrail,
+            roadKind: r.kind,
           });
         } else {
           flushRun();
@@ -1851,14 +1866,15 @@ function generateRoadNetwork(
   }
 
   const roadSegments: RoadSegmentBlueprint[] = [];
-  for (const spine of rawSpines) {
+  for (let spineIdx = 0; spineIdx < rawSpines.length; spineIdx++) {
+    const spine = rawSpines[spineIdx];
+    const spineKind: RoadKind = spineIdx === 0 ? 'gravel_road' : 'forest_track';
     for (let i = 0; i < spine.length - 1; i++) {
-      // Skip any accidental jump across bog
       const mx = (spine[i].x + spine[i + 1].x) * 0.5;
       const mz = (spine[i].z + spine[i + 1].z) * 0.5;
       if (evaluateRawBogMask(mx, mz, bogLobes, bogBounds) > 0.25) continue;
       roadSegments.push(
-        makeRoadSegment(spine[i].x, spine[i].z, spine[i + 1].x, spine[i + 1].z, false, true)
+        makeRoadSegment(spine[i].x, spine[i].z, spine[i + 1].x, spine[i + 1].z, spineKind)
       );
     }
   }
@@ -2006,15 +2022,65 @@ function generateVillages(
     };
   };
 
-  const connectHouseTrail = (hx: number, hz: number): void => {
+  const appendCurvedConnector = (
+    startX: number,
+    startZ: number,
+    midX: number,
+    midZ: number,
+    endX: number,
+    endZ: number,
+    kind: RoadKind
+  ): void => {
+    const span = Math.hypot(endX - startX, endZ - startZ);
+    const dx = (endX - startX) / Math.max(1, span);
+    const dz = (endZ - startZ) / Math.max(1, span);
+    const perpX = -dz;
+    const perpZ = dx;
+    const waveSign = Math.sin(startX * 0.031 + endZ * 0.027) >= 0 ? 1 : -1;
+    const wiggle = kind === 'single_track' ? Math.min(8.5, span * 0.085) : Math.min(5.5, span * 0.045);
+
+    const anchors =
+      span > 46
+        ? [
+            { x: startX, z: startZ },
+            {
+              x: startX * 0.72 + midX * 0.28 + perpX * wiggle * waveSign,
+              z: startZ * 0.72 + midZ * 0.28 + perpZ * wiggle * waveSign,
+            },
+            { x: midX, z: midZ },
+            {
+              x: midX * 0.28 + endX * 0.72 - perpX * wiggle * 0.85 * waveSign,
+              z: midZ * 0.28 + endZ * 0.72 - perpZ * wiggle * 0.85 * waveSign,
+            },
+            { x: endX, z: endZ },
+          ]
+        : [
+            { x: startX, z: startZ },
+            { x: midX + perpX * wiggle * 0.45 * waveSign, z: midZ + perpZ * wiggle * 0.45 * waveSign },
+            { x: endX, z: endZ },
+          ];
+
+    const stepsPerSpan = kind === 'single_track' ? 4 : 3;
+    const smooth = subdivideCatmullRom(anchors, stepsPerSpan);
+    for (let i = 0; i < smooth.length - 1; i++) {
+      const a = smooth[i];
+      const b = smooth[i + 1];
+      const sx = (a.x + b.x) * 0.5;
+      const sz = (a.z + b.z) * 0.5;
+      if (evaluateRawBogMask(sx, sz, bogLobes, bogBounds) > 0.2) continue;
+      if (isInsideAnyLake(sx, sz, lakes, 4)) continue;
+      roadSegments.push(makeRoadSegment(a.x, a.z, b.x, b.z, kind));
+    }
+  };
+
+  const connectHouseTrail = (hx: number, hz: number, kind: RoadKind): void => {
     const nearest = nearestPointOnSegments(hx, hz, roadSegments, false);
     if (nearest.dist < 18 || nearest.dist > 260) return;
     const mx = (hx + nearest.x) * 0.5 + randRange(rng, -10, 10);
     const mz = (hz + nearest.z) * 0.5 + randRange(rng, -10, 10);
     if (evaluateRawBogMask(mx, mz, bogLobes, bogBounds) > 0.15) return;
     if (isInsideAnyLake(mx, mz, lakes, 6)) return;
-    roadSegments.push(makeRoadSegment(nearest.x, nearest.z, mx, mz, true, false));
-    roadSegments.push(makeRoadSegment(mx, mz, hx, hz, true, false));
+    appendCurvedConnector(nearest.x, nearest.z, mx, mz, hx, hz, kind);
   };
 
   // Shuffle non-starter village names
@@ -2132,7 +2198,7 @@ function generateVillages(
       )
     );
     allHousePositions.push({ x: anchorX, z: anchorZ, villageIdx: vIdx });
-    connectHouseTrail(anchorX, anchorZ);
+    connectHouseTrail(anchorX, anchorZ, 'forest_track');
 
     // Additional houses (1..4 more), each strictly >= 100m from every other house in the same village
     const HOUSE_ROLE_LABELS = ['Kõrvaltalu', 'Saunamaja', 'Ait', 'Metsatalu'];
@@ -2178,7 +2244,7 @@ function generateVillages(
         )
       );
       allHousePositions.push({ x: hx, z: hz, villageIdx: vIdx });
-      connectHouseTrail(hx, hz);
+      connectHouseTrail(hx, hz, 'single_track');
     }
 
     const anchorFlattenH = buildings[0].flattenHeight;
@@ -2335,9 +2401,42 @@ function generateBoardwalkLinks(
     }
   }
 
-  // Connect trailhead to nearest road with a dirt trail (staying outside deep bog)
-  if (Math.hypot(trailheadX - bestRoadPt.x, trailheadZ - bestRoadPt.z) < 260) {
-    roadSegments.push(makeRoadSegment(bestRoadPt.x, bestRoadPt.z, trailheadX, trailheadZ, true, false));
+  const trailheadSpan = Math.hypot(trailheadX - bestRoadPt.x, trailheadZ - bestRoadPt.z);
+  if (trailheadSpan >= 4 && trailheadSpan < 260) {
+    const dirX = (trailheadX - bestRoadPt.x) / trailheadSpan;
+    const dirZ = (trailheadZ - bestRoadPt.z) / trailheadSpan;
+    const perpX = -dirZ;
+    const perpZ = dirX;
+    const wobble = Math.min(7, trailheadSpan * 0.08);
+    const anchors =
+      trailheadSpan > 34
+        ? [
+            { x: bestRoadPt.x, z: bestRoadPt.z },
+            {
+              x: bestRoadPt.x + dirX * trailheadSpan * 0.33 + perpX * wobble,
+              z: bestRoadPt.z + dirZ * trailheadSpan * 0.33 + perpZ * wobble,
+            },
+            {
+              x: bestRoadPt.x + dirX * trailheadSpan * 0.67 - perpX * wobble * 0.8,
+              z: bestRoadPt.z + dirZ * trailheadSpan * 0.67 - perpZ * wobble * 0.8,
+            },
+            { x: trailheadX, z: trailheadZ },
+          ]
+        : [
+            { x: bestRoadPt.x, z: bestRoadPt.z },
+            {
+              x: (bestRoadPt.x + trailheadX) * 0.5 + perpX * wobble * 0.5,
+              z: (bestRoadPt.z + trailheadZ) * 0.5 + perpZ * wobble * 0.5,
+            },
+            { x: trailheadX, z: trailheadZ },
+          ];
+    const smooth = subdivideCatmullRom(anchors, 4);
+    for (let i = 0; i < smooth.length - 1; i++) {
+      const a = smooth[i];
+      const b = smooth[i + 1];
+      if (evaluateRawBogMask((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, bogLobes, bogBounds) > 0.28) continue;
+      roadSegments.push(makeRoadSegment(a.x, a.z, b.x, b.z, 'single_track'));
+    }
   }
 
   // Boardwalk from trailhead to first island, then chain 2-3 nearby islands (prioritizing hut islands)
@@ -2382,10 +2481,117 @@ function generateBoardwalkLinks(
   return boardwalkLinks;
 }
 
+function generateWoodlandTracksAndFootpaths(
+  seed: number,
+  rng: () => number,
+  bogLobes: readonly BogLobeBlueprint[],
+  bogBounds: WorldBounds2D,
+  lakes: readonly LakeBlueprint[],
+  streams: readonly StreamBlueprint[],
+  villages: readonly VillageBlueprint[],
+  roadSegments: RoadSegmentBlueprint[]
+): void {
+  const housePositions: Array<{ x: number; z: number }> = [];
+  for (const v of villages) {
+    for (const b of v.buildings) {
+      housePositions.push({ x: v.x + b.offsetX, z: v.z + b.offsetZ });
+    }
+  }
+
+  const isDryTrackPoint = (x: number, z: number, minHouseDist: number): boolean => {
+    if (Math.abs(x) > WORLD_HALF - 58 || Math.abs(z) > WORLD_HALF - 58) return false;
+    if (seed === 2026 && Math.hypot(x + 100, z + 100) < 34) return false;
+    if (evaluateRawBogMask(x, z, bogLobes, bogBounds) > 0.14) return false;
+    if (isInsideAnyLake(x, z, lakes, 10)) return false;
+    if (minDistToStreams(x, z, streams) < 7.5) return false;
+    for (let i = 0; i < housePositions.length; i++) {
+      if (Math.hypot(x - housePositions[i].x, z - housePositions[i].z) < minHouseDist) return false;
+    }
+    return true;
+  };
+
+  const trySpawnBranch = (
+    sourcePool: readonly RoadSegmentBlueprint[],
+    kind: RoadKind,
+    minLength: number,
+    maxLength: number,
+    anchorCount: number,
+    maxTurnRad: number,
+    minHouseDist: number
+  ): boolean => {
+    if (sourcePool.length === 0) return false;
+    for (let attempt = 0; attempt < 36; attempt++) {
+      const seg = sourcePool[Math.floor(rng() * sourcePool.length)];
+      const t = randRange(rng, 0.2, 0.8);
+      const startX = seg.ax + (seg.bx - seg.ax) * t;
+      const startZ = seg.az + (seg.bz - seg.az) * t;
+      if (evaluateRawBogMask(startX, startZ, bogLobes, bogBounds) > 0.1) continue;
+
+      const segDx = seg.bx - seg.ax;
+      const segDz = seg.bz - seg.az;
+      const baseAngle = Math.atan2(segDz, segDx);
+      const side = rng() < 0.5 ? 1 : -1;
+      let heading = baseAngle + side * randRange(rng, Math.PI * 0.34, Math.PI * 0.66);
+
+      const totalLength = randRange(rng, minLength, maxLength);
+      const stepLength = totalLength / anchorCount;
+      const anchors: Array<{ x: number; z: number }> = [{ x: startX, z: startZ }];
+      let curX = startX;
+      let curZ = startZ;
+      let valid = true;
+
+      for (let s = 0; s < anchorCount; s++) {
+        heading += randRange(rng, -maxTurnRad, maxTurnRad);
+        const nextX = curX + Math.cos(heading) * stepLength;
+        const nextZ = curZ + Math.sin(heading) * stepLength;
+        const midX = (curX + nextX) * 0.5;
+        const midZ = (curZ + nextZ) * 0.5;
+        if (!isDryTrackPoint(nextX, nextZ, minHouseDist) || !isDryTrackPoint(midX, midZ, minHouseDist)) {
+          valid = false;
+          break;
+        }
+        anchors.push({ x: nextX, z: nextZ });
+        curX = nextX;
+        curZ = nextZ;
+      }
+
+      if (!valid) continue;
+
+      const smooth = subdivideCatmullRom(anchors, kind === 'single_track' ? 4 : 3);
+      let pathClear = true;
+      for (let i = 1; i < smooth.length; i++) {
+        const pt = smooth[i];
+        if (!isDryTrackPoint(pt.x, pt.z, minHouseDist * 0.82)) {
+          pathClear = false;
+          break;
+        }
+      }
+      if (!pathClear) continue;
+
+      for (let i = 0; i < smooth.length - 1; i++) {
+        roadSegments.push(makeRoadSegment(smooth[i].x, smooth[i].z, smooth[i + 1].x, smooth[i + 1].z, kind));
+      }
+      return true;
+    }
+    return false;
+  };
+
+  const gravelPool = roadSegments.filter((s) => s.kind === 'gravel_road');
+  const targetForestTracks = 2;
+  for (let i = 0; i < targetForestTracks; i++) {
+    trySpawnBranch(gravelPool, 'forest_track', 85, 165, 4, 0.38, 22);
+  }
+
+  const singleSourcePool = roadSegments.filter((s) => s.kind !== 'single_track');
+  const targetSingleTracks = 3;
+  for (let i = 0; i < targetSingleTracks; i++) {
+    trySpawnBranch(singleSourcePool, 'single_track', 60, 130, 5, 0.62, 18);
+  }
+}
+
 export function createWorldBlueprint(seed: number): WorldBlueprint {
   const rng = createSeededRandom(seed, 0x9e3779b9);
 
-  // 1. Large organic peat bog (>= 1/3 of the 1200x1200m map)
   const {
     bogLobes,
     bogBounds,
@@ -2396,19 +2602,11 @@ export function createWorldBlueprint(seed: number): WorldBlueprint {
     sectorAngle,
   } = generateLargePeatBog(seed, rng);
 
-  // 2. Bog lake systems (laugastik) inside the flat bog plain
   const bogPools = generateBogLakeSystems(rng, bogLobes, bogBounds);
-
-  // 3. Varying-size bog islands (only larger islands have hut probability > 0)
   const swampIslands = generateSwampIslands(rng, bogLobes, bogBounds, bogPools);
-
-  // 4. Estonian hills (20-40m relief above water) on dry land
   const hillMassifs = generateEstonianHills(rng, bogLobes, bogBounds);
-
-  // 5. Non-bog freshwater lakes in dry-land valleys
   const lakes = generateFreshwaterLakes(seed, rng, hillMassifs, bogLobes, bogBounds);
 
-  // 6. Variable road network & dry spawn on the main gravel road
   const {
     roadShape,
     roadSegments,
@@ -2423,7 +2621,6 @@ export function createWorldBlueprint(seed: number): WorldBlueprint {
     roadPhase2,
   } = generateRoadNetwork(seed, rng, sectorAngle, bogCenterX, bogCenterZ, bogLobes, bogBounds, lakes);
 
-  // 7. Meandering downhill streams from higher hills into lakes or bog (strongly avoiding roads)
   const streamRng = createSeededRandom((Math.imul(seed | 0, 2654435761) + 1013904223) >>> 0);
   const streams = generateDownhillStreams(
     seed,
@@ -2435,7 +2632,6 @@ export function createWorldBlueprint(seed: number): WorldBlueprint {
     roadSegments
   );
 
-  // 8. 3-6 villages with 1-5 houses each, separated by >= 100m, in varied decay states
   const villages = generateVillages(
     seed,
     rng,
@@ -2449,10 +2645,6 @@ export function createWorldBlueprint(seed: number): WorldBlueprint {
     roadSegments
   );
 
-  // Detect any rare stream-under-road / trail crossings (including village spurs) to place drainage pipes
-  populateStreamCulverts(streams, roadSegments, hillMassifs, bogLobes, bogBounds);
-
-  // 9. Bog boardwalk links connecting trailhead -> bog islands
   const boardwalkLinks = generateBoardwalkLinks(
     bogCenterX,
     bogCenterZ,
@@ -2462,7 +2654,20 @@ export function createWorldBlueprint(seed: number): WorldBlueprint {
     roadSegments
   );
 
-  // 10. 4-6 random abandoned decrepit forest huts with NO trails leading to them
+  const trackRng = createSeededRandom((Math.imul(seed | 0, 1597334677) + 374761393) >>> 0);
+  generateWoodlandTracksAndFootpaths(
+    seed,
+    trackRng,
+    bogLobes,
+    bogBounds,
+    lakes,
+    streams,
+    villages,
+    roadSegments
+  );
+
+  populateStreamCulverts(streams, roadSegments, hillMassifs, bogLobes, bogBounds);
+
   const forestHuts = generateAbandonedForestHuts(
     seed,
     rng,
@@ -2477,10 +2682,8 @@ export function createWorldBlueprint(seed: number): WorldBlueprint {
     roadSegments
   );
 
-  // 11. Reserved extensibility array for future large decrepit landmarks
   const majorStructures: MajorStructureSiteBlueprint[] = [];
 
-  // 12. Unified building pad list + O(1) spatial grids for roads and building pads
   const buildingPads: BuildingPadBlueprint[] = [];
   for (let vIdx = 0; vIdx < villages.length; vIdx++) {
     const v = villages[vIdx];
@@ -2533,7 +2736,7 @@ export function createWorldBlueprint(seed: number): WorldBlueprint {
     roadSegments.length,
     (idx) => {
       const s = roadSegments[idx];
-      const margin = s.isTrail ? 10 : 14;
+      const margin = ROAD_STYLES[s.kind].gridMargin;
       return {
         minX: s.minX - margin,
         maxX: s.maxX + margin,

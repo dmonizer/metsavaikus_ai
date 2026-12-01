@@ -13,6 +13,7 @@ import {
   shouldKeepMossCarpet,
   shouldKeepTallUndergrowth,
 } from '../grassScatter';
+import { evaluateForestTrackMedianPatch } from '../roadStyles';
 import { type ShelterGeometry, containsFootprint } from '../shelterGeometry';
 import {
   SWAMP_WATER_Y,
@@ -116,7 +117,8 @@ export function bakeGrassTile(
     const roadInfo = distToRoadDetail(px, pz, bp);
     const vergeJitter =
       (smoothNoise(px * 0.42, pz * 0.42) * 0.65 + smoothNoise(px * 1.15, pz * 1.15) * 0.35) * 2 - 1;
-    const verge = computeRoadVergeCoverage(roadInfo.dist, roadInfo.isTrail, vergeJitter, r4, false);
+    const medianPatch = roadInfo.kind === 'forest_track' ? evaluateForestTrackMedianPatch(px, pz) : 0.5;
+    const verge = computeRoadVergeCoverage(roadInfo.dist, roadInfo.kind, vergeJitter, r4, false, medianPatch);
     if (!verge.keep) continue;
 
     const surf = sampleTerrainSurface(px, pz, bp);
@@ -149,7 +151,7 @@ export function bakeGrassTile(
       nearVillage.dist,
       nearVillage.clearingRadius,
       roadInfo.dist,
-      roadInfo.isTrail,
+      roadInfo.kind,
       swamp,
       islandMask,
       gladeNoise
@@ -206,7 +208,8 @@ export function bakeGrassTile(
         smoothNoise(px * 1.25 - 1.7, pz * 1.25 + 4.2) * 0.35) *
         2 -
       1;
-    const verge = computeRoadVergeFillerCoverage(roadInfo.dist, roadInfo.isTrail, vergeJitter, r4);
+    const medianPatch = roadInfo.kind === 'forest_track' ? evaluateForestTrackMedianPatch(px, pz) : 0.5;
+    const verge = computeRoadVergeFillerCoverage(roadInfo.dist, roadInfo.kind, vergeJitter, r4, medianPatch);
     if (!verge.keep) continue;
 
     const surf = sampleTerrainSurface(px, pz, bp);
@@ -238,7 +241,7 @@ export function bakeGrassTile(
       nearVillage.dist,
       nearVillage.clearingRadius,
       roadInfo.dist,
-      roadInfo.isTrail,
+      roadInfo.kind,
       swamp,
       islandMask,
       gladeNoise
@@ -295,7 +298,8 @@ export function bakeGrassTile(
         smoothNoise(px * 1.1 + 3.8, pz * 1.1 - 5.1) * 0.35) *
         2 -
       1;
-    const verge = computeRoadVergeFillerCoverage(roadInfo.dist, roadInfo.isTrail, vergeJitter, r4);
+    const medianPatch = roadInfo.kind === 'forest_track' ? evaluateForestTrackMedianPatch(px, pz) : 0.5;
+    const verge = computeRoadVergeFillerCoverage(roadInfo.dist, roadInfo.kind, vergeJitter, r4, medianPatch);
     if (!verge.keep) continue;
 
     const surf = sampleTerrainSurface(px, pz, bp);
@@ -315,7 +319,7 @@ export function bakeGrassTile(
       nearVillage.dist,
       nearVillage.clearingRadius,
       roadInfo.dist,
-      roadInfo.isTrail,
+      roadInfo.kind,
       swamp,
       islandMask,
       gladeNoise
@@ -384,7 +388,7 @@ export function bakeGrassTile(
     const roadInfo = distToRoadDetail(px, pz, bp);
     const vergeJitter =
       (smoothNoise(px * 0.38, pz * 0.38) * 0.65 + smoothNoise(px * 1.05, pz * 1.05) * 0.35) * 2 - 1;
-    const verge = computeRoadVergeCoverage(roadInfo.dist, roadInfo.isTrail, vergeJitter, r4, true);
+    const verge = computeRoadVergeCoverage(roadInfo.dist, roadInfo.kind, vergeJitter, r4, true);
     if (!verge.keep) continue;
 
     const surf = sampleTerrainSurface(px, pz, bp);
@@ -422,7 +426,7 @@ export function bakeGrassTile(
       nearVillage.dist,
       nearVillage.clearingRadius,
       roadInfo.dist,
-      roadInfo.isTrail,
+      roadInfo.kind,
       swamp,
       islandMask,
       gladeNoise
@@ -432,7 +436,9 @@ export function bakeGrassTile(
       smoothNoise(px * 0.095 + 7.2, pz * 0.095 - 4.1) * 0.62 +
       smoothNoise(px * 0.25 - 2.5, pz * 0.25 + 9.4) * 0.38;
     if (!inSlowBrookSedge && !shouldKeepTallUndergrowth(openness, driftNoise, r1, r4)) continue;
-    if (roadInfo.dist < 4.6 && r2 > 0.48) continue;
+    const tallVergeThinDist =
+      roadInfo.kind === 'gravel_road' ? 5.6 : roadInfo.kind === 'forest_track' ? 3.2 : 1.8;
+    if (roadInfo.dist < tallVergeThinDist && r2 > 0.48) continue;
 
     if (py < minY) minY = py;
     if (py > maxY) maxY = py;

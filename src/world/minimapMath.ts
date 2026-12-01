@@ -417,30 +417,51 @@ export function createMinimapRenderer(
     bCtx.stroke();
   }
 
-  // Draw forest trails first, then main gravel roads on top (supports any road topology)
+  bCtx.save();
+  bCtx.setLineDash([4.2, 3.6]);
+  bCtx.strokeStyle = '#8b6d47';
+  bCtx.lineWidth = 1.9;
   for (const seg of bp.roadSegments) {
-    if (!seg.isTrail) continue;
+    if (seg.kind !== 'single_track') continue;
     const a = worldToBaseMapPixel(seg.ax, seg.az, BASE_MAP_PX);
     const b = worldToBaseMapPixel(seg.bx, seg.bz, BASE_MAP_PX);
-    bCtx.strokeStyle = '#b69c73';
-    bCtx.lineWidth = 3.4;
     bCtx.beginPath();
     bCtx.moveTo(a.px, a.pz);
     bCtx.lineTo(b.px, b.pz);
     bCtx.stroke();
   }
+  bCtx.restore();
+
   for (const seg of bp.roadSegments) {
-    if (seg.isTrail) continue;
+    if (seg.kind !== 'forest_track') continue;
     const a = worldToBaseMapPixel(seg.ax, seg.az, BASE_MAP_PX);
     const b = worldToBaseMapPixel(seg.bx, seg.bz, BASE_MAP_PX);
-    bCtx.strokeStyle = 'rgba(34, 28, 20, 0.42)';
-    bCtx.lineWidth = seg.isMainRoad ? 8.2 : 6.8;
+    bCtx.strokeStyle = 'rgba(44, 34, 22, 0.34)';
+    bCtx.lineWidth = 4.6;
     bCtx.beginPath();
     bCtx.moveTo(a.px, a.pz);
     bCtx.lineTo(b.px, b.pz);
     bCtx.stroke();
-    bCtx.strokeStyle = '#dcc598';
-    bCtx.lineWidth = seg.isMainRoad ? 6.2 : 4.8;
+    bCtx.strokeStyle = '#bfa274';
+    bCtx.lineWidth = 3.0;
+    bCtx.beginPath();
+    bCtx.moveTo(a.px, a.pz);
+    bCtx.lineTo(b.px, b.pz);
+    bCtx.stroke();
+  }
+
+  for (const seg of bp.roadSegments) {
+    if (seg.kind !== 'gravel_road') continue;
+    const a = worldToBaseMapPixel(seg.ax, seg.az, BASE_MAP_PX);
+    const b = worldToBaseMapPixel(seg.bx, seg.bz, BASE_MAP_PX);
+    bCtx.strokeStyle = 'rgba(34, 28, 20, 0.48)';
+    bCtx.lineWidth = 8.8;
+    bCtx.beginPath();
+    bCtx.moveTo(a.px, a.pz);
+    bCtx.lineTo(b.px, b.pz);
+    bCtx.stroke();
+    bCtx.strokeStyle = '#e2c892';
+    bCtx.lineWidth = 6.4;
     bCtx.beginPath();
     bCtx.moveTo(a.px, a.pz);
     bCtx.lineTo(b.px, b.pz);

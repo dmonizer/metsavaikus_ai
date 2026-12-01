@@ -216,19 +216,27 @@ export class ComputeEngine {
         let b = 0.032;
 
         const roadInfo = distToRoadDetail(x, z);
-        if (roadInfo.isTrail && roadInfo.dist < 2.2) {
-          const mix = clamp((roadInfo.dist - 1.05) / 1.15, 0, 1);
-          const trR = lerp(0.19, 0.13, nCol);
-          const trG = lerp(0.098, 0.068, nCol);
-          const trB = lerp(0.052, 0.036, nCol);
+        if (roadInfo.kind === 'single_track' && roadInfo.dist < 1.0) {
+          const mix = clamp((roadInfo.dist - 0.38) / 0.62, 0, 1);
+          const trR = lerp(0.17, 0.115, nCol);
+          const trG = lerp(0.102, 0.068, nCol);
+          const trB = lerp(0.052, 0.035, nCol);
           r = lerp(trR, 0.055, mix);
-          g = lerp(trG, 0.115, mix);
+          g = lerp(trG, 0.118, mix);
           b = lerp(trB, 0.032, mix);
-        } else if (roadInfo.dist < 3.4) {
-          const mix = clamp((roadInfo.dist - 2.0) / 1.4, 0, 1);
-          const grR = lerp(0.165, 0.115, nCol);
-          const grG = lerp(0.15, 0.105, nCol);
-          const grB = lerp(0.12, 0.08, nCol);
+        } else if (roadInfo.kind === 'forest_track' && roadInfo.dist < 2.05) {
+          const mix = clamp((roadInfo.dist - 1.15) / 0.9, 0, 1);
+          const trR = lerp(0.195, 0.145, nCol);
+          const trG = lerp(0.155, 0.112, nCol);
+          const trB = lerp(0.105, 0.072, nCol);
+          r = lerp(trR, 0.055, mix);
+          g = lerp(trG, 0.118, mix);
+          b = lerp(trB, 0.032, mix);
+        } else if (roadInfo.kind === 'gravel_road' && roadInfo.dist < 4.0) {
+          const mix = clamp((roadInfo.dist - 2.8) / 1.2, 0, 1);
+          const grR = lerp(0.22, 0.165, nCol);
+          const grG = lerp(0.185, 0.138, nCol);
+          const grB = lerp(0.125, 0.092, nCol);
           r = lerp(grR, 0.055, mix);
           g = lerp(grG, 0.118, mix);
           b = lerp(grB, 0.032, mix);

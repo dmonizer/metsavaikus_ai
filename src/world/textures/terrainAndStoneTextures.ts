@@ -8,6 +8,7 @@ export interface TerrainAndStoneTextures {
   terrainForestTex: THREE.CanvasTexture;
   terrainMeadowTex: THREE.CanvasTexture;
   terrainRoadTex: THREE.CanvasTexture;
+  terrainTrackTex: THREE.CanvasTexture;
   boulderGranite: THREE.CanvasTexture;
   boulderNormal: THREE.CanvasTexture;
   boulderMossCoat: THREE.CanvasTexture;
@@ -95,31 +96,109 @@ export function createTerrainAndStoneTextures(
     512,
     (ctx, w, h) => {
       const rand = seededRand(477);
-      ctx.drawImage(imgs.imgTrailNeedles, 0, 0, w, h);
-      ctx.fillStyle = 'rgba(136,128,114,0.44)';
+      ctx.fillStyle = '#bca178';
       ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 1800; i++) {
-        const px = rand() * w;
-        const py = rand() * h;
-        const r = 1.0 + rand() * 2.8;
-        const v = 98 + Math.floor(rand() * 92);
+      ctx.globalAlpha = 0.24;
+      ctx.drawImage(imgs.imgFieldstone, 0, 0, w, h);
+      ctx.globalAlpha = 0.16;
+      ctx.drawImage(imgs.imgTrailNeedles, 0, 0, w, h);
+      ctx.globalAlpha = 1.0;
+
+      for (let i = 0; i < 120; i++) {
+        const cx = rand() * w;
+        const cy = rand() * h;
+        const rx = 20 + rand() * 58;
+        const ry = 16 + rand() * 48;
         ctx.fillStyle =
-          rand() > 0.35
-            ? `rgba(${v},${v - 3},${v - 9},0.48)`
-            : `rgba(${Math.max(45, v - 50)},${Math.max(42, v - 54)},${Math.max(36, v - 58)},0.45)`;
+          rand() > 0.5 ? 'rgba(210,185,142,0.16)' : 'rgba(148,122,86,0.14)';
         ctx.beginPath();
-        ctx.ellipse(px, py, r * 1.25, r * 0.85, rand() * Math.PI, 0, Math.PI * 2);
+        ctx.ellipse(cx, cy, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
         ctx.fill();
       }
-      for (let i = 0; i < 140; i++) {
+
+      for (let i = 0; i < 5200; i++) {
+        const px = rand() * w;
+        const py = rand() * h;
+        const r = 0.75 + rand() * 2.35;
+        const roll = rand();
+        if (roll > 0.62) {
+          const v = 196 + Math.floor(rand() * 44);
+          ctx.fillStyle = `rgba(${v},${v - 12},${v - 30},0.62)`;
+        } else if (roll > 0.28) {
+          const v = 152 + Math.floor(rand() * 38);
+          ctx.fillStyle = `rgba(${v},${v - 18},${v - 42},0.56)`;
+        } else {
+          const v = 86 + Math.floor(rand() * 46);
+          ctx.fillStyle = `rgba(${v},${v - 8},${v - 20},0.52)`;
+        }
+        ctx.beginPath();
+        ctx.ellipse(px, py, r * 1.25, r * 0.8, rand() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (let i = 0; i < 650; i++) {
+        const px = rand() * w;
+        const py = rand() * h;
+        const r = 1.9 + rand() * 2.8;
+        const light = rand() > 0.4;
+        ctx.fillStyle = light ? 'rgba(222,208,182,0.58)' : 'rgba(112,96,74,0.52)';
+        ctx.beginPath();
+        ctx.ellipse(px, py, r * 1.2, r * 0.78, rand() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    { repeatX: 1, repeatY: 1, anisotropy: aniso }
+  );
+
+  const terrainTrackTex = makeCanvasTex(
+    512,
+    512,
+    (ctx, w, h) => {
+      const rand = seededRand(481);
+      ctx.drawImage(imgs.imgTrailNeedles, 0, 0, w, h);
+      ctx.fillStyle = 'rgba(156,130,98,0.44)';
+      ctx.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < 160; i++) {
+        const cx = rand() * w;
+        const cy = rand() * h;
+        const rx = 18 + rand() * 54;
+        const ry = 14 + rand() * 44;
+        ctx.fillStyle =
+          rand() > 0.45 ? 'rgba(182,158,126,0.22)' : 'rgba(104,78,52,0.20)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (let i = 0; i < 2400; i++) {
+        const px = rand() * w;
+        const py = rand() * h;
+        const r = 0.7 + rand() * 1.8;
+        const roll = rand();
+        if (roll > 0.58) {
+          const v = 164 + Math.floor(rand() * 48);
+          ctx.fillStyle = `rgba(${v},${v - 16},${v - 34},0.42)`;
+        } else {
+          const v = 88 + Math.floor(rand() * 42);
+          ctx.fillStyle = `rgba(${v},${v - 18},${v - 34},0.44)`;
+        }
+        ctx.beginPath();
+        ctx.ellipse(px, py, r * 1.18, r * 0.82, rand() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (let i = 0; i < 420; i++) {
         const x = rand() * w;
         const y = rand() * h;
         const a = rand() * Math.PI * 2;
-        ctx.strokeStyle = 'rgba(110,76,42,0.38)';
-        ctx.lineWidth = 1.1;
+        const len = 6 + rand() * 13;
+        ctx.strokeStyle =
+          rand() > 0.4 ? 'rgba(118,78,42,0.52)' : 'rgba(84,56,30,0.46)';
+        ctx.lineWidth = 0.9 + rand() * 0.7;
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.lineTo(x + Math.cos(a) * (8 + rand() * 12), y + Math.sin(a) * (8 + rand() * 12));
+        ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
         ctx.stroke();
       }
     },
@@ -365,6 +444,7 @@ export function createTerrainAndStoneTextures(
     terrainForestTex,
     terrainMeadowTex,
     terrainRoadTex,
+    terrainTrackTex,
     boulderGranite,
     boulderNormal,
     boulderMossCoat,

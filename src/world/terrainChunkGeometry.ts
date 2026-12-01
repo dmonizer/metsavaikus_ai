@@ -61,9 +61,15 @@ export function buildTerrainChunk(compute: ComputeEngine, { vcx, vcz, lod }: Ter
       uvs[vIdx * 2] = wx * 0.24;
       uvs[vIdx * 2 + 1] = wz * 0.24;
 
-      // Compute 4-biome splat weights: [road, meadow, forest, bog]
       const roadInfo = distToRoadDetail(wx, wz);
-      const roadW = clamp(1 - (roadInfo.dist - 1.35) / 2.25, 0, 1);
+      let roadW = 0;
+      if (roadInfo.kind === 'gravel_road') {
+        roadW = clamp(1 - (roadInfo.dist - 2.65) / 1.9, 0, 1);
+      } else if (roadInfo.kind === 'forest_track') {
+        roadW = clamp(1 - (roadInfo.dist - 1.05) / 1.35, 0, 1) * 0.68;
+      } else {
+        roadW = clamp(1 - (roadInfo.dist - 0.35) / 0.85, 0, 1) * 0.42;
+      }
 
       const isl = getNearestSwampIsland(wx, wz);
       const rawSwamp = getSwampFactor(wx, wz);

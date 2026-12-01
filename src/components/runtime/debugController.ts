@@ -51,6 +51,7 @@ import type { SoundEngine, SpatialAmbienceStats, SpatialAudioEvent, SpatialClipK
 import { saveSoundscapeSnapshotToStorage, SimulatorSoundscape } from '../../world/soundscapeAdapter';
 import type { TerrainChunkManager } from '../../world/terrainChunkManager';
 import type { WaterSimulationController } from '../../world/waterSimulation';
+import { ROAD_STYLES } from '../../world/roadStyles';
 import {
   distToRoadDetail,
   getActiveBlueprint,
@@ -349,7 +350,7 @@ export class DebugController {
     if (roadWeight > 0.02) {
       raw.push({
         id: 'road',
-        label: roadInfo.isTrail ? 'Trail' : 'Gravel Road',
+        label: ROAD_STYLES[roadInfo.kind].debugLabel,
         weight: roadWeight,
       });
     }

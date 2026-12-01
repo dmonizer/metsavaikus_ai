@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CircleCollider } from '../architectureAndProps';
 import { classifySpruceGrowthForm } from '../botanicalGeometry';
 import { computeOpennessFactor } from '../grassScatter';
+import { ROAD_STYLES } from '../roadStyles';
 import {
   CHUNK_SIZE,
   SWAMP_WATER_Y,
@@ -133,7 +134,8 @@ export function bakeVegetationChunk(
     const tx = minX + rand() * CHUNK_SIZE;
     const tz = minZ + rand() * CHUNK_SIZE;
     if (Math.abs(tx) > WORLD_HALF - 4 || Math.abs(tz) > WORLD_HALF - 4) continue;
-    if (distToRoadDetail(tx, tz).dist < 4.2) continue;
+    const roadInfo = distToRoadDetail(tx, tz, bp);
+    if (roadInfo.dist < ROAD_STYLES[roadInfo.kind].treeClearance) continue;
 
     const nearPad = getNearestBuildingPad(tx, tz, bp);
     if (nearPad.pad && nearPad.dist < nearPad.pad.clearingRadius * 0.72) continue;
@@ -189,13 +191,12 @@ export function bakeVegetationChunk(
       pine.push(rec);
       colliders.push({ x: tx, z: tz, r: 0.26 * s });
     } else {
-      const roadInfo = distToRoadDetail(tx, tz, bp);
       const gladeNoise = smoothNoise(tx * 0.048 + 3.1, tz * 0.048 - 2.7);
       const openness = computeOpennessFactor(
         nearV.dist,
         nearV.clearingRadius,
         roadInfo.dist,
-        roadInfo.isTrail,
+        roadInfo.kind,
         swamp,
         onIsland ? isl.islandMask : 0,
         gladeNoise
@@ -211,7 +212,8 @@ export function bakeVegetationChunk(
     const bx = minX + rand() * CHUNK_SIZE;
     const bz = minZ + rand() * CHUNK_SIZE;
     if (Math.abs(bx) > WORLD_HALF - 4 || Math.abs(bz) > WORLD_HALF - 4) continue;
-    if (distToRoadDetail(bx, bz).dist < 3.4) continue;
+    const bushRoad = distToRoadDetail(bx, bz, bp);
+    if (bushRoad.dist < ROAD_STYLES[bushRoad.kind].bushClearance) continue;
     const nearV = getDistanceToNearestVillage(bx, bz);
     if (nearV.village && nearV.dist < nearV.village.clearingRadius * 0.66) continue;
     if (isInsideBuilding(bx, bz)) continue;
@@ -275,7 +277,8 @@ export function bakeVegetationChunk(
     for (let i = 0; i < 24; i++) {
       const tx = minX + rand() * CHUNK_SIZE;
       const tz = minZ + rand() * CHUNK_SIZE;
-      if (distToRoadDetail(tx, tz).dist < 3.6) continue;
+      const thicketRoad = distToRoadDetail(tx, tz, bp);
+      if (thicketRoad.dist < ROAD_STYLES[thicketRoad.kind].treeClearance * 0.92) continue;
       const nearPad = getNearestBuildingPad(tx, tz, bp);
       if (nearPad.pad && nearPad.dist < nearPad.pad.clearingRadius * 0.7) continue;
       if (isInsideBuilding(tx, tz)) continue;
@@ -350,7 +353,8 @@ export function bakeVegetationChunk(
     const gx = minX + rand() * CHUNK_SIZE;
     const gz = minZ + rand() * CHUNK_SIZE;
     if (Math.abs(gx) > WORLD_HALF - 3 || Math.abs(gz) > WORLD_HALF - 3) continue;
-    if (distToRoadDetail(gx, gz).dist < 2.1) continue;
+    const underRoad = distToRoadDetail(gx, gz, bp);
+    if (underRoad.dist < ROAD_STYLES[underRoad.kind].understoryClearance) continue;
     if (isInsideBuilding(gx, gz)) continue;
 
     const gy = getTerrainHeight(gx, gz, bp);
@@ -433,7 +437,8 @@ export function bakeVegetationChunk(
   for (let i = 0; i < 4; i++) {
     const dx = minX + rand() * CHUNK_SIZE;
     const dz = minZ + rand() * CHUNK_SIZE;
-    if (distToRoadDetail(dx, dz).dist < 4.4) continue;
+    const logRoad = distToRoadDetail(dx, dz, bp);
+    if (logRoad.dist < ROAD_STYLES[logRoad.kind].propClearance) continue;
     if (isInsideBuilding(dx, dz)) continue;
     const nearPad = getNearestBuildingPad(dx, dz, bp);
     if (nearPad.pad && nearPad.dist < nearPad.pad.clearingRadius * 0.7) continue;
@@ -463,7 +468,8 @@ export function bakeVegetationChunk(
   for (let i = 0; i < 5; i++) {
     const bx = minX + rand() * CHUNK_SIZE;
     const bz = minZ + rand() * CHUNK_SIZE;
-    if (distToRoadDetail(bx, bz, bp).dist < 4.5) continue;
+    const boulderRoad = distToRoadDetail(bx, bz, bp);
+    if (boulderRoad.dist < ROAD_STYLES[boulderRoad.kind].propClearance) continue;
     if (isInsideBuilding(bx, bz)) continue;
     const nearPad = getNearestBuildingPad(bx, bz, bp);
     if (nearPad.pad && nearPad.dist < nearPad.pad.clearingRadius * 0.68) continue;

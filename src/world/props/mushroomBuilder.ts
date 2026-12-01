@@ -5,6 +5,7 @@ import { getMushroomCopy, t } from '../../i18n/i18n';
 import { sphereIntersectsFrustum } from '../forestFrustumCuller';
 import { PointSpatialIndex } from '../pointSpatialIndex';
 import { createSeededRandom } from '../seededRandom';
+import { ROAD_STYLES } from '../roadStyles';
 import {
   SWAMP_WATER_Y,
   WORLD_HALF,
@@ -725,9 +726,10 @@ export function createMushroomSystem(ctx: PropBuildContext): MushroomSystem {
     [gladeBaseX - 1.35, gladeBaseZ + 0.4, 'kuuseriisikas'],
   ];
   for (const [ox, oz, sp] of starterOffsets) {
+    const starterRoad = distToRoadDetail(ox, oz, bp);
     if (
       getDistanceToNearestVillage(ox, oz).dist >= 22 &&
-      distToRoadDetail(ox, oz).dist > 3.5 &&
+      starterRoad.dist > ROAD_STYLES[starterRoad.kind].propClearance &&
       isDryLandForPlanting(ox, oz, 0.25, 0.5, bp)
     ) {
       spawnMushroom(ox, oz, sp);
@@ -747,7 +749,8 @@ export function createMushroomSystem(ctx: PropBuildContext): MushroomSystem {
     if (nearV.dist < 36 && ctx.rand() < 0.96) continue;
     const isl = getNearestSwampIsland(mx, mz);
     if (getSwampFactor(mx, mz) > 0.28 && isl.islandMask < 0.4) continue;
-    if (distToRoadDetail(mx, mz).dist < 3.6) continue;
+    const mushroomRoad = distToRoadDetail(mx, mz, bp);
+    if (mushroomRoad.dist < ROAD_STYLES[mushroomRoad.kind].propClearance) continue;
     if (getTerrainHeight(mx, mz) < SWAMP_WATER_Y + 0.16) continue;
     if (getWaterSurfaceAt(mx, mz, bp).hasWater) continue;
 

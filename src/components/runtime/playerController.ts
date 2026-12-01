@@ -832,7 +832,10 @@ export class PlayerController {
         if (onBoardwalk) surf = 'wood';
         else if (waterState.isWadingWater) surf = 'water';
         else if (isSwampWading) surf = 'swamp';
-        else if (distToRoadDetail(this.pos.x, this.pos.z).dist < 3.3) surf = 'road';
+        else {
+          const roadInfo = distToRoadDetail(this.pos.x, this.pos.z);
+          if (!roadInfo.isTrail && roadInfo.dist < 3.3) surf = 'road';
+        }
         if (!sound.getSoundscapeEngine()) sound.playFootstep(surf);
       }
     }

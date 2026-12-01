@@ -479,6 +479,7 @@ const EN_DICT = {
   'weather.storm': 'Thunderstorm',
   'biome.swamp': 'Kõrgesoo raba (Peat Bog)',
   'biome.trail': 'Metsarada (Woodland Trail)',
+  'biome.track': 'Metsatee (Forest Track)',
   'biome.road': 'Kruusatee (Gravel Country Road)',
   'biome.thicket': 'Põlistihnik (Dense Forest Thicket)',
   'biome.forest': 'Eesti mets (Birch & Pine Forest)',
@@ -1081,6 +1082,7 @@ const ET_DICT: TranslationDict = {
   'weather.storm': 'Äikesetorm',
   'biome.swamp': 'Kõrgesoo raba',
   'biome.trail': 'Metsarada',
+  'biome.track': 'Metsatee',
   'biome.road': 'Kruusatee',
   'biome.thicket': 'Põlistihnik',
   'biome.forest': 'Eesti mets',
@@ -1697,6 +1699,9 @@ export function getLocalizedBiomeLabel(
   if (biomeId === 'thicket') return t('biome.thicket', undefined, lang);
   if (biomeId === 'forest') return t('biome.forest', undefined, lang);
   if (biomeId === 'road') {
+    if (rawLabel.includes('Metsatee') || rawLabel.includes('Forest Track')) {
+      return t('biome.track', undefined, lang);
+    }
     return rawLabel.includes('Metsarada') || rawLabel.includes('Trail')
       ? t('biome.trail', undefined, lang)
       : t('biome.road', undefined, lang);
