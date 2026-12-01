@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_ASSETS_PATH = join(REPO_ROOT, 'src/config/soundscape/assets.ts');
 const DEFAULT_SOUNDS_DIR = join(REPO_ROOT, 'src/assets/sounds');
+const DEFAULT_SEARCH_DIR = join(REPO_ROOT, 'src');
 
 export function probeAudioDurationSec(filePath) {
   const output = execFileSync(
@@ -214,9 +215,62 @@ function buildDurationInsertion(sourceText, objStart, objEnd, formattedDuration)
   };
 }
 
+function extractStringLiteralsFromCode(sourceText) {
+  const literals = new Set();
+  let i = 0;
+  while (i < sourceText.length) {
+    const ch = sourceText[i];
+    if (ch === '/' && (sourceText[i + 1] === '/' || sourceText[i + 1] === '*')) {
+      i = skipComment(sourceText, i);
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const end = skipString(sourceText, i);
+      if (ch !== '`') {
+        literals.add(sourceText.slice(i + 1, end - 1));
+      }
+      i = end;
+      continue;
+    }
+    i++;
+  }
+  return literals;
+}
+
+function collectReferencedStringLiterals(searchDir, excludedFilePath) {
+  const refs = new Set();
+  if (!searchDir || !existsSync(searchDir)) return refs;
+  const resolvedExcluded = resolve(excludedFilePath);
+  const codeExtRe = /\.(ts|tsx|js|mjs|cjs)$/;
+  const testFileRe = /\.test\.(ts|tsx|js|mjs|cjs)$/;
+
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'assets') {
+          continue;
+        }
+        walk(fullPath);
+        continue;
+      }
+      if (!codeExtRe.test(entry.name) || testFileRe.test(entry.name)) continue;
+      if (resolve(fullPath) === resolvedExcluded) continue;
+      const text = readFileSync(fullPath, 'utf8');
+      for (const lit of extractStringLiteralsFromCode(text)) {
+        refs.add(lit);
+      }
+    }
+  };
+
+  walk(searchDir);
+  return refs;
+}
+
 export function syncSoundscapeAssetDurations({
   assetsPath = DEFAULT_ASSETS_PATH,
   soundsDir = DEFAULT_SOUNDS_DIR,
+  searchDir = DEFAULT_SEARCH_DIR,
   dryRun = false,
   probeDuration = probeAudioDurationSec,
 } = {}) {
@@ -227,17 +281,24 @@ export function syncSoundscapeAssetDurations({
   }
 
   const objects = findTopLevelObjectLiterals(sourceText, arrayRange.start, arrayRange.end);
+  const referencedStrings = collectReferencedStringLiterals(searchDir, assetsPath);
   const edits = [];
   const updated = [];
   const missing = [];
+  const unused = [];
   const probeErrors = [];
   let checkedFileAssets = 0;
 
   for (const obj of objects) {
     const objText = sourceText.slice(obj.start, obj.end);
     const { id, file, procedural, hasDuration } = parseAssetObjectFields(objText);
+    const isProcedural = procedural || !file || file.startsWith('procedural:');
 
-    if (procedural || !file || file.startsWith('procedural:')) continue;
+    if (id && !referencedStrings.has(id)) {
+      unused.push({ id, file: file ?? '', procedural: isProcedural });
+    }
+
+    if (isProcedural) continue;
     checkedFileAssets++;
 
     const assetLabel = id ?? file;
@@ -278,6 +339,7 @@ export function syncSoundscapeAssetDurations({
     checkedFileAssets,
     updated,
     missing,
+    unused,
     probeErrors,
     wroteFile,
     nextText,
@@ -288,6 +350,7 @@ function parseCliArgs(argv) {
   const opts = {
     assetsPath: DEFAULT_ASSETS_PATH,
     soundsDir: DEFAULT_SOUNDS_DIR,
+    searchDir: DEFAULT_SEARCH_DIR,
     dryRun: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -298,9 +361,11 @@ function parseCliArgs(argv) {
       opts.assetsPath = resolve(argv[++i]);
     } else if (arg === '--sounds-dir' && argv[i + 1]) {
       opts.soundsDir = resolve(argv[++i]);
+    } else if (arg === '--search-dir' && argv[i + 1]) {
+      opts.searchDir = resolve(argv[++i]);
     } else if (arg === '--help' || arg === '-h') {
       console.log(
-        'Usage: node scripts/sync-soundscape-durations.mjs [--dry-run] [--assets <path>] [--sounds-dir <dir>]'
+        'Usage: node scripts/sync-soundscape-durations.mjs [--dry-run] [--assets <path>] [--sounds-dir <dir>] [--search-dir <dir>]'
       );
       process.exit(0);
     }
@@ -319,11 +384,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   for (const item of result.missing) {
     console.warn(`MISSING ${item.id}: ${item.file}`);
   }
+  for (const item of result.unused) {
+    console.warn(`UNUSED ${item.id}: ${item.file}`);
+  }
   for (const item of result.probeErrors) {
     console.warn(`PROBE_ERROR ${item.id}: ${item.file} (${item.message})`);
   }
 
   console.log(
-    `${tag}Checked ${result.checkedFileAssets} file assets: ${result.updated.length} updated, ${result.missing.length} missing.`
+    `${tag}Checked ${result.checkedFileAssets} file assets: ${result.updated.length} updated, ${result.missing.length} missing, ${result.unused.length} unused.`
   );
 }

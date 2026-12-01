@@ -10,11 +10,23 @@ test('syncSoundscapeAssetDurations fills missing durations for single-line and m
   t.after(() => rm(dir, { recursive: true, force: true }));
 
   const soundsDir = join(dir, 'sounds');
-  const assetsPath = join(dir, 'assets.ts');
+  const srcDir = join(dir, 'src');
+  const assetsPath = join(srcDir, 'assets.ts');
   await mkdir(join(soundsDir, 'ambience'), { recursive: true });
+  await mkdir(srcDir, { recursive: true });
   await writeFile(join(soundsDir, 'ambience', 'one.mp3'), 'stub');
   await writeFile(join(soundsDir, 'ambience', 'two.mp3'), 'stub');
   await writeFile(join(soundsDir, 'ambience', 'existing.mp3'), 'stub');
+  await writeFile(
+    join(srcDir, 'sounds.ts'),
+    `export const SOUNDS = [{ assets: [{ assetId: 'multi_missing_dur' }, { assetId: 'already_has_dur' }] }];\n// { assetId: 'single_missing_dur' }\n`,
+    'utf8'
+  );
+  await writeFile(
+    join(srcDir, 'sounds.test.ts'),
+    `const ignoredInTests = 'proc_item';\n`,
+    'utf8'
+  );
 
   const initial = `export const SOUNDSCAPE_ASSETS = [
   {
@@ -35,6 +47,7 @@ test('syncSoundscapeAssetDurations fills missing durations for single-line and m
   const res = syncSoundscapeAssetDurations({
     assetsPath,
     soundsDir,
+    searchDir: srcDir,
     probeDuration: (fullPath: string) => {
       probed.push(fullPath);
       return fullPath.endsWith('one.mp3') ? 4.5 : 19.8269391;
@@ -46,6 +59,10 @@ test('syncSoundscapeAssetDurations fills missing durations for single-line and m
   assert.equal(res.updated.length, 2);
   assert.equal(res.missing.length, 1);
   assert.equal(res.missing[0].id, 'missing_on_disk');
+  assert.deepEqual(
+    res.unused.map((u: { id: string }) => u.id),
+    ['single_missing_dur', 'missing_on_disk', 'proc_item']
+  );
   assert.equal(probed.length, 2);
 
   assert.match(res.nextText, /id: 'multi_missing_dur'[\s\S]*?tags: \['ambience'\],\n {4}durationSec: 4\.500000,\n {2}\},/);
@@ -58,11 +75,13 @@ test('syncSoundscapeAssetDurations fills missing durations for single-line and m
   const secondPass = syncSoundscapeAssetDurations({
     assetsPath,
     soundsDir,
+    searchDir: srcDir,
     probeDuration: () => {
       throw new Error('Should not re-probe assets that already have durationSec');
     },
   });
   assert.equal(secondPass.updated.length, 0);
   assert.equal(secondPass.missing.length, 1);
+  assert.equal(secondPass.unused.length, 3);
   assert.equal(secondPass.wroteFile, false);
 });
