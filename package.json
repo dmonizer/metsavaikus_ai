@@ -16,7 +16,8 @@
     "test:audio": "node scripts/check-soundscape-audio.mjs",
     "test:keyboard": "node scripts/check-keyboard-input.mjs",
     "perf:run": "node scripts/perf/run.mjs run",
-    "perf:compare": "node scripts/perf/run.mjs compare"
+    "perf:compare": "node scripts/perf/run.mjs compare",
+    "soundscape:sync-durations": "node scripts/sync-soundscape-durations.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
