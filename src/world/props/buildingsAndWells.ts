@@ -416,6 +416,17 @@ export function buildBuildingsAndWells(
         trimParts.push(makeBoxPart(w * 0.68, 0.16, 1.2, 0, 0.32, d / 2 + 0.58));
         trimParts.push(makeBoxPart(1.9, 0.1, 0.38, -w * 0.16, 0.72, d / 2 + 0.54));
         trimParts.push(makeBoxPart(1.18, 0.12, 0.32, 0, 0.16, d / 2 + 1.15));
+        const porchLocalZ = d / 2 + 0.58;
+        ctx.shelters.add({
+          id: `${buildingId}_porch`,
+          x: x + Math.sin(rotY) * porchLocalZ,
+          z: z + Math.cos(rotY) * porchLocalZ,
+          yaw: rotY,
+          halfW: w * 0.34,
+          halfD: 0.6,
+          floorY: y + 0.4,
+          vegetationMargin: 0.25,
+        });
       }
 
       interiorParts.push(makeBoxPart(1.4, 0.76, 0.82, 0, 0.4 + 0.38, -0.5));

@@ -15,6 +15,49 @@ import {
 import { makeCylPart, prepNonIndexed } from './propMaterials';
 import { InteractiveEntry, PropBuildContext } from './propTypes';
 
+export interface HouseLanternAnchor {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  rotY: number;
+  hasPorch: boolean;
+  wallVariant: number;
+}
+
+export function computeHouseLanternPlacement(anchor: HouseLanternAnchor): {
+  x: number;
+  z: number;
+  onPorch: boolean;
+} {
+  let localX: number;
+  let localZ: number;
+  if (anchor.hasPorch) {
+    const porchMaxX = Math.max(0.8, anchor.w * 0.34 - 0.34);
+    localX = Math.min(porchMaxX, Math.max(1.05, anchor.w * 0.22));
+    localZ = anchor.d * 0.5 + 0.62;
+  } else {
+    const side = ((anchor.wallVariant % 3) + 3) % 3;
+    if (side === 0) {
+      localX = Math.max(1.1, anchor.w * 0.28);
+      localZ = anchor.d * 0.5 + 0.68;
+    } else if (side === 1) {
+      localX = anchor.w * 0.5 + 0.68;
+      localZ = anchor.d * 0.14;
+    } else {
+      localX = -(anchor.w * 0.5 + 0.68);
+      localZ = anchor.d * 0.14;
+    }
+  }
+  const cos = Math.cos(anchor.rotY);
+  const sin = Math.sin(anchor.rotY);
+  return {
+    x: anchor.x + localX * cos + localZ * sin,
+    z: anchor.z - localX * sin + localZ * cos,
+    onPorch: anchor.hasPorch,
+  };
+}
+
 export interface DynamicPropsSystem {
   spawnFirewoodLog: (x: number, z: number, yOverride?: number) => InteractiveEntry;
   shatterWoodAt: (x: number, y: number, z: number, yaw: number, pieceCount?: number) => number;
@@ -171,7 +214,8 @@ export function createDynamicPropsSystem(
   }
 
   function spawnLantern(x: number, z: number, initiallyLit = true): void {
-    const y = getTerrainHeight(x, z) + 0.19;
+    const surfaceY = ctx.shelters.floorHeight(x, z, getTerrainHeight(x, z));
+    const y = surfaceY + 0.18;
     const group = new THREE.Group();
     group.position.set(x, y, z);
 
@@ -482,7 +526,22 @@ export function createDynamicPropsSystem(
 
   for (let vi = 0; vi < bp.villages.length; vi++) {
     const v = bp.villages[vi];
-    spawnLantern(v.x + 1.8, v.z + 11.2, !v.abandoned);
+    const anchorHouse = v.buildings[0];
+    if (anchorHouse) {
+      const hasPorch = !anchorHouse.abandoned && anchorHouse.decayState === 'intact';
+      const lanternPos = computeHouseLanternPlacement({
+        x: v.x + anchorHouse.offsetX,
+        z: v.z + anchorHouse.offsetZ,
+        w: anchorHouse.w,
+        d: anchorHouse.d,
+        rotY: anchorHouse.rotY,
+        hasPorch,
+        wallVariant: vi,
+      });
+      spawnLantern(lanternPos.x, lanternPos.z, !v.abandoned);
+    } else {
+      spawnLantern(v.x + 2.4, v.z + 4.4, !v.abandoned);
+    }
     spawnCrate(v.x - 1.2, v.z + 5.2);
     spawnCrate(v.x - 2.0, v.z + 5.6, 0.58);
     spawnBarrel(v.x - 6.2, v.z + 4.8);
@@ -506,19 +565,39 @@ export function createDynamicPropsSystem(
     bp.spawnZ + spawnFwdZ * 14.5 + spawnRightZ * 4.8
   );
 
-  for (const isl of bp.swampIslands) {
+  for (let islIdx = 0; islIdx < bp.swampIslands.length; islIdx++) {
+    const isl = bp.swampIslands[islIdx];
     if (isl.hut) {
       spawnCrate(isl.x + 3.4, isl.z + 1.8, 0.58);
       if (isl.hut.decayState !== 'ruins') {
-        spawnLantern(isl.x - 2.8, isl.z + 2.2, false);
+        const lanternPos = computeHouseLanternPlacement({
+          x: isl.x,
+          z: isl.z,
+          w: isl.hut.w,
+          d: isl.hut.d,
+          rotY: isl.hut.rotY,
+          hasPorch: isl.hut.decayState === 'intact',
+          wallVariant: islIdx + 1,
+        });
+        spawnLantern(lanternPos.x, lanternPos.z, false);
       }
       spawnLyingStump(isl.x - 3.6, isl.z - 2.8);
     }
   }
-  for (const fh of bp.forestHuts) {
+  for (let fhIdx = 0; fhIdx < bp.forestHuts.length; fhIdx++) {
+    const fh = bp.forestHuts[fhIdx];
     spawnCrate(fh.x + 3.2, fh.z + 1.6, 0.62);
     if (fh.decayState !== 'ruins') {
-      spawnLantern(fh.x - 2.8, fh.z + 2.0, false);
+      const lanternPos = computeHouseLanternPlacement({
+        x: fh.x,
+        z: fh.z,
+        w: fh.w,
+        d: fh.d,
+        rotY: fh.rotY,
+        hasPorch: false,
+        wallVariant: fhIdx,
+      });
+      spawnLantern(lanternPos.x, lanternPos.z, false);
     }
     spawnLyingStump(fh.x - 4.2, fh.z - 3.2);
   }

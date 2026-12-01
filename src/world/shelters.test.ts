@@ -7,6 +7,7 @@ import type { WorldTextures } from './proceduralTextures';
 import type { SoundEngine } from './soundEngine';
 import { moveSphere } from './spatialPhysics';
 import { ShelterGeometry, containsFootprint } from './shelterGeometry';
+import { computeHouseLanternPlacement } from './props/dynamicPropsBuilder';
 import { ITEM_CATALOG } from '../game/itemCatalog';
 
 function makeWorld() {
@@ -229,10 +230,13 @@ test('intact house overhangs, spring well roofs, and pitched tents block rain an
     const hz = village.z + house.offsetZ;
     const hy = props.shelters.floorHeight(hx, hz, -Infinity) - 0.43;
 
-    // Under eaves overhang outside front wall still blocks rain without extending elevated floor
-    const overhangZ = hz + house.d / 2 + 0.45;
-    assert.equal(props.shelters.blocksRain(hx, hy + 1.5, overhangZ), true);
-    assert.equal(props.shelters.floorHeight(hx, overhangZ, -50), -50);
+    const backOverhangZ = hz - house.d / 2 - 0.45;
+    assert.equal(props.shelters.blocksRain(hx, hy + 1.5, backOverhangZ), true);
+    assert.equal(props.shelters.floorHeight(hx, backOverhangZ, -50), -50);
+
+    const frontPorchZ = hz + house.d / 2 + 0.45;
+    assert.equal(props.shelters.blocksRain(hx, hy + 1.5, frontPorchZ), true);
+    assert.ok(Math.abs(props.shelters.floorHeight(hx, frontPorchZ, -50) - (hy + 0.4)) < 0.01);
 
     // Pitched tent rainfly blocks falling/thrown objects, and packing removes its roof colliders
     const tent = props.placePlayerTent(-100, -100, Math.PI / 4).tent!;
@@ -275,4 +279,71 @@ test('shelter cell ranges conservatively include rotated corners and reindex aft
   shelters.remove('far');
   check(0);
   shelters.dispose();
+});
+
+test('house lanterns spawn on porches when present or beside exterior walls well clear of campfires', () => {
+  const { props } = makeWorld();
+  try {
+    const bp = getActiveBlueprint();
+    const lanterns = props.dynamicObjects.filter(
+      (d) => d.name.includes('Lantern') || (d.getName?.().includes('Lantern') ?? false)
+    );
+    assert.ok(lanterns.length >= bp.villages.length);
+
+    const campfires = props.getCampfires();
+    for (const lantern of lanterns) {
+      const pos = lantern.mesh.position;
+      for (const cf of campfires) {
+        const distToFire = Math.hypot(pos.x - cf.x, pos.z - cf.z);
+        assert.ok(
+          distToFire >= 3.0,
+          `Lantern at (${pos.x.toFixed(1)}, ${pos.z.toFixed(1)}) is only ${distToFire.toFixed(2)}m from campfire ${cf.id}`
+        );
+      }
+    }
+
+    const starterVillage = bp.villages[0];
+    const starterHouse = starterVillage.buildings[0];
+    const starterHouseX = starterVillage.x + starterHouse.offsetX;
+    const starterHouseZ = starterVillage.z + starterHouse.offsetZ;
+    const expectedPorch = computeHouseLanternPlacement({
+      x: starterHouseX,
+      z: starterHouseZ,
+      w: starterHouse.w,
+      d: starterHouse.d,
+      rotY: starterHouse.rotY,
+      hasPorch: true,
+      wallVariant: 0,
+    });
+    assert.equal(expectedPorch.onPorch, true);
+
+    const starterLantern = lanterns.find(
+      (l) => Math.hypot(l.mesh.position.x - expectedPorch.x, l.mesh.position.z - expectedPorch.z) < 0.05
+    );
+    assert.ok(starterLantern, 'Starter intact farmhouse must spawn its lantern on the porch');
+    const porchFloorY = props.shelters.floorHeight(expectedPorch.x, expectedPorch.z, -Infinity);
+    assert.ok(
+      Math.abs(starterLantern.mesh.position.y - (porchFloorY + 0.18)) < 0.02,
+      'Porch lantern must rest flush on the wooden porch deck'
+    );
+
+    const nonPorchHut = bp.forestHuts.find((fh) => fh.decayState !== 'ruins');
+    assert.ok(nonPorchHut);
+    const wallSpot = computeHouseLanternPlacement({
+      x: nonPorchHut.x,
+      z: nonPorchHut.z,
+      w: nonPorchHut.w,
+      d: nonPorchHut.d,
+      rotY: nonPorchHut.rotY,
+      hasPorch: false,
+      wallVariant: bp.forestHuts.indexOf(nonPorchHut),
+    });
+    assert.equal(wallSpot.onPorch, false);
+    const hutLantern = lanterns.find(
+      (l) => Math.hypot(l.mesh.position.x - wallSpot.x, l.mesh.position.z - wallSpot.z) < 0.05
+    );
+    assert.ok(hutLantern, 'Porchless hut must spawn its lantern beside an exterior wall');
+  } finally {
+    props.dispose();
+  }
 });
