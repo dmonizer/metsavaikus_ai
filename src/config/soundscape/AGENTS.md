@@ -16,4 +16,4 @@ Recorded replacements of procedural assets use the sample filename without its e
 
 Assets live in `src/assets/sounds/`; source recordings under `RAW` are excluded by the production asset-copy hook. Inspect actual files and registry usage before declaring an asset missing. For extension details consult [../../../docs/soundscape/README.md](../../../docs/soundscape/README.md).
 
-Run config/engine tests and type checking after definition changes. Use browser audio checks and F9 auditioning for changed assets or playback behavior. Build to verify bundled asset resolution.
+Run config/engine tests and type checking after definition changes. Use browser audio checks, F9 auditioning, or the standalone Soundscape Designer (`npm run soundscape:designer`, `npm run soundscape:sync-durations`) for editing, probing durations, and auditioning changed assets or biome/weather/time mixes. Build to verify bundled asset resolution.

@@ -226,6 +226,10 @@ function scheduleAudioParam(
   param.setTargetAtTime(target, now, timeConstant);
 }
 
+export interface WebAudioHybridBackendOptions {
+  resolveAssetUrl?: (assetFile: string) => string | null;
+}
+
 export class WebAudioHybridBackend implements AudioBackend {
   readonly kind = 'webaudio_hybrid';
   readonly unsupportedFeatures: readonly string[] = [
@@ -233,6 +237,7 @@ export class WebAudioHybridBackend implements AudioBackend {
     'velocity_doppler_pitch_shift',
   ];
 
+  private readonly resolveAssetUrl: (assetFile: string) => string | null;
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private limiter: DynamicsCompressorNode | null = null;
@@ -249,6 +254,19 @@ export class WebAudioHybridBackend implements AudioBackend {
   private whiteNoiseBuf: AudioBuffer | null = null;
   private pinkNoiseBuf: AudioBuffer | null = null;
   private voices = new Map<string, WebVoiceRuntime>();
+
+  constructor(options: WebAudioHybridBackendOptions = {}) {
+    this.resolveAssetUrl = options.resolveAssetUrl ?? resolveShippedAudioUrl;
+  }
+
+  clearFailedAssets(assetFile?: string): void {
+    if (assetFile) {
+      this.failedAssets.delete(assetFile);
+      this.decodedBuffers.delete(assetFile);
+    } else {
+      this.failedAssets.clear();
+    }
+  }
 
   attachAudioContext(ctx: AudioContext): void {
     if (this.ctx === ctx) return;
@@ -311,7 +329,7 @@ export class WebAudioHybridBackend implements AudioBackend {
   private download(file: string): Promise<ArrayBuffer | null> {
     const pending = this.downloads.get(file);
     if (pending) return pending;
-    const url = resolveShippedAudioUrl(file);
+    const url = this.resolveAssetUrl(file);
     if (!url || typeof fetch !== 'function') {
       this.failedAssets.add(file);
       return Promise.resolve(null);

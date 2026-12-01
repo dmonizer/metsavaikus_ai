@@ -13,7 +13,11 @@ Read [../../docs/soundscape/README.md](../../docs/soundscape/README.md) for the 
 - `scheduler.ts` and `clocks.ts`: scheduling, quotas/cooldowns, real/simulation clocks, and seeded randomness.
 - `instanceManager.ts`: active/virtual voice lifecycle, limits, and acoustic updates.
 - `mixer.ts`, `acoustics.ts`, and `disturbanceManager.ts`: buses, enclosure/transmission processing, and spatial disturbance/recovery.
-- `audioBackend.ts`: mock backend plus browser Web Audio loading, decoding/caching, MP3/synth voices, and spatial processing.
+- `audioBackend.ts`: mock backend plus browser Web Audio loading, decoding/caching, MP3/synth voices, and spatial processing (`WebAudioHybridBackend` accepts an optional `resolveAssetUrl` override and `clearFailedAssets()` for dev tooling).
+
+## Standalone Soundscape Designer
+
+Run `npm run soundscape:designer` to launch the separate web-based editor and live simulator (`soundscape-designer.html`, `vite.soundscape-designer.config.ts`, `src/soundscapeDesigner/`, and `scripts/soundscape-designer-api.mjs`). It stays excluded from the main game production build (`npm run build`), runs `SoundscapeEngine` + `WebAudioHybridBackend` live against simulated biome/time/weather/shelter/player/feature contexts, hot-reloads edits in place, probes audio durations via `ffprobe`, and writes changed TypeScript modules directly back to `src/config/soundscape/`.
 
 ## Invariants
 

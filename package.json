@@ -10,14 +10,15 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "node --import tsx --test src/game/*.test.ts src/world/*.test.ts src/world/textures/*.test.ts src/i18n/*.test.ts src/soundscape/*.test.ts scripts/perf/*.test.mjs",
+    "test": "node --import tsx --test src/game/*.test.ts src/world/*.test.ts src/world/textures/*.test.ts src/i18n/*.test.ts src/soundscape/*.test.ts src/soundscapeDesigner/*.test.ts scripts/perf/*.test.mjs",
     "test:rendering": "node scripts/check-shelter-rendering.mjs",
     "test:water": "node scripts/check-water-sim-core.mjs && node scripts/check-water-stream-rendering.mjs && node scripts/check-water-standing-rendering.mjs && node scripts/check-water-splashes-rendering.mjs",
     "test:audio": "node scripts/check-soundscape-audio.mjs",
     "test:keyboard": "node scripts/check-keyboard-input.mjs",
     "perf:run": "node scripts/perf/run.mjs run",
     "perf:compare": "node scripts/perf/run.mjs compare",
-    "soundscape:sync-durations": "node scripts/sync-soundscape-durations.mjs"
+    "soundscape:sync-durations": "node scripts/sync-soundscape-durations.mjs",
+    "soundscape:designer": "vite --config vite.soundscape-designer.config.ts --port=3001 --host=0.0.0.0"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
