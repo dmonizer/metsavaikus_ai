@@ -132,6 +132,6 @@ test('runtime language switching updates prompts, resolution summary, and surviv
   assert.equal(t('title.enterCountryside'), 'Enter Countryside');
 });
 
-test('base game time speed is reduced by one third (0.06 -> 0.04 game hours per real second)', () => {
-  assert.equal(BASE_GAME_HOURS_PER_SEC, 0.04);
+test('base game time speed is 0.02 game hours per real second', () => {
+  assert.equal(BASE_GAME_HOURS_PER_SEC, 0.02);
 });

@@ -8,8 +8,7 @@ import { getWeatherLabel } from '../i18n/i18n';
 
 export type WeatherId = 'clear' | 'mist' | 'rain' | 'storm';
 
-/** Base progression rate: 0.04 in-game hours per real second (~1/3 slower than 0.06). */
-export const BASE_GAME_HOURS_PER_SEC = 0.04;
+export const BASE_GAME_HOURS_PER_SEC = 0.02;
 
 export const WEATHER_ORDER: WeatherId[] = ['clear', 'mist', 'rain', 'storm'];
 
