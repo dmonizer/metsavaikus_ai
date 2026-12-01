@@ -40,8 +40,8 @@ function simulate(fps: number) {
 test('10/20/60 FPS agree on travel, real wall collision, weather clock and survival advancement', () => {
   const expected = simulate(60);
   assert.ok(Math.abs(expected.traveled - 46) < 1e-8);
-  assert.ok(Math.abs(expected.hour - 12.2) < 1e-8);
-  assert.ok(Math.abs(expected.survived - 0.2) < 1e-8);
+  assert.ok(Math.abs(expected.hour - (12 + 2 / 15)) < 1e-8);
+  assert.ok(Math.abs(expected.survived - 2 / 15) < 1e-8);
   for (const fps of [10, 20]) {
     const actual = simulate(fps);
     for (const key of ['traveled', 'hour', 'survived', 'awake'] as const) {

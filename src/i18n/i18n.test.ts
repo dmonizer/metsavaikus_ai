@@ -32,7 +32,10 @@ import {
   previewSleepOutcome,
   tryIgniteCampfire,
 } from '../game/survivalEngine';
-import { BASE_GAME_HOURS_PER_SEC } from '../world/weatherAndSky';
+import {
+  BASE_GAME_HOURS_PER_SEC,
+  REAL_SECONDS_PER_GAME_DAY,
+} from '../world/weatherAndSky';
 
 test('all supported languages have complete, non-empty translation parity', () => {
   const enKeys = Object.keys(TRANSLATIONS.en) as TranslationKey[];
@@ -132,6 +135,8 @@ test('runtime language switching updates prompts, resolution summary, and surviv
   assert.equal(t('title.enterCountryside'), 'Enter Countryside');
 });
 
-test('base game time speed is 0.02 game hours per real second', () => {
-  assert.equal(BASE_GAME_HOURS_PER_SEC, 0.02);
+test('base game time speed advances 24 game hours in 30 real minutes', () => {
+  assert.equal(REAL_SECONDS_PER_GAME_DAY, 1800);
+  assert.equal(BASE_GAME_HOURS_PER_SEC, 24 / 1800);
+  assert.ok(Math.abs(BASE_GAME_HOURS_PER_SEC * 1800 - 24) < 1e-12);
 });

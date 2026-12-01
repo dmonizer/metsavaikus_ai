@@ -8,7 +8,8 @@ import { getWeatherLabel } from '../i18n/i18n';
 
 export type WeatherId = 'clear' | 'mist' | 'rain' | 'storm';
 
-export const BASE_GAME_HOURS_PER_SEC = 0.02;
+export const REAL_SECONDS_PER_GAME_DAY = 30 * 60;
+export const BASE_GAME_HOURS_PER_SEC = 24 / REAL_SECONDS_PER_GAME_DAY;
 
 export const WEATHER_ORDER: WeatherId[] = ['clear', 'mist', 'rain', 'storm'];
 
