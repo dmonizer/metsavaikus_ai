@@ -28,6 +28,11 @@ export const FOREST_TRACK_RUT_OFFSET = 0.8;
 export const FOREST_TRACK_RUT_HALF_WIDTH = 0.34;
 export const FOREST_TRACK_CENTER_MAX = 0.48;
 
+export const ROAD_HILLSIDE_CANT_THRESHOLD = 0.01;
+export const ROAD_HILLSIDE_TARGET_CANT = 0.006;
+export const ROAD_HILLSIDE_GRAVEL_MAX_REACH = 17.0;
+export const ROAD_HILLSIDE_TRACK_MAX_REACH = 12.0;
+
 export const ROAD_FIELD_RESOLUTION = 512;
 export const ROAD_FIELD_SPAN_METERS = 128;
 export const ROAD_FIELD_TEXEL_METERS = ROAD_FIELD_SPAN_METERS / ROAD_FIELD_RESOLUTION;
@@ -127,6 +132,57 @@ export function evaluateForestTrackMedianPatch(x: number, z: number): number {
     Math.sin(x * 2.75 + z * 2.35) * 0.24;
   const norm = raw * 0.5 + 0.5;
   return norm < 0 ? 0 : norm > 1 ? 1 : norm;
+}
+
+function quinticSmoothstep01(t: number): number {
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
+  return c * c * c * (c * (c * 6 - 15) + 10);
+}
+
+export interface RoadHillsideCutResult {
+  height: number;
+  weight: number;
+}
+
+export function evaluateRoadHillsideCut(
+  baseH: number,
+  centerH: number,
+  dist: number,
+  cant: number,
+  kind: RoadKind
+): RoadHillsideCutResult {
+  if (kind === 'single_track' || cant <= 0.008) {
+    return { height: baseH, weight: 0 };
+  }
+
+  const flatHalf = kind === 'gravel_road' ? 3.25 : 1.65;
+  const edgeDrop = cant * flatHalf;
+  const isUphillCut = baseH > centerH;
+  const bankSpan =
+    kind === 'gravel_road'
+      ? Math.min(isUphillCut ? 13.5 : 11.5, (isUphillCut ? 4.8 : 4.2) + edgeDrop * (isUphillCut ? 5.2 : 4.4))
+      : Math.min(isUphillCut ? 10.0 : 8.5, (isUphillCut ? 3.4 : 3.0) + edgeDrop * (isUphillCut ? 4.8 : 4.0));
+
+  const outer = flatHalf + bankSpan;
+  if (dist >= outer) {
+    return { height: baseH, weight: 0 };
+  }
+
+  const targetCant = Math.min(cant, ROAD_HILLSIDE_TARGET_CANT);
+  const requiredFlatten = Math.min(0.985, (cant - targetCant) / cant);
+  const activate = quinticSmoothstep01((cant - 0.008) / 0.006);
+  const flattenStrength = requiredFlatten * activate;
+  if (flattenStrength <= 0.001) {
+    return { height: baseH, weight: 0 };
+  }
+
+  const profileWeight =
+    dist <= flatHalf ? 1 : 1 - quinticSmoothstep01((dist - flatHalf) / Math.max(0.5, bankSpan));
+  const weight = flattenStrength * profileWeight;
+  return {
+    height: baseH + (centerH - baseH) * weight,
+    weight,
+  };
 }
 
 export interface RoadFieldSegment {

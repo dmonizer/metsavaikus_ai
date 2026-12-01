@@ -668,6 +668,7 @@ export function buildArchitectureAndProps(
       return { x, y: getTerrainHeight(x, z), z, decayState };
     },
     spawnCampfireAt: campfiresSys.spawnCampfireAt,
+    buildSplitPoleFence: buildings.buildSplitPoleFence,
     spawnPickupItemAt: dynamicProps.spawnPickupItemAt,
     getInspectableMeshes: () => {
       const out: THREE.Object3D[] = [swampWater, ...freshwaterSystem.meshes];

@@ -7,7 +7,9 @@ import type { WorldTextures } from './proceduralTextures';
 import type { SoundEngine } from './soundEngine';
 import { moveSphere } from './spatialPhysics';
 import { ShelterGeometry, containsFootprint } from './shelterGeometry';
+import { computeFenceRoadGateSpans } from './props/buildingsAndWells';
 import { computeHouseLanternPlacement } from './props/dynamicPropsBuilder';
+import { canClearHeightCollider } from '../game/gameLogic';
 import { ITEM_CATALOG } from '../game/itemCatalog';
 
 function makeWorld() {
@@ -343,6 +345,71 @@ test('house lanterns spawn on porches when present or beside exterior walls well
       (l) => Math.hypot(l.mesh.position.x - wallSpot.x, l.mesh.position.z - wallSpot.z) < 0.05
     );
     assert.ok(hutLantern, 'Porchless hut must spawn its lantern beside an exterior wall');
+  } finally {
+    props.dispose();
+  }
+});
+
+test('fence crossing a road creates an openable and jumpable gate instead of a solid fence over the road', () => {
+  const layout = computeFenceRoadGateSpans(-12, 0, 12, 0, (x, z) => ({
+    dist: Math.abs(x),
+    isTrail: false,
+    kind: 'gravel_road',
+  }));
+  assert.equal(layout.gates.length, 1);
+  assert.equal(layout.gates[0].kind, 'gravel_road');
+  assert.ok(layout.gates[0].endS - layout.gates[0].startS >= 4.6);
+  assert.equal(layout.fenceSpans.length, 2);
+
+  const { props } = makeWorld();
+  try {
+    const bp = getActiveBlueprint();
+    const gravelSeg = bp.roadSegments.find(
+      (s) => s.kind === 'gravel_road' && Math.hypot(s.bx - s.ax, s.bz - s.az) > 10
+    )!;
+    assert.ok(gravelSeg);
+    const dx = gravelSeg.bx - gravelSeg.ax;
+    const dz = gravelSeg.bz - gravelSeg.az;
+    const len = Math.hypot(dx, dz);
+    const tx = dx / len;
+    const tz = dz / len;
+    const nx = -tz;
+    const nz = tx;
+    const mx = (gravelSeg.ax + gravelSeg.bx) * 0.5;
+    const mz = (gravelSeg.az + gravelSeg.bz) * 0.5;
+
+    const beforeGates = props.interactiveObjects.filter(
+      (e) => e.mesh.userData.debugLayer === 'fence_gate'
+    ).length;
+    props.buildSplitPoleFence(mx - nx * 10, mz - nz * 10, mx + nx * 10, mz + nz * 10);
+
+    const gates = props.interactiveObjects.filter(
+      (e) => e.mesh.userData.debugLayer === 'fence_gate'
+    );
+    assert.ok(gates.length > beforeGates, 'Expected an interactive gate where fence crosses the road');
+    const gateEntry = gates[gates.length - 1];
+    assert.ok(gateEntry.ownCollider);
+    assert.equal(gateEntry.ownCollider.jumpable, true);
+    assert.equal(gateEntry.ownCollider.heightAboveGround, 0.92);
+    assert.equal(gateEntry.ownCollider.active, true);
+    assert.equal(
+      canClearHeightCollider(gateEntry.ownCollider.groundY + 0.9, gateEntry.ownCollider.groundY, 0.92),
+      true
+    );
+
+    const walkStart = new THREE.Vector3(mx - tx * 2.5, gateEntry.ownCollider.groundY + 0.45, mz - tz * 2.5);
+    const walkVel = new THREE.Vector3(tx * 45, 0, tz * 45);
+    const blockedPos = walkStart.clone();
+    const hitClosed = moveSphere(blockedPos, walkVel.clone(), 0.12, 0.25, props.boxColliders);
+    assert.equal(hitClosed, true, 'Closed gate must block ground-level movement across the road');
+
+    gateEntry.onUse!();
+    assert.equal(gateEntry.ownCollider.active, false);
+
+    const openPos = walkStart.clone();
+    moveSphere(openPos, walkVel.clone(), 0.12, 0.25, props.boxColliders);
+    const progressAlongRoad = (openPos.x - mx) * tx + (openPos.z - mz) * tz;
+    assert.ok(progressAlongRoad > 1.0, 'Opened gate must allow unobstructed passage along the road');
   } finally {
     props.dispose();
   }

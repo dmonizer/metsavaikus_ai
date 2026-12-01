@@ -273,6 +273,7 @@ export interface WorldPropsContext {
     name?: string
   ) => { x: number; y: number; z: number; decayState: HutDecayState };
   spawnCampfireAt: (x: number, z: number, lit?: boolean) => CampfireInfo;
+  buildSplitPoleFence: (x0: number, z0: number, x1: number, z1: number) => void;
   spawnPickupItemAt: (
     x: number,
     z: number,

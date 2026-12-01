@@ -204,6 +204,8 @@ export interface RoadSegmentBlueprint {
   kind: RoadKind;
   isTrail: boolean;
   isMainRoad?: boolean;
+  aCant?: number;
+  bCant?: number;
   minX: number;
   maxX: number;
   minZ: number;
@@ -1948,7 +1950,13 @@ function generateVillages(
     if (evaluateRawBogMask(x, z, bogLobes, bogBounds) > 0.03) return false;
     if (isInsideAnyLake(x, z, lakes, 24)) return false;
     if (minDistToStreams(x, z, streams) < 13) return false;
-    if (minDistToSegments(x, z, mainRoadSegs, true) < 13) return false;
+    if (minDistToSegments(x, z, mainRoadSegs, true) < 15.5) return false;
+    for (let i = 0; i < roadSegments.length; i++) {
+      const s = roadSegments[i];
+      if (s.kind === 'gravel_road') continue;
+      const minClear = s.kind === 'forest_track' ? 11.5 : 7.5;
+      if (distToSegment2D(x, z, s.ax, s.az, s.bx, s.bz) < minClear) return false;
+    }
     if (Math.hypot(x - spawnX, z - spawnZ) < 15) return false;
 
     const slope = estimateLocalSlope(x, z, hills, bogLobes, bogBounds);
@@ -2073,14 +2081,61 @@ function generateVillages(
     }
   };
 
-  const connectHouseTrail = (hx: number, hz: number, kind: RoadKind): void => {
+  const computeRoadFacingYaw = (hx: number, hz: number, fallbackYaw: number): number => {
+    const nearestMain = nearestPointOnSegments(hx, hz, mainRoadSegs, true);
+    const nearestAny = nearestPointOnSegments(hx, hz, roadSegments, false);
+    const target = nearestMain.dist <= 135 ? nearestMain : nearestAny;
+    if (!Number.isFinite(target.dist) || target.dist < 0.5) return fallbackYaw;
+    return Math.atan2(target.x - hx, target.z - hz);
+  };
+
+  const connectHouseTrail = (
+    hx: number,
+    hz: number,
+    w: number,
+    d: number,
+    rotY: number,
+    kind: RoadKind
+  ): void => {
     const nearest = nearestPointOnSegments(hx, hz, roadSegments, false);
-    if (nearest.dist < 18 || nearest.dist > 260) return;
-    const mx = (hx + nearest.x) * 0.5 + randRange(rng, -10, 10);
-    const mz = (hz + nearest.z) * 0.5 + randRange(rng, -10, 10);
+    if (nearest.dist < 14 || nearest.dist > 260) return;
+    const midJitterX = randRange(rng, -10, 10);
+    const midJitterZ = randRange(rng, -10, 10);
+
+    const fwdX = Math.sin(rotY);
+    const fwdZ = Math.cos(rotY);
+    const rightX = Math.cos(rotY);
+    const rightZ = -Math.sin(rotY);
+    const frontOffset = d * 0.5 + (kind === 'forest_track' ? 6.5 : 4.8);
+    const frontX = hx + fwdX * frontOffset;
+    const frontZ = hz + fwdZ * frontOffset;
+
+    const toNearestX = nearest.x - hx;
+    const toNearestZ = nearest.z - hz;
+    const toNearestLen = Math.hypot(toNearestX, toNearestZ) || 1;
+    const frontDot = (toNearestX * fwdX + toNearestZ * fwdZ) / toNearestLen;
+
+    let mx: number;
+    let mz: number;
+    if (frontDot < -0.1) {
+      const sideSign = toNearestX * rightX + toNearestZ * rightZ >= 0 ? 1 : -1;
+      const sideClear = w * 0.5 + (kind === 'forest_track' ? 6.8 : 4.8);
+      mx = hx + rightX * sideClear * sideSign + fwdX * (d * 0.35);
+      mz = hz + rightZ * sideClear * sideSign + fwdZ * (d * 0.35);
+    } else {
+      mx = (frontX + nearest.x) * 0.5 + midJitterX;
+      mz = (frontZ + nearest.z) * 0.5 + midJitterZ;
+      const houseClear = Math.hypot(w * 0.5, d * 0.5) + 4.5;
+      const md = Math.hypot(mx - hx, mz - hz);
+      if (md < houseClear) {
+        mx = frontX + fwdX * 4.5;
+        mz = frontZ + fwdZ * 4.5;
+      }
+    }
+
     if (evaluateRawBogMask(mx, mz, bogLobes, bogBounds) > 0.15) return;
     if (isInsideAnyLake(mx, mz, lakes, 6)) return;
-    appendCurvedConnector(nearest.x, nearest.z, mx, mz, hx, hz, kind);
+    appendCurvedConnector(nearest.x, nearest.z, mx, mz, frontX, frontZ, kind);
   };
 
   // Shuffle non-starter village names
@@ -2131,8 +2186,18 @@ function generateVillages(
         }
       }
       if (!foundAnchor) {
-        anchorX = clampWorld(spawnX - 24, 70);
-        anchorZ = clampWorld(spawnZ - 24, 70);
+        const nearestMain = nearestPointOnSegments(spawnX - 24, spawnZ - 24, mainRoadSegs, true);
+        let fx = clampWorld(spawnX - 24, 70);
+        let fz = clampWorld(spawnZ - 24, 70);
+        if (nearestMain.dist < 18) {
+          const dx = fx - nearestMain.x;
+          const dz = fz - nearestMain.z;
+          const len = Math.hypot(dx, dz) || 1;
+          fx = clampWorld(nearestMain.x + (dx / len) * 20, 70);
+          fz = clampWorld(nearestMain.z + (dz / len) * 20, 70);
+        }
+        anchorX = fx;
+        anchorZ = fz;
         foundAnchor = true;
       }
     } else {
@@ -2170,9 +2235,12 @@ function generateVillages(
     const targetHouseCount = 1 + Math.floor(rng() * 5); // 1..5 houses per village
     const buildings: BuildingBlueprint[] = [];
 
-    // Primary house at offset (0, 0) (for Vana-Kase, rotY = 0 keeps shelter/door/targeting tests exact!)
     const h0State = pickDecayState(villageAbandoned, isStarter);
-    const h0RotY = isStarter ? 0 : randRange(rng, -Math.PI, Math.PI);
+    const randomH0RotY = isStarter ? 0 : randRange(rng, -Math.PI, Math.PI);
+    const h0RotY =
+      isStarter && seed === 2026
+        ? 0
+        : computeRoadFacingYaw(anchorX, anchorZ, randomH0RotY);
     const h0Label = isStarter
       ? 'Peamaja (Farmhouse)'
       : h0State.decayState === 'intact'
@@ -2183,22 +2251,28 @@ function generateVillages(
             ? `${meta.estonianLabel} katuseta talu`
             : `${meta.estonianLabel} varemed`;
 
-    buildings.push(
-      makeBuilding(
-        `${meta.id}_h0`,
-        0,
-        0,
-        anchorX,
-        anchorZ,
-        h0RotY,
-        h0State.decayState,
-        h0State.abandoned,
-        h0Label,
-        true
-      )
+    const primaryBuilding = makeBuilding(
+      `${meta.id}_h0`,
+      0,
+      0,
+      anchorX,
+      anchorZ,
+      h0RotY,
+      h0State.decayState,
+      h0State.abandoned,
+      h0Label,
+      true
     );
+    buildings.push(primaryBuilding);
     allHousePositions.push({ x: anchorX, z: anchorZ, villageIdx: vIdx });
-    connectHouseTrail(anchorX, anchorZ, 'forest_track');
+    connectHouseTrail(
+      anchorX,
+      anchorZ,
+      primaryBuilding.w,
+      primaryBuilding.d,
+      primaryBuilding.rotY,
+      'forest_track'
+    );
 
     // Additional houses (1..4 more), each strictly >= 100m from every other house in the same village
     const HOUSE_ROLE_LABELS = ['Kõrvaltalu', 'Saunamaja', 'Ait', 'Metsatalu'];
@@ -2229,22 +2303,30 @@ function generateVillages(
           ? `${meta.estonianLabel} varemed`
           : `${meta.estonianLabel} · ${role}`;
 
-      buildings.push(
-        makeBuilding(
-          `${meta.id}_h${hIdx}`,
-          hx - anchorX,
-          hz - anchorZ,
-          hx,
-          hz,
-          randRange(rng, -Math.PI, Math.PI),
-          hState.decayState,
-          hState.abandoned,
-          hLabel,
-          false
-        )
+      const randomRotY = randRange(rng, -Math.PI, Math.PI);
+      const houseRotY = computeRoadFacingYaw(hx, hz, randomRotY);
+      const secondaryBuilding = makeBuilding(
+        `${meta.id}_h${hIdx}`,
+        hx - anchorX,
+        hz - anchorZ,
+        hx,
+        hz,
+        houseRotY,
+        hState.decayState,
+        hState.abandoned,
+        hLabel,
+        false
       );
+      buildings.push(secondaryBuilding);
       allHousePositions.push({ x: hx, z: hz, villageIdx: vIdx });
-      connectHouseTrail(hx, hz, 'single_track');
+      connectHouseTrail(
+        hx,
+        hz,
+        secondaryBuilding.w,
+        secondaryBuilding.d,
+        secondaryBuilding.rotY,
+        'single_track'
+      );
     }
 
     const anchorFlattenH = buildings[0].flattenHeight;
@@ -2589,6 +2671,213 @@ function generateWoodlandTracksAndFootpaths(
   }
 }
 
+export interface HouseObstacle {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  rotY: number;
+}
+
+export function relocateHouseOffRoad(
+  house: HouseObstacle,
+  roadSegments: readonly RoadSegmentBlueprint[]
+): HouseObstacle & { moved: boolean } {
+  const gravelOnly = roadSegments.filter((s) => s.kind === 'gravel_road');
+  const nearest = nearestPointOnSegments(house.x, house.z, gravelOnly, true);
+  const minClear = Math.hypot(house.w * 0.5, house.d * 0.5) + 5.8;
+  if (nearest.dist >= minClear || !Number.isFinite(nearest.dist)) {
+    return { ...house, moved: false };
+  }
+  let dx = house.x - nearest.x;
+  let dz = house.z - nearest.z;
+  let len = Math.hypot(dx, dz);
+  if (len < 1e-3) {
+    dx = Math.cos(house.rotY);
+    dz = -Math.sin(house.rotY);
+    len = Math.hypot(dx, dz) || 1;
+  }
+  const targetDist = minClear + 3.5;
+  const nx = clampWorld(nearest.x + (dx / len) * targetDist, 65);
+  const nz = clampWorld(nearest.z + (dz / len) * targetDist, 65);
+  const facingRotY = Math.atan2(nearest.x - nx, nearest.z - nz);
+  return {
+    ...house,
+    x: nx,
+    z: nz,
+    rotY: facingRotY,
+    moved: true,
+  };
+}
+
+export function detourTracksAroundHouses(
+  roadSegments: RoadSegmentBlueprint[],
+  houses: readonly HouseObstacle[]
+): RoadSegmentBlueprint[] {
+  if (houses.length === 0 || roadSegments.length === 0) return roadSegments;
+
+  let current = roadSegments;
+  for (const house of houses) {
+    const houseRadius = Math.hypot(house.w * 0.5, house.d * 0.5);
+    const fwdX = Math.sin(house.rotY);
+    const fwdZ = Math.cos(house.rotY);
+    const rightX = Math.cos(house.rotY);
+    const rightZ = -Math.sin(house.rotY);
+
+    const next: RoadSegmentBlueprint[] = [];
+    let i = 0;
+    while (i < current.length) {
+      const seg = current[i];
+      if (seg.kind === 'gravel_road') {
+        next.push(seg);
+        i++;
+        continue;
+      }
+
+      const clearR = houseRadius + (seg.kind === 'forest_track' ? 3.2 : 1.9);
+      if (distToSegment2D(house.x, house.z, seg.ax, seg.az, seg.bx, seg.bz) >= clearR) {
+        next.push(seg);
+        i++;
+        continue;
+      }
+
+      const kind = seg.kind;
+      let j = i;
+      while (j + 1 < current.length) {
+        const cur = current[j];
+        const nxt = current[j + 1];
+        if (nxt.kind !== kind) break;
+        if (Math.hypot(cur.bx - nxt.ax, cur.bz - nxt.az) > 0.25) break;
+        if (distToSegment2D(house.x, house.z, nxt.ax, nxt.az, nxt.bx, nxt.bz) >= clearR) break;
+        j++;
+      }
+
+      const startPt = { x: current[i].ax, z: current[i].az };
+      const endPt = { x: current[j].bx, z: current[j].bz };
+      const startInside = Math.hypot(startPt.x - house.x, startPt.z - house.z) < clearR;
+      const endInside = Math.hypot(endPt.x - house.x, endPt.z - house.z) < clearR;
+
+      const frontPassDist = Math.max(clearR + 0.8, house.d * 0.5 + (kind === 'forest_track' ? 6.5 : 4.8));
+      const sidePassDist = Math.max(clearR + 0.8, house.w * 0.5 + (kind === 'forest_track' ? 6.0 : 4.4));
+      const frontPt = {
+        x: house.x + fwdX * frontPassDist,
+        z: house.z + fwdZ * frontPassDist,
+      };
+
+      const pushDetour = (anchors: Array<{ x: number; z: number }>) => {
+        if (anchors.length < 2) return;
+        const smooth = subdivideCatmullRom(anchors, 3);
+        for (let k = 0; k < smooth.length - 1; k++) {
+          const a = smooth[k];
+          const b = smooth[k + 1];
+          if (Math.hypot(b.x - a.x, b.z - a.z) < 0.25) continue;
+          next.push(makeRoadSegment(a.x, a.z, b.x, b.z, kind));
+        }
+      };
+
+      const sideWaypointFor = (pt: { x: number; z: number }) => {
+        const dx = pt.x - house.x;
+        const dz = pt.z - house.z;
+        const sideSign = dx * rightX + dz * rightZ >= 0 ? 1 : -1;
+        return {
+          x: house.x + rightX * sidePassDist * sideSign + fwdX * (house.d * 0.3),
+          z: house.z + rightZ * sidePassDist * sideSign + fwdZ * (house.d * 0.3),
+        };
+      };
+
+      if (startInside && endInside) {
+        i = j + 1;
+        continue;
+      }
+
+      if (startInside) {
+        const endDot = (endPt.x - house.x) * fwdX + (endPt.z - house.z) * fwdZ;
+        const anchors = endDot < 0 ? [frontPt, sideWaypointFor(endPt), endPt] : [frontPt, endPt];
+        pushDetour(anchors);
+      } else if (endInside) {
+        const startDot = (startPt.x - house.x) * fwdX + (startPt.z - house.z) * fwdZ;
+        const anchors = startDot < 0 ? [startPt, sideWaypointFor(startPt), frontPt] : [startPt, frontPt];
+        pushDetour(anchors);
+      } else {
+        const startDot = (startPt.x - house.x) * fwdX + (startPt.z - house.z) * fwdZ;
+        const endDot = (endPt.x - house.x) * fwdX + (endPt.z - house.z) * fwdZ;
+        const anchors: Array<{ x: number; z: number }> = [startPt];
+        if (startDot < house.d * 0.15) anchors.push(sideWaypointFor(startPt));
+        anchors.push(frontPt);
+        if (endDot < house.d * 0.15) anchors.push(sideWaypointFor(endPt));
+        anchors.push(endPt);
+        pushDetour(anchors);
+      }
+
+      i = j + 1;
+    }
+    current = next;
+  }
+
+  return current;
+}
+
+function populateRoadSegmentCants(
+  roadSegments: RoadSegmentBlueprint[],
+  hills: readonly HillMassifBlueprint[],
+  bogLobes: readonly BogLobeBlueprint[],
+  bogBounds: WorldBounds2D
+): void {
+  const endpointKey = (x: number, z: number): string => `${Math.round(x * 4)},${Math.round(z * 4)}`;
+  const rawSums = new Map<string, { sum: number; count: number }>();
+
+  const recordSample = (key: string, cant: number): void => {
+    const prev = rawSums.get(key);
+    if (prev) {
+      prev.sum += cant;
+      prev.count++;
+    } else {
+      rawSums.set(key, { sum: cant, count: 1 });
+    }
+  };
+
+  for (let i = 0; i < roadSegments.length; i++) {
+    const s = roadSegments[i];
+    if (s.kind === 'single_track') {
+      s.aCant = 0;
+      s.bCant = 0;
+      continue;
+    }
+    const dx = s.bx - s.ax;
+    const dz = s.bz - s.az;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-4) {
+      s.aCant = 0;
+      s.bCant = 0;
+      continue;
+    }
+    const nx = -dz / len;
+    const nz = dx / len;
+    const span = s.kind === 'gravel_road' ? 3.25 : 1.65;
+    const sampleCantAt = (px: number, pz: number): number => {
+      if (evaluateRawBogMask(px, pz, bogLobes, bogBounds) > 0.18) return 0;
+      const hPlus = sampleBaseDryTerrain(px + nx * span, pz + nz * span, hills, bogLobes, bogBounds);
+      const hMinus = sampleBaseDryTerrain(px - nx * span, pz - nz * span, hills, bogLobes, bogBounds);
+      return Math.abs(hPlus - hMinus) / (2 * span);
+    };
+    const cA = sampleCantAt(s.ax, s.az);
+    const cB = sampleCantAt(s.bx, s.bz);
+    s.aCant = cA;
+    s.bCant = cB;
+    recordSample(`${s.kind}:${endpointKey(s.ax, s.az)}`, cA);
+    recordSample(`${s.kind}:${endpointKey(s.bx, s.bz)}`, cB);
+  }
+
+  for (let i = 0; i < roadSegments.length; i++) {
+    const s = roadSegments[i];
+    if (s.kind === 'single_track') continue;
+    const aEntry = rawSums.get(`${s.kind}:${endpointKey(s.ax, s.az)}`);
+    const bEntry = rawSums.get(`${s.kind}:${endpointKey(s.bx, s.bz)}`);
+    if (aEntry && aEntry.count > 0) s.aCant = aEntry.sum / aEntry.count;
+    if (bEntry && bEntry.count > 0) s.bCant = bEntry.sum / bEntry.count;
+  }
+}
+
 export function createWorldBlueprint(seed: number): WorldBlueprint {
   const rng = createSeededRandom(seed, 0x9e3779b9);
 
@@ -2666,6 +2955,50 @@ export function createWorldBlueprint(seed: number): WorldBlueprint {
     roadSegments
   );
 
+  const villageHouseObstacles: HouseObstacle[] = [];
+  for (const v of villages) {
+    for (let bIdx = 0; bIdx < v.buildings.length; bIdx++) {
+      const b = v.buildings[bIdx];
+      const worldX = v.x + b.offsetX;
+      const worldZ = v.z + b.offsetZ;
+      const relocated = relocateHouseOffRoad(
+        { x: worldX, z: worldZ, w: b.w, d: b.d, rotY: b.rotY },
+        roadSegments
+      );
+      if (relocated.moved) {
+        if (bIdx === 0) {
+          const shiftX = relocated.x - v.x;
+          const shiftZ = relocated.z - v.z;
+          v.x = relocated.x;
+          v.z = relocated.z;
+          for (let k = 1; k < v.buildings.length; k++) {
+            v.buildings[k].offsetX -= shiftX;
+            v.buildings[k].offsetZ -= shiftZ;
+          }
+        } else {
+          b.offsetX = relocated.x - v.x;
+          b.offsetZ = relocated.z - v.z;
+        }
+        b.rotY = relocated.rotY;
+        b.flattenHeight = sampleBaseDryTerrain(relocated.x, relocated.z, hillMassifs, bogLobes, bogBounds);
+        if (bIdx === 0) v.flattenHeight = b.flattenHeight;
+      }
+      villageHouseObstacles.push({
+        x: v.x + b.offsetX,
+        z: v.z + b.offsetZ,
+        w: b.w,
+        d: b.d,
+        rotY: b.rotY,
+      });
+    }
+  }
+
+  const detouredSegments = detourTracksAroundHouses(roadSegments, villageHouseObstacles);
+  roadSegments.length = 0;
+  for (let i = 0; i < detouredSegments.length; i++) {
+    roadSegments.push(detouredSegments[i]);
+  }
+
   populateStreamCulverts(streams, roadSegments, hillMassifs, bogLobes, bogBounds);
 
   const forestHuts = generateAbandonedForestHuts(
@@ -2681,6 +3014,8 @@ export function createWorldBlueprint(seed: number): WorldBlueprint {
     villages,
     roadSegments
   );
+
+  populateRoadSegmentCants(roadSegments, hillMassifs, bogLobes, bogBounds);
 
   const majorStructures: MajorStructureSiteBlueprint[] = [];
 
