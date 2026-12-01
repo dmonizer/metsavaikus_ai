@@ -5,6 +5,7 @@ import {
   Compass,
   Cpu,
   FileAudio,
+  FileCode2,
   Footprints,
   Headphones,
   Home,
@@ -13,6 +14,7 @@ import {
   Play,
   Plus,
   Redo2,
+  RefreshCw,
   Save,
   Search,
   ShieldAlert,
@@ -35,6 +37,7 @@ import { AssetEditor } from './components/AssetEditor';
 import { BiomeEditor, MusicEditor } from './components/BiomeAndMusicEditors';
 import { BTN_PRIMARY, BTN_SECONDARY, INPUT_CLASS } from './components/FieldPrimitives';
 import { LiveSimulatorPanel } from './components/LiveSimulatorPanel';
+import { SaveConfigModal } from './components/SaveConfigModal';
 import { SoundEditor } from './components/SoundEditor';
 import {
   AcousticEditor,
@@ -60,9 +63,13 @@ import {
   type DesignerSection,
   type DiskAudioFile,
 } from './configHelpers';
-import { getChangedConfigFiles } from './configSerializer';
+import {
+  getChangedConfigFiles,
+  serializeAllSoundscapeFiles,
+} from './configSerializer';
 import {
   checkDesignerApiHealth,
+  fetchConfigFromDisk,
   fetchDiskAudioFiles,
   probeAudioFileDurations,
   saveConfigFilesToDisk,
@@ -124,14 +131,36 @@ export const SoundscapeDesignerApp: React.FC = () => {
   const [listFilter, setListFilter] = useState('');
   const [assetQuickFilter, setAssetQuickFilter] = useState<'all' | 'missing' | 'unused' | 'no-duration'>('all');
 
-  const [simState, setSimState] = useState<DesignerSimulationState>(() => createDefaultSimulationState());
+  const [simState, setSimState] = useState<DesignerSimulationState>(() => {
+    const defaults = createDefaultSimulationState();
+    try {
+      const saved = window.localStorage.getItem('metsavaikus_soundscape_designer_sim_v1');
+      if (!saved) return defaults;
+      const parsed = JSON.parse(saved) as Partial<DesignerSimulationState>;
+      return {
+        ...defaults,
+        ...parsed,
+        featureDistances: {
+          ...defaults.featureDistances,
+          ...(parsed.featureDistances ?? {}),
+        },
+      };
+    } catch {
+      return defaults;
+    }
+  });
   const [isAudioRunning, setIsAudioRunning] = useState(false);
   const [snapshot, setSnapshot] = useState<DiagnosticsSnapshot | null>(null);
   const [apiAvailable, setApiAvailable] = useState(false);
+  const [canReloadFromDisk, setCanReloadFromDisk] = useState(false);
+  const [configDir, setConfigDir] = useState<string | undefined>(undefined);
   const [diskFiles, setDiskFiles] = useState<DiskAudioFile[]>([]);
   const [showIssuesDrawer, setShowIssuesDrawer] = useState(false);
+  const [showSaveModal, setShowSaveModal] = useState(false);
   const [toast, setToast] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [reloadingFromDisk, setReloadingFromDisk] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
   const controllerRef = useRef<DesignerLiveEngineController | null>(null);
 
@@ -146,16 +175,37 @@ export const SoundscapeDesignerApp: React.FC = () => {
   }, [toast]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem('metsavaikus_soundscape_designer_sim_v1', JSON.stringify(simState));
+    } catch {
+      return;
+    }
+  }, [simState]);
+
+  useEffect(() => {
     let active = true;
-    void checkDesignerApiHealth().then(async (ok) => {
+    void checkDesignerApiHealth().then(async (health) => {
       if (!active) return;
-      setApiAvailable(ok);
-      if (ok) {
+      setApiAvailable(health.available);
+      setCanReloadFromDisk(health.canReloadFromDisk);
+      setConfigDir(health.configDir);
+      if (health.available) {
         try {
           const files = await fetchDiskAudioFiles();
           if (active) setDiskFiles(files);
         } catch {
           if (active) setDiskFiles([]);
+        }
+        if (health.canReloadFromDisk) {
+          try {
+            const freshConfig = await fetchConfigFromDisk();
+            if (active) {
+              setBaselineConfig(structuredClone(freshConfig));
+              setConfig(structuredClone(freshConfig));
+            }
+          } catch {
+            return;
+          }
         }
       }
     });
@@ -167,7 +217,7 @@ export const SoundscapeDesignerApp: React.FC = () => {
   useEffect(() => {
     const controller = new DesignerLiveEngineController(
       DEFAULT_SOUNDSCAPE_CONFIG,
-      createDefaultSimulationState(),
+      simState,
       (diag, liveHour) => {
         setSnapshot(diag);
         setSimState((prev) =>
@@ -197,11 +247,22 @@ export const SoundscapeDesignerApp: React.FC = () => {
   );
 
   const usage = useMemo(() => computeConfigUsage(config, diskFiles), [config, diskFiles]);
+  const allSerializedFiles = useMemo(() => serializeAllSoundscapeFiles(config), [config]);
   const changedFiles = useMemo(
     () => getChangedConfigFiles(baselineConfig, config),
     [baselineConfig, config]
   );
   const dirtyFileCount = Object.keys(changedFiles).length;
+
+  useEffect(() => {
+    if (dirtyFileCount === 0) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirtyFileCount]);
 
   useEffect(() => {
     controllerRef.current?.reloadConfig(config);
@@ -409,25 +470,91 @@ export const SoundscapeDesignerApp: React.FC = () => {
     }
   };
 
-  const handleSaveToDisk = async () => {
+  const writeFilesToDisk = useCallback(
+    async (filesToWrite: Partial<Record<keyof typeof allSerializedFiles, string>>) => {
+      const names = Object.keys(filesToWrite);
+      if (names.length === 0) {
+        pushToast('ok', 'All config files are already up to date on disk.');
+        return;
+      }
+      setSaving(true);
+      const res = await saveConfigFilesToDisk(filesToWrite);
+      setSaving(false);
+      if (res.ok) {
+        setBaselineConfig(structuredClone(config));
+        setLastSavedAt(res.savedAt ?? new Date().toISOString());
+        setShowSaveModal(false);
+        pushToast(
+          'ok',
+          `Saved ${res.written?.join(', ') ?? names.join(', ')} to src/config/soundscape/`
+        );
+      } else {
+        pushToast('err', `Save failed: ${res.error ?? 'Unknown error'}`);
+      }
+    },
+    [config, pushToast]
+  );
+
+  const handleSaveToDisk = useCallback(async () => {
     if (!apiAvailable) {
-      handleDownloadJson();
+      setShowSaveModal(true);
       return;
     }
     if (dirtyFileCount === 0) {
       pushToast('ok', 'All config files are already up to date on disk.');
       return;
     }
-    setSaving(true);
-    const res = await saveConfigFilesToDisk(changedFiles);
-    setSaving(false);
-    if (res.ok) {
-      setBaselineConfig(structuredClone(config));
-      pushToast('ok', `Saved ${res.written?.join(', ') ?? 'config files'} to src/config/soundscape/`);
-    } else {
-      pushToast('err', `Save failed: ${res.error ?? 'Unknown error'}`);
+    if (errorIssues.length > 0) {
+      setShowSaveModal(true);
+      return;
     }
-  };
+    await writeFilesToDisk(changedFiles);
+  }, [apiAvailable, dirtyFileCount, errorIssues.length, changedFiles, writeFilesToDisk, pushToast]);
+
+  const handleSaveAllFiles = useCallback(async () => {
+    await writeFilesToDisk(allSerializedFiles);
+  }, [allSerializedFiles, writeFilesToDisk]);
+
+  const handleReloadFromDisk = useCallback(async () => {
+    if (!canReloadFromDisk) return;
+    setReloadingFromDisk(true);
+    try {
+      const [freshConfig, freshFiles] = await Promise.all([
+        fetchConfigFromDisk(),
+        fetchDiskAudioFiles().catch(() => diskFiles),
+      ]);
+      setBaselineConfig(structuredClone(freshConfig));
+      setConfig(structuredClone(freshConfig));
+      setUndoStack([]);
+      setRedoStack([]);
+      setDiskFiles(freshFiles);
+      setShowSaveModal(false);
+      pushToast('ok', 'Reloaded latest soundscape config from src/config/soundscape/');
+    } catch (err) {
+      pushToast('err', err instanceof Error ? err.message : 'Failed to reload from disk');
+    } finally {
+      setReloadingFromDisk(false);
+    }
+  }, [canReloadFromDisk, diskFiles, pushToast]);
+
+  const handleDiscardChanges = useCallback(() => {
+    setConfig(structuredClone(baselineConfig));
+    setUndoStack([]);
+    setRedoStack([]);
+    setShowSaveModal(false);
+    pushToast('warn', 'Discarded unsaved edits');
+  }, [baselineConfig, pushToast]);
+
+  useEffect(() => {
+    const onSaveKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleSaveToDisk();
+      }
+    };
+    window.addEventListener('keydown', onSaveKeyDown);
+    return () => window.removeEventListener('keydown', onSaveKeyDown);
+  }, [handleSaveToDisk]);
 
   const handleDownloadJson = () => {
     const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
@@ -757,11 +884,36 @@ export const SoundscapeDesignerApp: React.FC = () => {
             {errorIssues.length} err · {warningIssues.length} warn
           </button>
 
+          {canReloadFromDisk && (
+            <button
+              type="button"
+              data-testid="reload-from-disk-btn"
+              disabled={reloadingFromDisk}
+              onClick={() => void handleReloadFromDisk()}
+              title="Reload latest files from src/config/soundscape/"
+              className={`${BTN_SECONDARY} px-2`}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${reloadingFromDisk ? 'animate-spin' : ''}`} />
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-testid="review-files-btn"
+            onClick={() => setShowSaveModal(true)}
+            title="Inspect generated TypeScript files, diff, export, or force save"
+            className={`${BTN_SECONDARY} px-2.5`}
+          >
+            <FileCode2 className="w-3.5 h-3.5" />
+            Files
+          </button>
+
           <button
             type="button"
             data-testid="save-to-disk-btn"
             disabled={saving}
             onClick={() => void handleSaveToDisk()}
+            title="Save changed config files to disk (Ctrl+S)"
             className={dirtyFileCount > 0 ? BTN_PRIMARY : BTN_SECONDARY}
           >
             <Save className="w-3.5 h-3.5" />
@@ -771,7 +923,7 @@ export const SoundscapeDesignerApp: React.FC = () => {
                 ? dirtyFileCount > 0
                   ? `Save (${dirtyFileCount})`
                   : 'Saved'
-                : 'Export JSON'}
+                : 'Export Files'}
           </button>
         </div>
       </header>
@@ -1402,6 +1554,25 @@ export const SoundscapeDesignerApp: React.FC = () => {
           onJumpToSound={(soundId) => selectItem('sounds', soundId)}
         />
       </div>
+
+      <SaveConfigModal
+        open={showSaveModal}
+        apiAvailable={apiAvailable}
+        canReloadFromDisk={canReloadFromDisk}
+        configDir={configDir}
+        allFiles={allSerializedFiles}
+        changedFiles={changedFiles}
+        errorIssues={errorIssues}
+        saving={saving}
+        reloading={reloadingFromDisk}
+        lastSavedAt={lastSavedAt}
+        onClose={() => setShowSaveModal(false)}
+        onSaveChanged={() => writeFilesToDisk(changedFiles)}
+        onSaveAll={handleSaveAllFiles}
+        onDiscardChanges={handleDiscardChanges}
+        onReloadFromDisk={handleReloadFromDisk}
+        onDownloadJson={handleDownloadJson}
+      />
     </div>
   );
 };

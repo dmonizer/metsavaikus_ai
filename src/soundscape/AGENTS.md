@@ -17,7 +17,7 @@ Read [../../docs/soundscape/README.md](../../docs/soundscape/README.md) for the 
 
 ## Standalone Soundscape Designer
 
-Run `npm run soundscape:designer` to launch the separate web-based editor and live simulator (`soundscape-designer.html`, `vite.soundscape-designer.config.ts`, `src/soundscapeDesigner/`, and `scripts/soundscape-designer-api.mjs`). It stays excluded from the main game production build (`npm run build`), runs `SoundscapeEngine` + `WebAudioHybridBackend` live against simulated biome/time/weather/shelter/player/feature contexts, hot-reloads edits in place, probes audio durations via `ffprobe`, and writes changed TypeScript modules directly back to `src/config/soundscape/`.
+Run `npm run soundscape:designer` to launch the separate web-based editor and live simulator (`soundscape-designer.html`, `vite.soundscape-designer.config.ts`, `src/soundscapeDesigner/`, and `scripts/soundscape-designer-api.mjs`). It stays excluded from the main game production build (`npm run build`), runs `SoundscapeEngine` + `WebAudioHybridBackend` live against simulated biome/time/weather/shelter/player/feature contexts, hot-reloads edits in place, probes audio durations via `ffprobe`, reloads current config from disk (`GET /api/soundscape/config`), and writes changed TypeScript modules atomically back to `src/config/soundscape/` (`POST /api/soundscape/save`, with Vite HMR watching ignored for `src/config/soundscape/**` so saving does not interrupt live audio).
 
 ## Invariants
 

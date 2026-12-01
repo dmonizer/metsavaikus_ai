@@ -1,4 +1,12 @@
-import { createReadStream, existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import {
+  createReadStream,
+  existsSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { extname, join, relative, resolve, sep } from 'node:path';
 import { probeAudioDurationSec } from './sync-soundscape-durations.mjs';
 
@@ -29,6 +37,21 @@ function isInsideDir(baseDir, candidatePath) {
   const resolvedBase = resolve(baseDir);
   const resolvedCandidate = resolve(candidatePath);
   return resolvedCandidate === resolvedBase || resolvedCandidate.startsWith(resolvedBase + sep);
+}
+
+function writeFileAtomic(targetPath, content) {
+  const tmpPath = `${targetPath}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    writeFileSync(tmpPath, content, 'utf8');
+    renameSync(tmpPath, targetPath);
+  } catch (err) {
+    try {
+      if (existsSync(tmpPath)) unlinkSync(tmpPath);
+    } catch {
+      return;
+    }
+    throw err;
+  }
 }
 
 export function listSoundAssetFiles(soundsDir) {
@@ -79,12 +102,14 @@ function readRequestJson(req) {
 function sendJson(res, statusCode, payload) {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(payload));
 }
 
-export function createSoundscapeDesignerMiddleware(repoRoot) {
+export function createSoundscapeDesignerMiddleware(repoRoot, options = {}) {
   const configDir = resolve(repoRoot, 'src/config/soundscape');
   const soundsDir = resolve(repoRoot, 'src/assets/sounds');
+  const loadConfigFromDisk = options.loadConfigFromDisk;
 
   return async (req, res, next) => {
     const rawUrl = req.url || '/';
@@ -98,7 +123,26 @@ export function createSoundscapeDesignerMiddleware(repoRoot) {
     }
 
     if (pathname === '/api/soundscape/health' && req.method === 'GET') {
-      sendJson(res, 200, { ok: true, mode: 'local-disk' });
+      sendJson(res, 200, {
+        ok: true,
+        mode: 'local-disk',
+        canReloadFromDisk: typeof loadConfigFromDisk === 'function',
+        configDir,
+      });
+      return;
+    }
+
+    if (pathname === '/api/soundscape/config' && req.method === 'GET') {
+      if (typeof loadConfigFromDisk !== 'function') {
+        sendJson(res, 501, { ok: false, error: 'Live disk reload handler is not configured' });
+        return;
+      }
+      try {
+        const config = await loadConfigFromDisk();
+        sendJson(res, 200, { ok: true, config });
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
       return;
     }
 
@@ -151,8 +195,8 @@ export function createSoundscapeDesignerMiddleware(repoRoot) {
           sendJson(res, 400, { ok: false, error: 'Missing files map' });
           return;
         }
-        const written = [];
-        for (const [fileName, content] of Object.entries(files)) {
+        const entries = Object.entries(files);
+        for (const [fileName, content] of entries) {
           if (!ALLOWED_CONFIG_FILES.has(fileName) || typeof content !== 'string') {
             sendJson(res, 400, { ok: false, error: `Disallowed config file: ${fileName}` });
             return;
@@ -162,10 +206,22 @@ export function createSoundscapeDesignerMiddleware(repoRoot) {
             sendJson(res, 400, { ok: false, error: `Invalid file path: ${fileName}` });
             return;
           }
-          writeFileSync(targetPath, content, 'utf8');
-          written.push(fileName);
         }
-        sendJson(res, 200, { ok: true, written });
+
+        const written = [];
+        let bytesWritten = 0;
+        for (const [fileName, content] of entries) {
+          const targetPath = resolve(configDir, fileName);
+          writeFileAtomic(targetPath, content);
+          written.push(fileName);
+          bytesWritten += Buffer.byteLength(content, 'utf8');
+        }
+        sendJson(res, 200, {
+          ok: true,
+          written,
+          bytesWritten,
+          savedAt: new Date().toISOString(),
+        });
       } catch (err) {
         sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
       }

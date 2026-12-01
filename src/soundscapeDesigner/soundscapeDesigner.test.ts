@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { DEFAULT_SOUNDSCAPE_CONFIG } from '../config/soundscape';
 import { hasValidationErrors, normalizeAndValidateConfig } from '../soundscape/configSchema';
 import type { SoundscapeConfig } from '../soundscape/types';
 import {
@@ -271,7 +273,9 @@ test('designer API middleware lists audio files, saves allowed config files, and
     writeFileSync(join(sandbox, 'src/assets/sounds/ambience/test.mp3'), Buffer.from('ID3mock'));
     writeFileSync(join(sandbox, 'src/assets/sounds/RAW/ignore.mp3'), Buffer.from('RAW'));
 
-    const middleware = createSoundscapeDesignerMiddleware(sandbox);
+    const middleware = createSoundscapeDesignerMiddleware(sandbox, {
+      loadConfigFromDisk: async () => createFixtureConfig(),
+    });
 
     const invoke = (method: string, url: string, body?: unknown) =>
       new Promise<{ statusCode: number; body: string }>((resolveRes, rejectRes) => {
@@ -296,7 +300,13 @@ test('designer API middleware lists audio files, saves allowed config files, and
 
     const health = await invoke('GET', '/api/soundscape/health');
     assert.equal(health.statusCode, 200);
-    assert.equal(JSON.parse(health.body).ok, true);
+    const healthJson = JSON.parse(health.body);
+    assert.equal(healthJson.ok, true);
+    assert.equal(healthJson.canReloadFromDisk, true);
+
+    const cfgRes = await invoke('GET', '/api/soundscape/config');
+    assert.equal(cfgRes.statusCode, 200);
+    assert.equal(JSON.parse(cfgRes.body).config.biomes[0].id, 'meadow');
 
     const listRes = await invoke('GET', '/api/soundscape/audio-files');
     assert.equal(listRes.statusCode, 200);
@@ -315,10 +325,31 @@ test('designer API middleware lists audio files, saves allowed config files, and
       files: { 'biomes.ts': 'export const SOUNDSCAPE_BIOMES = [];\n' },
     });
     assert.equal(goodSave.statusCode, 200);
+    const savePayload = JSON.parse(goodSave.body);
+    assert.deepEqual(savePayload.written, ['biomes.ts']);
+    assert.ok(savePayload.bytesWritten > 0);
+    assert.ok(typeof savePayload.savedAt === 'string');
     assert.equal(
       readFileSync(join(sandbox, 'src/config/soundscape/biomes.ts'), 'utf8'),
       'export const SOUNDSCAPE_BIOMES = [];\n'
     );
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+});
+
+test('full DEFAULT_SOUNDSCAPE_CONFIG serializes and re-imports with exact deep equality', async () => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'soundscape-roundtrip-'));
+  try {
+    writeFileSync(join(sandbox, 'package.json'), JSON.stringify({ type: 'module' }));
+    const cfgDir = join(sandbox, 'src/config/soundscape');
+    mkdirSync(cfgDir, { recursive: true });
+    const serialized = serializeAllSoundscapeFiles(DEFAULT_SOUNDSCAPE_CONFIG);
+    for (const [name, content] of Object.entries(serialized)) {
+      writeFileSync(join(cfgDir, name), content, 'utf8');
+    }
+    const reimported = await import(pathToFileURL(join(cfgDir, 'index.ts')).href);
+    assert.deepEqual(reimported.DEFAULT_SOUNDSCAPE_CONFIG, DEFAULT_SOUNDSCAPE_CONFIG);
   } finally {
     rmSync(sandbox, { recursive: true, force: true });
   }

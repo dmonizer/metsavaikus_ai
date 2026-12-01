@@ -1,5 +1,12 @@
+import type { SoundscapeConfig } from '../soundscape/types';
 import type { DiskAudioFile } from './configHelpers';
 import type { SoundscapeConfigFileName } from './configSerializer';
+
+export interface DesignerApiHealth {
+  available: boolean;
+  canReloadFromDisk: boolean;
+  configDir?: string;
+}
 
 export interface ProbeDurationsResult {
   durations: Record<string, number>;
@@ -9,6 +16,8 @@ export interface ProbeDurationsResult {
 export interface SaveConfigFilesResult {
   ok: boolean;
   written?: string[];
+  bytesWritten?: number;
+  savedAt?: string;
   error?: string;
 }
 
@@ -20,15 +29,35 @@ export function buildDesignerAudioUrl(relativeFile: string): string {
   return `/api/soundscape/audio/${encoded}`;
 }
 
-export async function checkDesignerApiHealth(): Promise<boolean> {
+export async function checkDesignerApiHealth(): Promise<DesignerApiHealth> {
   try {
     const res = await fetch('/api/soundscape/health');
-    if (!res.ok) return false;
-    const data = (await res.json()) as { ok?: boolean };
-    return Boolean(data.ok);
+    if (!res.ok) return { available: false, canReloadFromDisk: false };
+    const data = (await res.json()) as {
+      ok?: boolean;
+      canReloadFromDisk?: boolean;
+      configDir?: string;
+    };
+    return {
+      available: Boolean(data.ok),
+      canReloadFromDisk: Boolean(data.canReloadFromDisk),
+      configDir: data.configDir,
+    };
   } catch {
-    return false;
+    return { available: false, canReloadFromDisk: false };
   }
+}
+
+export async function fetchConfigFromDisk(): Promise<SoundscapeConfig> {
+  const res = await fetch('/api/soundscape/config', { cache: 'no-store' });
+  if (!res.ok) {
+    throw new Error(`Failed to load config from disk (HTTP ${res.status})`);
+  }
+  const data = (await res.json()) as { ok?: boolean; config?: SoundscapeConfig; error?: string };
+  if (!data.ok || !data.config) {
+    throw new Error(data.error ?? 'Unexpected config response');
+  }
+  return data.config;
 }
 
 export async function fetchDiskAudioFiles(): Promise<DiskAudioFile[]> {
