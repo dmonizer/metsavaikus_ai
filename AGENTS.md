@@ -5,9 +5,12 @@ Browser-based Estonian wilderness exploration and survival game. React owns menu
 ## Working principles
 
 - Prefer clean code principles: cohesive modules, explicit dependencies, small interfaces, and one authoritative implementation of shared rules. Separate rendering, domain rules, and orchestration where their responsibilities differ.
+- No comments - code (and naming) needs to be self documenting
 - Keep this file and the relevant child `AGENTS.md` files up to date whenever their respective area is touched. Describe the current implementation and its invariants; keep proposals separate from established architecture.
 - Preserve deterministic world generation and shared geometry across rendering, collisions, weather cover, vegetation, and audio.
 - Verify behavior with the relevant checks before committing. Report runtime checks that were not performed; a type check does not validate GPU rendering or audible output.
+- Commit small and often in meaningful batches
+- No feature is complete before its tested, WHOLE test suite is green and code is committed.
 
 ## Read only the relevant subsystem guides
 
