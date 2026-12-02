@@ -5,11 +5,9 @@ import {
   VillageBlueprint,
   WorldBlueprint,
 } from './worldBlueprint';
-import { ROAD_STYLES, type RoadKind } from './roadStyles';
+import type { RoadKind } from './roadStyles';
 import {
   clamp01,
-  evaluateBogPoolMask,
-  evaluateRawBogMask,
   fbm,
   hash2D,
   MIN_BOG_ISLAND_HUT_RADIUS,
@@ -19,12 +17,13 @@ import {
   WORLD_HALF,
   WORLD_SIZE,
 } from './terrainRelief';
-import { pointToSegmentDistance } from './terrainMath/blueprintGrid';
+import * as biome from './terrainMath/biomeQueries';
 import * as hydrography from './terrainMath/hydrography';
 import * as roadQueries from './terrainMath/roadQueries';
 import * as sampling from './terrainMath/terrainSampling';
 import * as water from './terrainMath/waterQueries';
 
+export type { BiomeId } from './terrainMath/biomeQueries';
 export { applyBogShoreDropOff } from './terrainMath/hydrography';
 export type { LakeSample, StreamSample } from './terrainMath/hydrography';
 export type { RoadDistanceInfo } from './terrainMath/roadQueries';
@@ -162,7 +161,7 @@ export function evaluateTerrainFromNoise(
   nDetail2: number,
   nBog: number,
   bp: WorldBlueprint = activeBlueprint
-): { y: number; swamp: number; islandMask: number } {
+): sampling.TerrainSurfaceSample {
   return sampling.evaluateTerrainFromNoise(x, z, nBase4, nDetail2, nBog, bp);
 }
 
@@ -202,61 +201,14 @@ export function isDryLandForPlanting(
 }
 
 export function getThicketFactor(x: number, z: number, bp: WorldBlueprint = activeBlueprint): number {
-  const n = smoothNoise(x * 0.015 + bp.thicketPhaseX, z * 0.015 + bp.thicketPhaseZ);
-  return smoothstep(0.56, 0.82, n);
+  return biome.getThicketFactor(x, z, bp);
 }
-
-export type BiomeId = 'village' | 'abandoned' | 'swamp' | 'island' | 'road' | 'thicket' | 'forest';
 
 export function getBiomeInfo(
   x: number,
   z: number,
   bp: WorldBlueprint = activeBlueprint
-): { id: BiomeId; label: string } {
-  // Check nearest village house or forest hut pad first
-  const padInfo = getNearestBuildingPad(x, z, bp);
-  if (padInfo.pad && padInfo.dist < padInfo.pad.clearingRadius + 10) {
-    const p = padInfo.pad;
-    if (p.kind === 'forest_hut') {
-      return { id: 'abandoned', label: p.label };
-    }
-    if (p.villageIndex >= 0) {
-      const v = bp.villages[p.villageIndex];
-      return {
-        id: v.abandoned || p.abandoned ? 'abandoned' : 'village',
-        label: v.estonianLabel,
-      };
-    }
-    return {
-      id: p.abandoned ? 'abandoned' : 'village',
-      label: p.label,
-    };
-  }
-
-  const isl = hydrography.getNearestSwampIsland(x, z, bp);
-  if (isl.island && isl.islandMask > 0.42) {
-    return { id: 'island', label: isl.island.name };
-  }
-
-  const swamp = hydrography.getSwampFactor(x, z, bp);
-  if (swamp > 0.42) return { id: 'swamp', label: 'Kõrgesoo raba' };
-
-  const roadInfo = distToRoadDetail(x, z, bp);
-  const roadStyle = ROAD_STYLES[roadInfo.kind];
-  if (roadInfo.dist < roadStyle.biomeRadius) {
-    return { id: 'road', label: roadStyle.biomeLabel };
-  }
-
-  const lake = hydrography.getLakeSampleAt(x, z, bp);
-  if (lake && lake.normDist < 1.18) {
-    return { id: 'forest', label: lake.lake.name };
-  }
-
-  const stream = hydrography.getStreamSampleAt(x, z, bp);
-  if (stream && stream.dist < stream.halfWidth + 8) {
-    return { id: 'forest', label: stream.stream.name };
-  }
-
-  if (getThicketFactor(x, z, bp) > 0.52) return { id: 'thicket', label: 'Tihe kuusik' };
-  return { id: 'forest', label: 'Metsavaikus' };
+): { id: biome.BiomeId; label: string } {
+  return biome.getBiomeInfo(x, z, bp);
 }
+
