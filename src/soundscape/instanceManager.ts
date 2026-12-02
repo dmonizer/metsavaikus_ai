@@ -6,6 +6,7 @@ import type { AudioMixer } from './mixer';
 import { AssetSelector } from './instanceManager/assetSelection';
 import { distanceBetween, usesContinuousPlayback, type ActiveSoundInstance } from './instanceManager/voiceInstance';
 import { resolveSpawnPosition, resolveVoiceLevels } from './instanceManager/spawnParameters';
+import { buildVoiceSource } from './instanceManager/voiceSource';
 import type {
   ActiveVoiceSnapshot,
   AssetDefinition,
@@ -311,23 +312,14 @@ export class InstanceManager {
     };
 
     if (!shouldVirtualise) {
-      const initialGain = inst.currentEnvelopeGain * baseVolume * mixer.getEffectiveGain(sound.bus);
-      inst.backendHandle = backend.startVoice({
-        instanceId: inst.instanceId,
-        soundId: sound.id,
-        asset,
-        busId: sound.bus,
-        spatialMode: isAudition ? 'non_spatial' : sound.spatial.mode,
-        position: isAudition ? null : inst.position,
-        referenceDistanceM: parseDistanceM(sound.spatial.referenceDistanceM, 5),
-        maximumDistanceM: maxDistM,
-        rolloffFactor: sound.spatial.rolloffFactor ?? 1.0,
-        gain: initialGain,
-        pitch,
-        lowpassHz: isAudition ? 20000 : 18000,
-        loop: usesContinuousPlayback(sound),
-        offsetSec: 0,
-      });
+      inst.backendHandle = backend.startVoice(
+        buildVoiceSource(inst, {
+          gain: inst.currentEnvelopeGain * inst.baseVolume * mixer.getEffectiveGain(inst.sound.bus),
+          loop: usesContinuousPlayback(sound),
+          offsetSec: 0,
+          spatial: 'audition_aware',
+        })
+      );
     }
 
     this.instances.push(inst);
@@ -379,23 +371,14 @@ export class InstanceManager {
     inst.currentEnvelopeGain = inst.fadeInSec > 0.01 ? Math.max(0.05, Math.min(inst.currentEnvelopeGain, 0.25)) : 1;
     inst.targetEnvelopeGain = 1;
     const offset = inst.sound.playback.loop?.preserveOffsetOnResume !== false ? inst.resumeOffsetSec : 0;
-    const maxDistM = parseDistanceM(inst.sound.spatial.maximumDistanceM, 200);
-    inst.backendHandle = backend.startVoice({
-      instanceId: inst.instanceId,
-      soundId: inst.sound.id,
-      asset: inst.asset,
-      busId: inst.sound.bus,
-      spatialMode: inst.sound.spatial.mode,
-      position: inst.position,
-      referenceDistanceM: parseDistanceM(inst.sound.spatial.referenceDistanceM, 5),
-      maximumDistanceM: maxDistM,
-      rolloffFactor: inst.sound.spatial.rolloffFactor ?? 1.0,
-      gain: inst.currentEnvelopeGain * inst.baseVolume * mixer.getEffectiveGain(inst.sound.bus),
-      pitch: inst.pitch,
-      lowpassHz: 18000,
-      loop: usesContinuousPlayback(inst.sound),
-      offsetSec: offset,
-    });
+    inst.backendHandle = backend.startVoice(
+      buildVoiceSource(inst, {
+        gain: inst.currentEnvelopeGain * inst.baseVolume * mixer.getEffectiveGain(inst.sound.bus),
+        loop: usesContinuousPlayback(inst.sound),
+        offsetSec: offset,
+        spatial: 'sound',
+      })
+    );
   }
 
   private pruneStopped(nowRealMs: number): void {
@@ -477,23 +460,14 @@ export class InstanceManager {
         inst.backendHandle.setPaused(false);
       }
     } else if (inst.state !== 'virtualised') {
-      const maxDistM = parseDistanceM(inst.sound.spatial.maximumDistanceM, 200);
-      inst.backendHandle = backend.startVoice({
-        instanceId: inst.instanceId,
-        soundId: inst.sound.id,
-        asset: inst.asset,
-        busId: inst.sound.bus,
-        spatialMode: inst.isAudition ? 'non_spatial' : inst.sound.spatial.mode,
-        position: inst.isAudition ? null : inst.position,
-        referenceDistanceM: parseDistanceM(inst.sound.spatial.referenceDistanceM, 5),
-        maximumDistanceM: maxDistM,
-        rolloffFactor: inst.sound.spatial.rolloffFactor ?? 1.0,
-        gain: inst.currentEnvelopeGain * inst.baseVolume * mixer.getEffectiveGain(inst.sound.bus),
-        pitch: inst.pitch,
-        lowpassHz: inst.isAudition ? 20000 : 18000,
-        loop: usesContinuousPlayback(inst.sound),
-        offsetSec: inst.resumeOffsetSec,
-      });
+      inst.backendHandle = backend.startVoice(
+        buildVoiceSource(inst, {
+          gain: inst.currentEnvelopeGain * inst.baseVolume * mixer.getEffectiveGain(inst.sound.bus),
+          loop: usesContinuousPlayback(inst.sound),
+          offsetSec: inst.resumeOffsetSec,
+          spatial: 'audition_aware',
+        })
+      );
     }
     return true;
   }
@@ -609,22 +583,14 @@ export class InstanceManager {
             const nextAsset = this.assetSelector.select(inst.sound, assetsMap, rng) ?? inst.asset;
             inst.asset = nextAsset;
             inst.durationSec = nextAsset.durationSec ?? inst.durationSec;
-            inst.backendHandle = backend.startVoice({
-              instanceId: inst.instanceId,
-              soundId: inst.sound.id,
-              asset: inst.asset,
-              busId: inst.sound.bus,
-              spatialMode: inst.isAudition ? 'non_spatial' : inst.sound.spatial.mode,
-              position: inst.isAudition ? null : inst.position,
-              referenceDistanceM: parseDistanceM(inst.sound.spatial.referenceDistanceM, 5),
-              maximumDistanceM: parseDistanceM(inst.sound.spatial.maximumDistanceM, 200),
-              rolloffFactor: inst.sound.spatial.rolloffFactor ?? 1.0,
-              gain: inst.currentEnvelopeGain * inst.baseVolume * mixer.getEffectiveGain(inst.sound.bus),
-              pitch: inst.pitch,
-              lowpassHz: inst.isAudition ? 20000 : 18000,
-              loop: false,
-              offsetSec: 0,
-            });
+            inst.backendHandle = backend.startVoice(
+              buildVoiceSource(inst, {
+                gain: inst.currentEnvelopeGain * inst.baseVolume * mixer.getEffectiveGain(inst.sound.bus),
+                loop: false,
+                offsetSec: 0,
+                spatial: 'audition_aware',
+              })
+            );
           }
         }
       } else if (inst.backendHandle?.isPendingLoad && inst.pendingWaitSec < 8.0) {
@@ -695,22 +661,14 @@ export class InstanceManager {
           (inst.sound.spatial.mode === 'non_spatial' || distM <= maxDistM * 0.92)
         ) {
           inst.state = 'playing';
-          inst.backendHandle = backend.startVoice({
-            instanceId: inst.instanceId,
-            soundId: inst.sound.id,
-            asset: inst.asset,
-            busId: inst.sound.bus,
-            spatialMode: inst.sound.spatial.mode,
-            position: inst.position,
-            referenceDistanceM: parseDistanceM(inst.sound.spatial.referenceDistanceM, 5),
-            maximumDistanceM: maxDistM,
-            rolloffFactor: inst.sound.spatial.rolloffFactor ?? 1.0,
-            gain: 0.001,
-            pitch: inst.pitch,
-            lowpassHz: 18000,
-            loop: usesContinuousPlayback(inst.sound),
-            offsetSec: inst.elapsedSec,
-          });
+          inst.backendHandle = backend.startVoice(
+            buildVoiceSource(inst, {
+              gain: 0.001,
+              loop: usesContinuousPlayback(inst.sound),
+              offsetSec: inst.elapsedSec,
+              spatial: 'sound',
+            })
+          );
         }
         continue;
       }
@@ -809,22 +767,14 @@ export class InstanceManager {
             const nextAsset = this.assetSelector.select(inst.sound, assetsMap, rng) ?? inst.asset;
             inst.asset = nextAsset;
             inst.durationSec = nextAsset.durationSec ?? inst.durationSec;
-            inst.backendHandle = backend.startVoice({
-              instanceId: inst.instanceId,
-              soundId: inst.sound.id,
-              asset: inst.asset,
-              busId: inst.sound.bus,
-              spatialMode: 'non_spatial',
-              position: null,
-              referenceDistanceM: 5,
-              maximumDistanceM: 200,
-              rolloffFactor: 1.0,
-              gain: inst.currentEnvelopeGain * inst.baseVolume * mixer.getEffectiveGain(inst.sound.bus),
-              pitch: inst.pitch,
-              lowpassHz: 20000,
-              loop: false,
-              offsetSec: 0,
-            });
+            inst.backendHandle = backend.startVoice(
+              buildVoiceSource(inst, {
+                gain: inst.currentEnvelopeGain * inst.baseVolume * mixer.getEffectiveGain(inst.sound.bus),
+                loop: false,
+                offsetSec: 0,
+                spatial: 'detached',
+              })
+            );
           }
         }
       } else if (inst.backendHandle?.isPendingLoad && inst.pendingWaitSec < 8.0) {
