@@ -4,6 +4,26 @@ import { computeAmbientSoundscapeProfile } from './soundEngine/ambientProfiles';
 import { createSoundEngineBuffers, type SoundEngineBuffers } from './soundEngine/audioBuffers';
 import { scheduleGainTarget } from './soundEngine/gainScheduling';
 import { LegacyAmbienceGraph } from './soundEngine/legacyAmbience';
+import {
+  playCookSizzleVoice,
+  playDrinkSipVoice,
+  playEatCrunchVoice,
+  playFabricRustleVoice,
+  playFireIgniteVoice,
+  playFireLogCatchVoice,
+  playFireSparkBurstVoice,
+  playFootstepVoice,
+  playGatherMushroomVoice,
+  playImpactVoice,
+  playThunderVoice,
+  playVomitRetchVoice,
+} from './soundEngine/oneShotVoices';
+import {
+  defaultSpatialVariant,
+  synthesizeSpatialBird,
+  synthesizeSpatialCricket,
+  synthesizeSpatialInsect,
+} from './soundEngine/spatialVoices';
 import type {
   AmbientBiomeId,
   AmbientShelter,
@@ -285,15 +305,19 @@ export class SoundEngine {
     let variant = 'default';
 
     if (this.initialized && this.ctx && this.ctx.state === 'running') {
+      this.activeSpatialVoices++;
+      const onVoiceEnded = () => {
+        this.activeSpatialVoices = Math.max(0, this.activeSpatialVoices - 1);
+      };
       if (kind === 'bird') {
-        variant = this.synthesizeSpatialBird(x, y, z, gainScale);
+        variant = synthesizeSpatialBird(this.ctx, x, y, z, gainScale, onVoiceEnded);
       } else if (kind === 'cricket') {
-        variant = this.synthesizeSpatialCricket(x, y, z, gainScale);
+        variant = synthesizeSpatialCricket(this.ctx, x, y, z, gainScale, onVoiceEnded);
       } else {
-        variant = this.synthesizeSpatialInsect(x, y, z, gainScale);
+        variant = synthesizeSpatialInsect(this.ctx, x, y, z, gainScale, onVoiceEnded);
       }
     } else {
-      variant = kind === 'bird' ? 'willow_warbler' : kind === 'cricket' ? 'field_cricket' : 'bog_mosquito';
+      variant = defaultSpatialVariant(kind);
     }
 
     const evt: SpatialAudioEvent = {
@@ -314,364 +338,22 @@ export class SoundEngine {
     return evt;
   }
 
-  private createSpatialPanner(
-    ctx: AudioContext,
-    x: number,
-    y: number,
-    z: number,
-    refDist: number,
-    maxDist: number
-  ): PannerNode | null {
-    if (typeof ctx.createPanner !== 'function') return null;
-    const panner = ctx.createPanner();
-    panner.panningModel = 'HRTF';
-    panner.distanceModel = 'inverse';
-    panner.refDistance = refDist;
-    panner.maxDistance = maxDist;
-    panner.rolloffFactor = 1.15;
-    const now = ctx.currentTime;
-    if (panner.positionX && typeof panner.positionX.setValueAtTime === 'function') {
-      panner.positionX.setValueAtTime(x, now);
-      panner.positionY.setValueAtTime(y, now);
-      panner.positionZ.setValueAtTime(z, now);
-    } else if (typeof panner.setPosition === 'function') {
-      panner.setPosition(x, y, z);
-    }
-    return panner;
-  }
-
-  private synthesizeSpatialBird(x: number, y: number, z: number, gainScale: number): string {
-    const ctx = this.ctx;
-    if (!ctx) return 'willow_warbler';
-    const now = ctx.currentTime;
-    const panner = this.createSpatialPanner(ctx, x, y, z, 5.5, 42);
-    const out: AudioNode = panner ? panner : ctx.destination;
-    if (panner) panner.connect(ctx.destination);
-
-    const roll = Math.random();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    let endTime = now + 0.7;
-    let variant = 'willow_warbler';
-
-    this.activeSpatialVoices++;
-
-    if (roll < 0.34) {
-      // Great Tit (Rasvatihane): crisp two-note "ti-ta, ti-ta"
-      variant = 'great_tit';
-      osc.type = 'sine';
-      const hi = 3450 + Math.random() * 450;
-      const lo = hi * 0.78;
-      gain.gain.setValueAtTime(0.0001, now);
-      for (let i = 0; i < 2; i++) {
-        const t0 = now + i * 0.34;
-        osc.frequency.setValueAtTime(hi, t0);
-        gain.gain.linearRampToValueAtTime(0.07 * gainScale, t0 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.13);
-        osc.frequency.setValueAtTime(lo, t0 + 0.15);
-        gain.gain.linearRampToValueAtTime(0.062 * gainScale, t0 + 0.17);
-        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.29);
-      }
-      endTime = now + 0.72;
-    } else if (roll < 0.66) {
-      // Willow Warbler (Salu-lehelind): sweet descending Nordic woodland cascade
-      variant = 'willow_warbler';
-      osc.type = 'sine';
-      const notes = 5;
-      let baseF = 4150 + Math.random() * 480;
-      gain.gain.setValueAtTime(0.0001, now);
-      for (let i = 0; i < notes; i++) {
-        const t0 = now + i * 0.135;
-        osc.frequency.setValueAtTime(baseF, t0);
-        osc.frequency.exponentialRampToValueAtTime(baseF * 0.89, t0 + 0.11);
-        gain.gain.linearRampToValueAtTime(0.06 * gainScale * (1 - i * 0.08), t0 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.125);
-        baseF *= 0.91;
-      }
-      endTime = now + notes * 0.14 + 0.08;
-    } else if (roll < 0.84) {
-      // Distant Cuckoo (Kägu): hollow minor-third forest call
-      variant = 'cuckoo';
-      osc.type = 'triangle';
-      const f1 = 700 + Math.random() * 40;
-      const f2 = f1 * 0.83;
-      gain.gain.setValueAtTime(0.0001, now);
-      osc.frequency.setValueAtTime(f1, now);
-      gain.gain.linearRampToValueAtTime(0.075 * gainScale, now + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-      osc.frequency.setValueAtTime(f2, now + 0.28);
-      gain.gain.linearRampToValueAtTime(0.068 * gainScale, now + 0.31);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
-      endTime = now + 0.62;
-    } else {
-      // Song Thrush (Laulurästas): clear melodic upward-flicked flute motif
-      variant = 'song_thrush';
-      osc.type = 'sine';
-      const f0 = 2350 + Math.random() * 420;
-      gain.gain.setValueAtTime(0.0001, now);
-      for (let i = 0; i < 3; i++) {
-        const t0 = now + i * 0.21;
-        osc.frequency.setValueAtTime(f0 * (1 + i * 0.05), t0);
-        osc.frequency.exponentialRampToValueAtTime(f0 * (1.28 + i * 0.04), t0 + 0.12);
-        gain.gain.linearRampToValueAtTime(0.065 * gainScale, t0 + 0.025);
-        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.16);
-      }
-      endTime = now + 0.72;
-    }
-
-    osc.connect(gain).connect(out);
-    osc.onended = () => {
-      osc.disconnect();
-      gain.disconnect();
-      panner?.disconnect();
-      this.activeSpatialVoices = Math.max(0, this.activeSpatialVoices - 1);
-    };
-    osc.start(now);
-    osc.stop(endTime);
-    return variant;
-  }
-
-  private synthesizeSpatialCricket(x: number, y: number, z: number, gainScale: number): string {
-    const ctx = this.ctx;
-    if (!ctx) return 'field_cricket';
-    const now = ctx.currentTime;
-    const panner = this.createSpatialPanner(ctx, x, y, z, 3.2, 26);
-    const out: AudioNode = panner ? panner : ctx.destination;
-    if (panner) panner.connect(ctx.destination);
-
-    this.activeSpatialVoices++;
-
-    // Carrier + rapid stridulation pulse envelope at 4.3-4.9 kHz
-    const carrier = ctx.createOscillator();
-    carrier.type = 'sine';
-    const baseFreq = 4250 + Math.random() * 620;
-    carrier.frequency.setValueAtTime(baseFreq, now);
-
-    const mod = ctx.createOscillator();
-    mod.type = 'sine';
-    mod.frequency.setValueAtTime(34 + Math.random() * 10, now);
-    const modGain = ctx.createGain();
-    modGain.gain.setValueAtTime(140, now);
-    mod.connect(modGain).connect(carrier.frequency);
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = baseFreq;
-    filter.Q.value = 4.2;
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-
-    const chirps = 3 + Math.floor(Math.random() * 3);
-    const chirpGap = 0.24 + Math.random() * 0.07;
-    const peak = 0.045 * gainScale;
-    for (let i = 0; i < chirps; i++) {
-      const t0 = now + i * chirpGap;
-      gain.gain.linearRampToValueAtTime(peak, t0 + 0.018);
-      gain.gain.setValueAtTime(peak * 0.88, t0 + 0.085);
-      gain.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.14);
-    }
-    const endTime = now + chirps * chirpGap + 0.06;
-
-    carrier.connect(filter).connect(gain).connect(out);
-    carrier.onended = () => {
-      mod.disconnect();
-      modGain.disconnect();
-      carrier.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-      panner?.disconnect();
-      this.activeSpatialVoices = Math.max(0, this.activeSpatialVoices - 1);
-    };
-    mod.start(now);
-    carrier.start(now);
-    mod.stop(endTime);
-    carrier.stop(endTime);
-
-    return baseFreq > 4600 ? 'bush_cricket' : 'field_cricket';
-  }
-
-  private synthesizeSpatialInsect(x: number, y: number, z: number, gainScale: number): string {
-    const ctx = this.ctx;
-    if (!ctx) return 'bog_mosquito';
-    const now = ctx.currentTime;
-    const dur = 0.85 + Math.random() * 0.75;
-    const panner = this.createSpatialPanner(ctx, x, y, z, 1.4, 14);
-    const out: AudioNode = panner ? panner : ctx.destination;
-    if (panner) {
-      panner.connect(ctx.destination);
-      // Animate fly-by arc across 3D space around the player!
-      const sweepX = x + (Math.random() - 0.5) * 3.4;
-      const sweepY = y + (Math.random() - 0.4) * 0.7;
-      const sweepZ = z + (Math.random() - 0.5) * 3.4;
-      if (panner.positionX && typeof panner.positionX.linearRampToValueAtTime === 'function') {
-        panner.positionX.linearRampToValueAtTime(sweepX, now + dur);
-        panner.positionY.linearRampToValueAtTime(sweepY, now + dur);
-        panner.positionZ.linearRampToValueAtTime(sweepZ, now + dur);
-      }
-    }
-
-    this.activeSpatialVoices++;
-
-    const isHorsefly = Math.random() < 0.35;
-    const baseHz = isHorsefly ? 240 + Math.random() * 65 : 490 + Math.random() * 145;
-
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(baseHz, now);
-    osc.frequency.linearRampToValueAtTime(baseHz * (0.93 + Math.random() * 0.18), now + dur * 0.5);
-    osc.frequency.linearRampToValueAtTime(baseHz * 0.91, now + dur);
-
-    // Subtle wing-flutter FM vibrato
-    const flutter = ctx.createOscillator();
-    flutter.type = 'sine';
-    flutter.frequency.value = isHorsefly ? 24 : 38;
-    const flutterDepth = ctx.createGain();
-    flutterDepth.gain.value = isHorsefly ? 14 : 26;
-    flutter.connect(flutterDepth).connect(osc.frequency);
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = baseHz * 2.1;
-    filter.Q.value = 3.6;
-
-    const gain = ctx.createGain();
-    const peak = (isHorsefly ? 0.038 : 0.028) * gainScale;
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + dur * 0.35);
-    gain.gain.exponentialRampToValueAtTime(0.0005, now + dur);
-
-    osc.connect(filter).connect(gain).connect(out);
-    osc.onended = () => {
-      flutter.disconnect();
-      flutterDepth.disconnect();
-      osc.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-      panner?.disconnect();
-      this.activeSpatialVoices = Math.max(0, this.activeSpatialVoices - 1);
-    };
-    flutter.start(now);
-    osc.start(now);
-    flutter.stop(now + dur + 0.02);
-    osc.stop(now + dur + 0.02);
-
-    return isHorsefly ? 'horsefly' : 'bog_mosquito';
-  }
-
   /**
    * Subtle waterproof shell / tent canvas rustle when putting on/taking off rain jacket or entering tent.
    */
   playFabricRustle(rising = true): void {
-    if (!this.initialized || !this.ctx || this.muted || !this.buffers?.waterNoise) return;
-    const now = this.ctx.currentTime;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.buffers.waterNoise;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(rising ? 950 : 1750, now);
-    filter.frequency.exponentialRampToValueAtTime(rising ? 1850 : 880, now + 0.14);
-    filter.Q.value = 1.4;
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.09, now);
-    gain.gain.exponentialRampToValueAtTime(0.003, now + 0.16);
-    src.connect(filter).connect(gain).connect(this.ctx.destination);
-    src.onended = () => {
-      src.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-    };
-    src.start(now);
+    if (!this.initialized || !this.ctx || this.muted || !this.buffers) return;
+    playFabricRustleVoice(this.ctx, this.buffers, rising);
   }
 
   playFootstep(surface: FootstepSurface): void {
-    if (!this.initialized || !this.ctx || this.muted) return;
-    const now = this.ctx.currentTime;
-
-    if (surface === 'wood') {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(135 + Math.random() * 28, now);
-      osc.frequency.exponentialRampToValueAtTime(52, now + 0.085);
-      gain.gain.setValueAtTime(0.13, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
-      osc.connect(gain).connect(this.ctx.destination);
-      osc.onended = () => {
-        osc.disconnect();
-        gain.disconnect();
-      };
-      osc.start(now);
-      osc.stop(now + 0.1);
-      return;
-    }
-
-    const buf =
-      surface === 'water' || surface === 'swim'
-        ? this.buffers?.waterNoise
-        : this.buffers?.stepNoise;
-    if (!buf) return;
-    const dur = surface === 'swim' ? 0.16 : surface === 'water' ? 0.16 : 0.08;
-
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-
-    if (surface === 'swim') {
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(340 + Math.random() * 90, now);
-      filter.frequency.exponentialRampToValueAtTime(620, now + dur * 0.65);
-      filter.Q.value = 1.6;
-      gain.gain.setValueAtTime(0.16, now);
-      gain.gain.exponentialRampToValueAtTime(0.008, now + dur);
-    } else if (surface === 'water') {
-      filter.type = 'bandpass';
-      filter.frequency.value = 980 + Math.random() * 340;
-      filter.Q.value = 1.1;
-      gain.gain.setValueAtTime(0.15, now);
-      gain.gain.exponentialRampToValueAtTime(0.008, now + dur);
-    } else if (surface === 'swamp') {
-      // Viscous bog mud squelch: low resonant upward suction chirp
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(240 + Math.random() * 60, now);
-      filter.frequency.exponentialRampToValueAtTime(590 + Math.random() * 120, now + dur * 0.85);
-      filter.Q.value = 3.8;
-      gain.gain.setValueAtTime(0.13, now);
-      gain.gain.exponentialRampToValueAtTime(0.005, now + dur);
-    } else {
-      filter.type = 'lowpass';
-      filter.frequency.value = surface === 'road' ? 1650 : 640;
-      gain.gain.setValueAtTime(surface === 'road' ? 0.1 : 0.065, now);
-      gain.gain.exponentialRampToValueAtTime(0.005, now + dur);
-    }
-
-    src.connect(filter).connect(gain).connect(this.ctx.destination);
-    src.onended = () => {
-      src.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-    };
-    src.start(now);
+    if (!this.initialized || !this.ctx || this.muted || !this.buffers) return;
+    playFootstepVoice(this.ctx, this.buffers, surface);
   }
 
   playImpact(strength = 1): void {
     if (!this.initialized || !this.ctx || this.muted) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(110 + Math.random() * 16, now);
-    osc.frequency.exponentialRampToValueAtTime(36, now + 0.14);
-    gain.gain.setValueAtTime(Math.min(0.26, 0.11 * strength), now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-    osc.connect(gain).connect(this.ctx.destination);
-    osc.onended = () => {
-      osc.disconnect();
-      gain.disconnect();
-    };
-    osc.start(now);
-    osc.stop(now + 0.16);
+    playImpactVoice(this.ctx, strength);
   }
 
   /**
@@ -687,243 +369,47 @@ export class SoundEngine {
 
   playGatherMushroom(): void {
     if (!this.initialized || !this.ctx || this.muted) return;
-    const now = this.ctx.currentTime;
-    // Soft mossy pluck + warm wooden chime
-    const osc1 = this.ctx.createOscillator();
-    const gain1 = this.ctx.createGain();
-    osc1.type = 'triangle';
-    osc1.frequency.setValueAtTime(360 + Math.random() * 45, now);
-    osc1.frequency.exponentialRampToValueAtTime(590, now + 0.11);
-    gain1.gain.setValueAtTime(0.14, now);
-    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-    osc1.connect(gain1).connect(this.ctx.destination);
-    osc1.onended = () => {
-      osc1.disconnect();
-      gain1.disconnect();
-    };
-    osc1.start(now);
-    osc1.stop(now + 0.2);
-
-    const osc2 = this.ctx.createOscillator();
-    const gain2 = this.ctx.createGain();
-    osc2.type = 'sine';
-    osc2.frequency.setValueAtTime(720, now + 0.04);
-    osc2.frequency.exponentialRampToValueAtTime(880, now + 0.16);
-    gain2.gain.setValueAtTime(0.07, now + 0.04);
-    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-    osc2.connect(gain2).connect(this.ctx.destination);
-    osc2.onended = () => {
-      osc2.disconnect();
-      gain2.disconnect();
-    };
-    osc2.start(now + 0.04);
-    osc2.stop(now + 0.23);
+    playGatherMushroomVoice(this.ctx);
   }
 
   playThunder(): void {
-    if (!this.initialized || !this.ctx || this.muted || !this.buffers?.thunderNoise) return;
-    const now = this.ctx.currentTime;
-    const dur = 2.5;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.buffers.thunderNoise;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(190, now);
-    filter.frequency.linearRampToValueAtTime(55, now + dur - 0.1);
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.42, now);
-    gain.gain.exponentialRampToValueAtTime(0.01, now + dur);
-    src.connect(filter).connect(gain).connect(this.ctx.destination);
-    src.onended = () => {
-      src.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-    };
-    src.start(now);
+    if (!this.initialized || !this.ctx || this.muted || !this.buffers) return;
+    playThunderVoice(this.ctx, this.buffers);
   }
 
   playDrinkSip(): void {
     if (!this.initialized || !this.ctx || this.muted) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(320, now);
-    osc.frequency.exponentialRampToValueAtTime(520, now + 0.08);
-    osc.frequency.exponentialRampToValueAtTime(240, now + 0.19);
-    gain.gain.setValueAtTime(0.09, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
-    osc.connect(gain).connect(this.ctx.destination);
-    osc.onended = () => {
-      osc.disconnect();
-      gain.disconnect();
-    };
-    osc.start(now);
-    osc.stop(now + 0.22);
+    playDrinkSipVoice(this.ctx);
   }
 
   playEatCrunch(): void {
-    if (!this.initialized || !this.ctx || this.muted || !this.buffers?.stepNoise) return;
-    const now = this.ctx.currentTime;
-    for (let i = 0; i < 2; i++) {
-      const start = now + i * 0.12;
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.buffers.stepNoise;
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = 1100 + i * 300;
-      filter.Q.value = 1.2;
-      const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(0.11, start);
-      gain.gain.exponentialRampToValueAtTime(0.004, start + 0.08);
-      src.connect(filter).connect(gain).connect(this.ctx.destination);
-      src.onended = () => {
-        src.disconnect();
-        filter.disconnect();
-        gain.disconnect();
-      };
-      src.start(start);
-    }
+    if (!this.initialized || !this.ctx || this.muted || !this.buffers) return;
+    playEatCrunchVoice(this.ctx, this.buffers);
   }
 
   playFireIgnite(success: boolean): void {
-    if (!this.initialized || !this.ctx || this.muted || !this.buffers?.waterNoise) return;
-    const now = this.ctx.currentTime;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.buffers.waterNoise;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(success ? 1900 : 2800, now);
-    filter.frequency.exponentialRampToValueAtTime(success ? 420 : 1200, now + 0.15);
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(success ? 0.18 : 0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.004, now + 0.16);
-    src.connect(filter).connect(gain).connect(this.ctx.destination);
-    src.onended = () => {
-      src.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-    };
-    src.start(now);
+    if (!this.initialized || !this.ctx || this.muted || !this.buffers) return;
+    playFireIgniteVoice(this.ctx, this.buffers, success);
   }
 
   playFireSparkBurst(): void {
-    if (!this.initialized || !this.ctx || this.muted) return;
-    const noiseBuf = this.buffers?.stepNoise ?? this.buffers?.waterNoise;
-    if (!noiseBuf) return;
-    const now = this.ctx.currentTime;
-
-    // 1. Warm thump + ember scatter hiss on log impact
-    const whoosh = this.ctx.createBufferSource();
-    whoosh.buffer = noiseBuf;
-    const lp = this.ctx.createBiquadFilter();
-    lp.type = 'bandpass';
-    lp.frequency.setValueAtTime(750, now);
-    lp.frequency.exponentialRampToValueAtTime(240, now + 0.28);
-    lp.Q.value = 0.85;
-    const wg = this.ctx.createGain();
-    wg.gain.setValueAtTime(0.18, now);
-    wg.gain.exponentialRampToValueAtTime(0.003, now + 0.3);
-    whoosh.connect(lp).connect(wg).connect(this.ctx.destination);
-    whoosh.onended = () => {
-      whoosh.disconnect();
-      lp.disconnect();
-      wg.disconnect();
-    };
-    whoosh.start(now);
-
-    // 2. Rapid cluster of crisp spark crackle pops
-    const popOffsets = [0.01, 0.045, 0.09, 0.145, 0.21, 0.29];
-    for (let i = 0; i < popOffsets.length; i++) {
-      const start = now + popOffsets[i];
-      const src = this.ctx.createBufferSource();
-      src.buffer = noiseBuf;
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = 1800 + (i % 3) * 950;
-      bp.Q.value = 2.4;
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.095 - i * 0.01, start);
-      g.gain.exponentialRampToValueAtTime(0.002, start + 0.045);
-      src.connect(bp).connect(g).connect(this.ctx.destination);
-      src.onended = () => {
-        src.disconnect();
-        bp.disconnect();
-        g.disconnect();
-      };
-      src.start(start);
-    }
+    if (!this.initialized || !this.ctx || this.muted || !this.buffers) return;
+    playFireSparkBurstVoice(this.ctx, this.buffers);
   }
 
   playFireLogCatch(): void {
-    if (!this.initialized || !this.ctx || this.muted) return;
-    const noiseBuf = this.buffers?.waterNoise ?? this.buffers?.stepNoise;
-    if (!noiseBuf) return;
-    const now = this.ctx.currentTime;
-
-    // Soft thermal flare whoosh as the log catches fire
-    const src = this.ctx.createBufferSource();
-    src.buffer = noiseBuf;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(420, now);
-    filter.frequency.exponentialRampToValueAtTime(1150, now + 0.22);
-    filter.frequency.exponentialRampToValueAtTime(340, now + 0.52);
-    filter.Q.value = 0.9;
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.004, now);
-    gain.gain.linearRampToValueAtTime(0.11, now + 0.14);
-    gain.gain.exponentialRampToValueAtTime(0.003, now + 0.55);
-    src.connect(filter).connect(gain).connect(this.ctx.destination);
-    src.onended = () => {
-      src.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-    };
-    src.start(now);
+    if (!this.initialized || !this.ctx || this.muted || !this.buffers) return;
+    playFireLogCatchVoice(this.ctx, this.buffers);
   }
 
   playCookSizzle(): void {
-    if (!this.initialized || !this.ctx || this.muted || !this.buffers?.waterNoise) return;
-    const now = this.ctx.currentTime;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.buffers.waterNoise;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.value = 2400;
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.004, now + 0.16);
-    src.connect(filter).connect(gain).connect(this.ctx.destination);
-    src.onended = () => {
-      src.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-    };
-    src.start(now);
+    if (!this.initialized || !this.ctx || this.muted || !this.buffers) return;
+    playCookSizzleVoice(this.ctx, this.buffers);
   }
 
   playVomitRetch(): void {
     if (!this.initialized || !this.ctx || this.muted) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(165, now);
-    osc.frequency.exponentialRampToValueAtTime(74, now + 0.34);
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 340;
-    gain.gain.setValueAtTime(0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.002, now + 0.38);
-    osc.connect(filter).connect(gain).connect(this.ctx.destination);
-    osc.onended = () => {
-      osc.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-    };
-    osc.start(now);
-    osc.stop(now + 0.4);
+    playVomitRetchVoice(this.ctx);
   }
 
   dispose(): void {
