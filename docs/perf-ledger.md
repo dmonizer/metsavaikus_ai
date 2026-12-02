@@ -228,3 +228,21 @@ Focused Vite dev-server run group `2026-12-02-road-startup`. A fresh visible Chr
 The seed's 427 m shared bog disc straddles the camera frustum across dry ground. The lake disc also intersecting the reported views had its nearest edge 335–384 m away, beyond the standing-water shader's maximum 234 m horizon. The CPU selector now uses that same horizon and a conservative cover of the bog depth texture's potentially wet texels, padded for linear filtering. The measured mirror cost is elapsed submission time and can include driver waits.
 
 Repeating in reverse order with the working checkout's sound configuration gave 21.1 FPS for the split and 28.3 FPS with the fix (`road-local-split` and `road-local-fixed`). Mirror passes fell from 327/327 to 0/439 and frames over 50 ms from 104 to 7. During the first five measured seconds the averages were 20.6 and 27.4 FPS, with worst frames of 259 and 58 ms respectively. The original sub-10 FPS interval was not reproduced in this Chrome run.
+
+## Firefox startup at Ultra and 150%
+
+Run group `2026-12-02-firefox-ultra-150` used fresh Firefox profiles, a maximized 2560×1323 viewport, seed 47683 and real W-key input from spawn on the Vite dev server. Every measured frame reported Ultra and 1.50×, with a 3840×1984 backbuffer. The control and fix used the same local sound configuration and default loadout. Time windows start when input measurement begins. FPS is frame count divided by the summed frame intervals in each window.
+
+| Firefox walk | First 5 s | 5–10 s | 10–15 s |
+| --- | ---: | ---: | ---: |
+| `ff-ultra-base-profile`, 709bb40, pre-split (old mirror selector and committed sound config) | 9.0 | 11.3 | 11.2 |
+| `ff-ultra-main-profile`, 899ce4b, corrected mirror selector | 11.5 | 12.3 | 12.8 |
+| `ff-ultra-tree-index`, corrected selector and restored tree indices | 16.9 | 17.3 | 17.9 |
+| `ff-ultra-tree-index-repeat`, restored tree indices, reverse-order run | 17.5 | 17.9 | 19.1 |
+| `ff-ultra-main-repeat`, 899ce4b, reverse-order run | 17.1 | 18.1 | 18.7 |
+
+The reverse-order pair reduced the first-window difference from 5.4 to 0.4 FPS. The control varied substantially between sessions. These runs establish the missing geometry optimization but do not establish a repeatable FPS gain of the initial magnitude or reproduce the reported recovery to 30 FPS.
+
+The layer extraction in `34101b3` omitted the call to `indexTreeGeometry` for six tree families. The helper and its direct tests survived. Restoring it before layer creation reuses identical vertices across the same triangles. The production-layer regression test fails on the unindexed birch trunk on 899ce4b. The existing per-attribute test checks expansion of every tree geometry against its original bytes.
+
+At a fixed near-spawn road position (−62.72, −277.42), suppressing all wind-animated vegetation draws twice for diagnosis yielded 28.9 and 30.4 FPS. Interleaved full-scene windows ran at 13.0–13.8 FPS. Skipping terrain alone gave 14.0 FPS. Those experiments isolated draw cost and were excluded from the fix. Waiting 12 seconds before walking on the control also left the first six walking seconds around 12 FPS.

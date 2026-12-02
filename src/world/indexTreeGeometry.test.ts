@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BufferAttribute, BufferGeometry } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Group, Texture, Vector2, Vector3 } from 'three';
 import { buildBirchGeometries, buildBogPineGeometries, buildLoneSpruceGeometries,
   buildPineGeometries, buildSpruceGeometries, buildSpruceSaplingGeometries } from './botanicalGeometry';
+import { FoliageFadeUniforms } from './foliageFactory/fadeUniforms';
+import { buildVegetationLayers } from './foliageFactory/instancedLayers';
+import { LayerResources } from './foliageFactory/layerResources';
+import type { WorldTextures } from './proceduralTextures';
 import { indexTreeGeometry } from './indexTreeGeometry';
 
 test('every tree LOD expands to exactly the original triangle attributes and groups', () => {
@@ -46,4 +50,27 @@ test('distinct float bit patterns survive a hash collision', () => {
   indexTreeGeometry(geometry);
   assert.deepEqual(Array.from(geometry.index!.array), [0, 1, 2, 1, 2, 0]);
   assert.deepEqual(new Uint32Array(geometry.attributes.position.array.buffer), words.slice(0, 9));
+});
+
+test('the production vegetation layers upload indexed geometry for every tree LOD', () => {
+  const texture = new Texture();
+  const textures = new Proxy({}, { get: () => texture }) as WorldTextures;
+  const resources = new LayerResources(new Group());
+  try {
+    const wind = {
+      time: { value: 0 }, strength: { value: 1 }, dir: { value: new Vector2() },
+      sunDir: { value: new Vector3() }, sunColor: { value: new Color() },
+    };
+    const layers = buildVegetationLayers(resources, textures, wind, new FoliageFadeUniforms(),
+      { blade: 1, short: 1, moss: 1, tall: 1 }, false);
+    for (const species of ['birch', 'pine', 'spruce', 'loneSpruce', 'bogPine', 'sapling'] as const) {
+      for (const [part, mesh] of Object.entries(layers[species])) {
+        const { index, attributes } = mesh.geometry;
+        assert.ok(index && attributes.position.count < index.count, species + ' ' + part);
+      }
+    }
+  } finally {
+    resources.dispose();
+    texture.dispose();
+  }
 });

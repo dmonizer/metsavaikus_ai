@@ -8,6 +8,7 @@ import {
   buildSpruceGeometries,
   buildSpruceSaplingGeometries,
 } from '../botanicalGeometry';
+import { indexTreeGeometry } from '../indexTreeGeometry';
 import type { WorldTextures } from '../proceduralTextures';
 import type { WindUniformSet } from '../vegetation/foliageShaders';
 import {
@@ -117,10 +118,18 @@ function createTreeLayers(
   materials: TreeMaterials,
   castShadow: boolean
 ): Pick<VegetationLayers, 'birch' | 'pine' | 'spruce' | 'loneSpruce' | 'bogPine' | 'sapling'> {
-  const birch = createTreeLodLayers(resources, buildBirchGeometries(), materials.birch, castShadow);
-  const pine = createTreeLodLayers(resources, buildPineGeometries(), materials.pine, castShadow);
-
+  const birchGeometry = buildBirchGeometries();
+  const pineGeometry = buildPineGeometries();
   const bogPineGeometry = buildBogPineGeometries();
+  const spruceGeometry = buildSpruceGeometries();
+  const loneSpruceGeometry = buildLoneSpruceGeometries();
+  const saplingGeometry = buildSpruceSaplingGeometries();
+  for (const tree of [birchGeometry, pineGeometry, bogPineGeometry, spruceGeometry, loneSpruceGeometry, saplingGeometry]) {
+    for (const geometry of Object.values(tree)) indexTreeGeometry(geometry);
+  }
+
+  const birch = createTreeLodLayers(resources, birchGeometry, materials.birch, castShadow);
+  const pine = createTreeLodLayers(resources, pineGeometry, materials.pine, castShadow);
   const bogPineTrunk = resources.createInstanced(
     bogPineGeometry.trunk,
     materials.bogPine.bark,
@@ -135,10 +144,9 @@ function createTreeLayers(
     CAP_BOG_PINE
   );
 
-  const spruce = createTreeLodLayers(resources, buildSpruceGeometries(), materials.spruce, castShadow);
-  const loneSpruce = createTreeLodLayers(resources, buildLoneSpruceGeometries(), materials.spruce, castShadow);
+  const spruce = createTreeLodLayers(resources, spruceGeometry, materials.spruce, castShadow);
+  const loneSpruce = createTreeLodLayers(resources, loneSpruceGeometry, materials.spruce, castShadow);
 
-  const saplingGeometry = buildSpruceSaplingGeometries();
   const saplingTrunk = resources.createInstanced(
     saplingGeometry.trunk,
     materials.sapling.trunk,
