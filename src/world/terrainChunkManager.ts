@@ -16,13 +16,11 @@ import {
   bakeRoadFieldBuffer,
 } from './roadStyles';
 import { ComputeEngine } from './wasmCompute';
-import {
-  buildTerrainChunk, type TerrainLod, type TerrainChunkData,
-} from './terrainChunkGeometry';
+import { buildTerrainChunk } from './terrainChunkGeometry';
 import { TerrainChunkPrefetch, type PrefetchJob } from './terrainChunkPrefetch';
 import { TerrainChunkIndices } from './terrainChunkManager/gridIndices';
+import { TerrainChunkGeometryCache } from './terrainChunkManager/geometryCache';
 
-const MAX_GEO_CACHE = 420;
 const TERRAIN_LODS = [0, 1, 2] as const;
 
 export interface ChunkVisibilityStats {
@@ -48,12 +46,12 @@ export class TerrainChunkManager {
 
   private readonly meshes: THREE.Mesh[] = [];
   private readonly indices: TerrainChunkIndices;
+  private readonly geometryCache: TerrainChunkGeometryCache;
   private readonly material: THREE.MeshStandardMaterial;
   private readonly compute: ComputeEngine;
   private readonly frustum = new THREE.Frustum();
   private readonly projScreenMatrix = new THREE.Matrix4();
   readonly frustumPlanes = new Float32Array(24);
-  private readonly geoCache = new Map<string, THREE.BufferGeometry>();
 
   private readonly sunDayUniform = { value: 1.0 };
   private readonly timeUniform = { value: 0.0 };
@@ -83,9 +81,6 @@ export class TerrainChunkManager {
   private centerVcx = 99999;
   private centerVcz = 99999;
   onMeasuredBuild?: (key: string, source: 'main' | 'worker', buildMs: number, vertices: number) => void;
-  private diagGeoBuilds = 0;
-  private diagWorkerBuilds = 0;
-  private diagGeoEvictions = 0;
   private diagRecenters = 0;
 
   constructor(
@@ -102,6 +97,12 @@ export class TerrainChunkManager {
   ) {
     this.compute = compute;
     this.indices = new TerrainChunkIndices();
+    this.geometryCache = new TerrainChunkGeometryCache({
+      indices: this.indices,
+      build: (request) => buildTerrainChunk(this.compute, request),
+      isInUse: (geometry) => this.meshes.some((mesh) => mesh.geometry === geometry),
+      onBuilt: (built) => this.onMeasuredBuild?.(built.key, built.source, built.buildMs, built.vertices),
+    });
 
     this.fallbackShoreDepthTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
     this.fallbackShoreDepthTex.minFilter = THREE.LinearFilter;
@@ -416,47 +417,6 @@ export class TerrainChunkManager {
     this.recenterWindow(0, 0);
   }
 
-  private getOrCreateLodGeo(vcx: number, vcz: number, lod: 0 | 1 | 2): THREE.BufferGeometry {
-    const key = `${vcx}_${vcz}_${lod}`;
-    const existing = this.geoCache.get(key);
-    if (existing) {
-      this.geoCache.delete(key);
-      this.geoCache.set(key, existing);
-      return existing;
-    }
-
-    // A cold teleport or a missed prefetch deadline still requires the exact visible mesh.
-    return this.cacheGeometry(key, lod, buildTerrainChunk(this.compute, { vcx, vcz, lod }), 'main');
-  }
-
-  private cacheGeometry(key: string, lod: TerrainLod, data: TerrainChunkData, source: 'main' | 'worker'): THREE.BufferGeometry {
-    const { positions, normals, colors, uvs, splats, segs } = data;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    geo.setAttribute('aSplat', new THREE.BufferAttribute(splats, 4));
-    geo.setIndex(this.indices.forChunk(segs, lod));
-    geo.computeBoundingSphere();
-
-    this.geoCache.set(key, geo);
-    this.diagGeoBuilds++;
-    this.onMeasuredBuild?.(key, source, data.buildMs, positions.length / 3);
-    if (this.geoCache.size > MAX_GEO_CACHE) {
-      for (const [oldKey, oldGeo] of this.geoCache) {
-        if (this.geoCache.size <= MAX_GEO_CACHE) break;
-        const inUse = this.meshes.some((m) => m.geometry === oldGeo);
-        if (!inUse) {
-          this.geoCache.delete(oldKey);
-          oldGeo.dispose();
-          this.diagGeoEvictions++;
-        }
-      }
-    }
-    return geo;
-  }
-
   private recenterWindow(pcx: number, pcz: number): void {
     if (pcx === this.centerVcx && pcz === this.centerVcz) return;
     this.centerVcx = pcx;
@@ -550,7 +510,7 @@ export class TerrainChunkManager {
           if (lod === 1 && (distance < lod0 - lead || distance > lod1 + lead)) continue;
           if (lod === 2 && distance < lod1 - lead) continue;
           const key = `${vcx}_${vcz}_${lod}`;
-          if (!this.geoCache.has(key)) {
+          if (!this.geometryCache.has(key)) {
             jobs.push({ vcx, vcz, lod, key, priority: distance + (lod === nearestLod ? 0 : lead) });
           }
         }
@@ -583,11 +543,8 @@ export class TerrainChunkManager {
     this.syncRoadField(x, z);
     this.prefetch ??= new TerrainChunkPrefetch(
       getActiveBlueprint().seed, this.compute.isWasmActive,
-      key => this.geoCache.has(key),
-      (job, data) => {
-        this.cacheGeometry(job.key, job.lod, data, 'worker');
-        this.diagWorkerBuilds++;
-      }
+      key => this.geometryCache.has(key),
+      (job, data) => this.geometryCache.insert(job.key, job.lod, data, 'worker')
     );
     if (this.prefetch.available) {
       this.planTerrain(x, z, range, lod0, lod1);
@@ -600,8 +557,8 @@ export class TerrainChunkManager {
     for (let i = 0; i < CHUNK_COUNT; i++) {
       const slot = this.activeSlots[i];
       const d = Math.hypot(slot.centerX - x, slot.centerZ - z);
-      if (d < 56) this.getOrCreateLodGeo(slot.vcx, slot.vcz, 0);
-      else if (d < 96) this.getOrCreateLodGeo(slot.vcx, slot.vcz, 1);
+      if (d < 56) this.geometryCache.acquire({ vcx: slot.vcx, vcz: slot.vcz, lod: 0 });
+      else if (d < 96) this.geometryCache.acquire({ vcx: slot.vcx, vcz: slot.vcz, lod: 1 });
     }
   }
 
@@ -712,7 +669,7 @@ export class TerrainChunkManager {
       else lod2++;
 
       const slot = this.activeSlots[i];
-      const targetGeo = this.getOrCreateLodGeo(slot.vcx, slot.vcz, typedLod);
+      const targetGeo = this.geometryCache.acquire({ vcx: slot.vcx, vcz: slot.vcz, lod: typedLod });
       if (mesh.geometry !== targetGeo) {
         mesh.geometry = targetGeo;
       }
@@ -735,18 +692,16 @@ export class TerrainChunkManager {
     centerVcx: number;
     centerVcz: number;
   } {
+    const counters = this.geometryCache.consumeCounters();
     const out = {
-      cacheSize: this.geoCache.size,
-      geoBuilds: this.diagGeoBuilds,
-      workerBuilds: this.diagWorkerBuilds,
-      geoEvictions: this.diagGeoEvictions,
+      cacheSize: this.geometryCache.size,
+      geoBuilds: counters.geoBuilds,
+      workerBuilds: counters.workerBuilds,
+      geoEvictions: counters.geoEvictions,
       recenters: this.diagRecenters,
       centerVcx: this.centerVcx,
       centerVcz: this.centerVcz,
     };
-    this.diagGeoBuilds = 0;
-    this.diagWorkerBuilds = 0;
-    this.diagGeoEvictions = 0;
     this.diagRecenters = 0;
     return out;
   }
@@ -757,9 +712,6 @@ export class TerrainChunkManager {
     this.fallbackShoreDepthTex.dispose();
     this.roadFieldTex.dispose();
     this.material.dispose();
-    for (const g of this.geoCache.values()) {
-      g.dispose();
-    }
-    this.geoCache.clear();
+    this.geometryCache.disposeAll();
   }
 }
