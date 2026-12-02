@@ -15,6 +15,7 @@ export function playMaterialEventSounds(
   world: WorldContext
 ): void {
   const p = event.payload as Record<string, unknown>;
+  const soundMap = ctx.config().soundMap;
   const materialId =
     (p.surface as SurfaceMaterial | string) ??
     (p.material as SurfaceMaterial | string) ??
@@ -31,7 +32,7 @@ export function playMaterialEventSounds(
           : 0.4;
     const ref = distanceM >= 0.95 && mat.fallHeavy ? mat.fallHeavy : mat.fall;
     if (ref) {
-      const sDef = ctx.config().soundMap.get(ref.sound);
+      const sDef = soundMap.get(ref.sound);
       if (sDef) {
         const distVolScale = Math.max(0.45, Math.min(1.4, 0.52 + distanceM * 0.44));
         const distPitchScale = Math.max(0.84, Math.min(1.08, 1.05 - distanceM * 0.08));
@@ -54,7 +55,7 @@ export function playMaterialEventSounds(
         if (r.event !== 'player.fall') continue;
         if (r.minIntensity !== undefined && (event.intensity ?? 1) < r.minIntensity) continue;
         if (ctx.rng.next() <= (r.probability ?? 1)) {
-          const sDef = ctx.config().soundMap.get(r.sound);
+          const sDef = soundMap.get(r.sound);
           if (sDef) {
             ctx.play(sDef, {
               world,
@@ -79,7 +80,7 @@ export function playMaterialEventSounds(
     const pitchScale = typeof ref === 'string' ? (gait === 'run' ? 1.08 : gait === 'crouch' ? 0.92 : 1.0) : (ref?.pitchScale ?? 1.0);
 
     if (soundId) {
-      const sDef = ctx.config().soundMap.get(soundId);
+      const sDef = soundMap.get(soundId);
       // Long gait loops are handled by syncMovementAudio, NOT restarted on every footstep!
       if (sDef && !sDef.playback.isLongGaitLoop) {
         ctx.play(sDef, {
@@ -100,7 +101,7 @@ export function playMaterialEventSounds(
       for (const r of mat.additionalReactions) {
         if (r.event !== 'player.step') continue;
         if (ctx.rng.next() <= (r.probability ?? 1)) {
-          const sDef = ctx.config().soundMap.get(r.sound);
+          const sDef = soundMap.get(r.sound);
           if (sDef) {
             ctx.play(sDef, {
               world,
@@ -121,7 +122,7 @@ export function playMaterialEventSounds(
     const intactBreakable = Boolean(p.breakable) && !Boolean(p.broken);
     const ref = intactBreakable && mat.hollowImpact ? mat.hollowImpact : mat.impact;
     if (ref) {
-      const sDef = ctx.config().soundMap.get(ref.sound);
+      const sDef = soundMap.get(ref.sound);
       if (sDef) {
         const intensity = Math.max(0.25, Math.min(1.5, event.intensity ?? 1));
         ctx.play(sDef, {
@@ -140,7 +141,7 @@ export function playMaterialEventSounds(
   if (event.type === 'object.break') {
     const ref = mat.break ?? mat.impact;
     if (ref) {
-      const sDef = ctx.config().soundMap.get(ref.sound);
+      const sDef = soundMap.get(ref.sound);
       if (sDef) {
         ctx.play(sDef, {
           world,
@@ -158,7 +159,7 @@ export function playMaterialEventSounds(
   if (event.type === 'object.door.open' || event.type === 'object.door.close') {
     const ref = event.type === 'object.door.open' ? mat.doorOpen : mat.doorClose;
     if (ref) {
-      const sDef = ctx.config().soundMap.get(ref.sound);
+      const sDef = soundMap.get(ref.sound);
       if (sDef) {
         ctx.play(sDef, {
           world,
