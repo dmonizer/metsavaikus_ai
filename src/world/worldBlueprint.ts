@@ -1,282 +1,78 @@
 import { createSeededRandom } from './seededRandom';
-import { ROAD_STYLES, type RoadKind } from './roadStyles';
+import { ROAD_STYLES } from './roadStyles';
 import {
-  BogLobeBlueprint,
-  BogPoolBlueprint,
-  HillMassifBlueprint,
   MIN_BOG_ISLAND_HUT_RADIUS,
   SWAMP_WATER_Y,
   WORLD_HALF,
   WORLD_SIZE,
-  WorldBounds2D,
-  clamp01,
-  evaluateBaseDryLandFromNoise,
   evaluateBogPoolMask,
   evaluateRawBogMask,
-  fbm,
   smoothstep,
+  type BogLobeBlueprint,
+  type BogPoolBlueprint,
+  type HillMassifBlueprint,
+  type WorldBounds2D,
 } from './terrainRelief';
+import {
+  buildUniformGrid,
+  clampWorld,
+  distToSegment2D,
+  makeRoadSegment,
+  minDistToSegments,
+  nearestPointOnSegments,
+  randRange,
+  subdivideCatmullRom,
+} from './worldBlueprint/seededGeometry';
+import {
+  distToRoadSegments,
+  estimateLocalSlope,
+  findLakeShoreRadiusAlongRay,
+  isInsideAnyLake,
+  minDistToStreams,
+  roadKindPriority,
+  sampleBaseDryTerrain,
+  sampleStreamGroundTerrain,
+} from './worldBlueprint/terrainSampling';
+import { STREAM_SAMPLE_MARGIN } from './worldBlueprint/types';
+import type {
+  BuildingBlueprint,
+  BuildingPadBlueprint,
+  ForestHutBlueprint,
+  HutDecayState,
+  LakeBlueprint,
+  MajorStructureSiteBlueprint,
+  RoadKind,
+  RoadSegmentBlueprint,
+  RoadShapeKind,
+  StreamBlueprint,
+  StreamPointBlueprint,
+  StreamRegime,
+  SwampIslandBlueprint,
+  VillageBlueprint,
+  WorldBlueprint,
+} from './worldBlueprint/types';
 
-export type { RoadKind };
-
-export type HutDecayState = 'intact' | 'sagging' | 'roofless' | 'ruins';
-
-export type RoadShapeKind =
-  | 'sweeping_ns'
-  | 'diagonal_ne'
-  | 'diagonal_nw'
-  | 'elbow_bend'
-  | 'forked_y';
-
-export type MajorStructureArchetype =
-  | 'manor_house'
-  | 'soviet_block'
-  | 'collective_farm_hall';
-
-export interface BuildingBlueprint {
-  id: string;
-  /** Offset from parent village.x in world meters. */
-  offsetX: number;
-  /** Offset from parent village.z in world meters. */
-  offsetZ: number;
-  w: number;
-  d: number;
-  h: number;
-  rotY: number;
-  hasDoor: boolean;
-  hasChimney: boolean;
-  roofStyle: 'thatch' | 'shingle' | 'collapsed';
-  abandoned: boolean;
-  decayState: HutDecayState;
-  label: string;
-  /** Local yard clearing radius around this individual house. */
-  clearingRadius: number;
-  /** Local terrain elevation target for this house's flattened pad. */
-  flattenHeight: number;
-}
-
-export interface VillageBlueprint {
-  id: string;
-  name: string;
-  estonianLabel: string;
-  x: number;
-  z: number;
-  /** Clearing radius around the village's primary anchor homestead. */
-  clearingRadius: number;
-  abandoned: boolean;
-  hasWell: boolean;
-  wellOffsetX: number;
-  wellOffsetZ: number;
-  hasCampfire: boolean;
-  campfireOffsetX: number;
-  campfireOffsetZ: number;
-  campfireLit: boolean;
-  flattenHeight: number;
-  buildings: BuildingBlueprint[];
-}
-
-export interface SwampIslandBlueprint {
-  id: string;
-  name: string;
-  x: number;
-  z: number;
-  radius: number;
-  peakHeight: number;
-  hut: {
-    w: number;
-    d: number;
-    h: number;
-    rotY: number;
-    decayState: HutDecayState;
-    label: string;
-  } | null;
-}
-
-export interface ForestHutBlueprint {
-  id: string;
-  name: string;
-  x: number;
-  z: number;
-  w: number;
-  d: number;
-  h: number;
-  rotY: number;
-  roofStyle: 'thatch' | 'shingle' | 'collapsed';
-  decayState: Exclude<HutDecayState, 'intact'>;
-  clearingRadius: number;
-  flattenHeight: number;
-}
-
-/**
- * Extensible site definition for future large decrepit landmarks (manor house,
- * Soviet apartment block in the woods, 2-story collective-farm hall in a village).
- * Terrain flattening, vegetation clearing, and stone exclusion honor this list automatically.
- */
-export interface MajorStructureSiteBlueprint {
-  id: string;
-  name: string;
-  archetype: MajorStructureArchetype;
-  x: number;
-  z: number;
-  rotY: number;
-  footprintW: number;
-  footprintD: number;
-  clearingRadius: number;
-  flattenHeight: number;
-  decayState: HutDecayState;
-  villageId: string | null;
-  hasRoadAccess: boolean;
-}
-
-export interface LakeBlueprint {
-  id: string;
-  name: string;
-  x: number;
-  z: number;
-  rx: number;
-  rz: number;
-  rot: number;
-  cosRot: number;
-  sinRot: number;
-  wobblePhase1: number;
-  wobblePhase2: number;
-  wobbleAmp: number;
-  waterY: number;
-  maxDepth: number;
-  /** Padded AABB covering lake + outer shore containment rim. */
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
-}
-
-export type StreamRegime = 'cascade' | 'woodland' | 'flat';
-
-export interface StreamPointBlueprint {
-  x: number;
-  z: number;
-  waterY: number;
-  halfWidth: number;
-  depth: number;
-  slope: number;
-  flowX: number;
-  flowZ: number;
-}
-
-export interface StreamCulvertBlueprint {
-  x: number;
-  z: number;
-  flowX: number;
-  flowZ: number;
-  waterY: number;
-  roadY: number;
-  pipeRadius: number;
-  pipeLength: number;
-  isTrail: boolean;
-  roadKind: RoadKind;
-}
-
-export const STREAM_SAMPLE_MARGIN = 4.5;
-
-export interface StreamBlueprint {
-  id: string;
-  name: string;
-  regime: StreamRegime;
-  targetKind: 'lake' | 'bog';
-  targetId: string | null;
-  points: StreamPointBlueprint[];
-  /** Segment indices in path order for each cell covering the stream banks. */
-  segmentGrid?: UniformSpatialGrid;
-  /** Drainage pipes (culverts) wherever the stream passes under a road or forest trail. */
-  culverts: StreamCulvertBlueprint[];
-  /** Padded AABB covering stream channel + bank blend zone. */
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
-}
-
-export interface RoadSegmentBlueprint {
-  ax: number;
-  az: number;
-  bx: number;
-  bz: number;
-  kind: RoadKind;
-  isTrail: boolean;
-  isMainRoad?: boolean;
-  aCant?: number;
-  bCant?: number;
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
-}
-
-export interface BuildingPadBlueprint {
-  id: string;
-  kind: 'village_house' | 'forest_hut' | 'major_structure';
-  x: number;
-  z: number;
-  clearingRadius: number;
-  flattenHeight: number;
-  villageIndex: number;
-  buildingIndex: number;
-  abandoned: boolean;
-  label: string;
-}
-
-export interface UniformSpatialGrid {
-  cellSize: number;
-  cols: number;
-  rows: number;
-  originX: number;
-  originZ: number;
-  cells: Int32Array[];
-}
-
-export interface WorldBlueprint {
-  seed: number;
-  roadShape: RoadShapeKind;
-  spawnX: number;
-  spawnZ: number;
-  spawnYaw: number;
-  /** Backward-compatible road wave parameters (derived from main road spine). */
-  roadAmp1: number;
-  roadFreq1: number;
-  roadPhase1: number;
-  roadAmp2: number;
-  roadFreq2: number;
-  roadPhase2: number;
-  /** Overall centroid & enclosing radius of the multi-lobe peat bog. */
-  bogCenterX: number;
-  bogCenterZ: number;
-  bogRadius: number;
-  bogWobblePhase: number;
-  bogLobes: BogLobeBlueprint[];
-  bogPools: BogPoolBlueprint[];
-  bogBounds: WorldBounds2D;
-  /** Fraction of the 1200x1200m map covered by peat bog (guaranteed >= 1/3). */
-  bogAreaFraction: number;
-  hillMassifs: HillMassifBlueprint[];
-  lakes: LakeBlueprint[];
-  streams: StreamBlueprint[];
-  villages: VillageBlueprint[];
-  swampIslands: SwampIslandBlueprint[];
-  forestHuts: ForestHutBlueprint[];
-  majorStructures: MajorStructureSiteBlueprint[];
-  buildingPads: BuildingPadBlueprint[];
-  buildingPadGrid: UniformSpatialGrid;
-  roadSegments: RoadSegmentBlueprint[];
-  roadGrid: UniformSpatialGrid;
-  boardwalkLinks: Array<{
-    ax: number;
-    az: number;
-    bx: number;
-    bz: number;
-  }>;
-  thicketPhaseX: number;
-  thicketPhaseZ: number;
-}
+export { STREAM_SAMPLE_MARGIN } from './worldBlueprint/types';
+export type {
+  BuildingBlueprint,
+  BuildingPadBlueprint,
+  ForestHutBlueprint,
+  HutDecayState,
+  LakeBlueprint,
+  MajorStructureArchetype,
+  MajorStructureSiteBlueprint,
+  RoadKind,
+  RoadSegmentBlueprint,
+  RoadShapeKind,
+  StreamBlueprint,
+  StreamCulvertBlueprint,
+  StreamPointBlueprint,
+  StreamRegime,
+  SwampIslandBlueprint,
+  UniformSpatialGrid,
+  VillageBlueprint,
+  WorldBlueprint,
+} from './worldBlueprint/types';
 
 const VILLAGE_POOL: Array<{ id: string; name: string; estonianLabel: string }> = [
   { id: 'vana-kase', name: 'Vana-Kase Homestead', estonianLabel: 'Vana-Kase talu' },
@@ -326,93 +122,6 @@ const ROAD_SHAPES: RoadShapeKind[] = [
 ];
 
 export const MIN_VILLAGE_HOUSE_SEPARATION = 100;
-
-function randRange(rng: () => number, min: number, max: number): number {
-  return min + rng() * (max - min);
-}
-
-function clampWorld(v: number, margin: number): number {
-  const lim = WORLD_HALF - margin;
-  return v < -lim ? -lim : v > lim ? lim : v;
-}
-
-function distToSegment2D(
-  px: number,
-  pz: number,
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number
-): number {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const lenSq = dx * dx + dz * dz;
-  if (lenSq < 1e-6) return Math.hypot(px - ax, pz - az);
-  let t = ((px - ax) * dx + (pz - az) * dz) / lenSq;
-  if (t < 0) t = 0;
-  else if (t > 1) t = 1;
-  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
-}
-
-function makeRoadSegment(
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-  kind: RoadKind
-): RoadSegmentBlueprint {
-  const style = ROAD_STYLES[kind];
-  const pad = style.segmentBoundsPad;
-  return {
-    ax,
-    az,
-    bx,
-    bz,
-    kind,
-    isTrail: style.isTrail,
-    isMainRoad: kind === 'gravel_road',
-    minX: Math.min(ax, bx) - pad,
-    maxX: Math.max(ax, bx) + pad,
-    minZ: Math.min(az, bz) - pad,
-    maxZ: Math.max(az, bz) + pad,
-  };
-}
-
-function buildUniformGrid(
-  itemCount: number,
-  getBounds: (idx: number) => WorldBounds2D,
-  cellSize = 50,
-  bounds?: WorldBounds2D
-): UniformSpatialGrid {
-  const originX = bounds?.minX ?? -WORLD_HALF;
-  const originZ = bounds?.minZ ?? -WORLD_HALF;
-  const cols = bounds ? 1 + Math.floor((bounds.maxX - originX) / cellSize) : Math.ceil(WORLD_SIZE / cellSize);
-  const rows = bounds ? 1 + Math.floor((bounds.maxZ - originZ) / cellSize) : Math.ceil(WORLD_SIZE / cellSize);
-  const buckets: number[][] = Array.from({ length: cols * rows }, () => []);
-
-  for (let i = 0; i < itemCount; i++) {
-    const b = getBounds(i);
-    const c0 = Math.max(0, Math.min(cols - 1, Math.floor((b.minX - originX) / cellSize)));
-    const c1 = Math.max(0, Math.min(cols - 1, Math.floor((b.maxX - originX) / cellSize)));
-    const r0 = Math.max(0, Math.min(rows - 1, Math.floor((b.minZ - originZ) / cellSize)));
-    const r1 = Math.max(0, Math.min(rows - 1, Math.floor((b.maxZ - originZ) / cellSize)));
-    for (let r = r0; r <= r1; r++) {
-      const rowOff = r * cols;
-      for (let c = c0; c <= c1; c++) {
-        buckets[rowOff + c].push(i);
-      }
-    }
-  }
-
-  return {
-    cellSize,
-    cols,
-    rows,
-    originX,
-    originZ,
-    cells: buckets.map((arr) => Int32Array.from(arr)),
-  };
-}
 
 function computeBogBounds(lobes: readonly BogLobeBlueprint[]): WorldBounds2D {
   let minX = Infinity;
@@ -485,155 +194,6 @@ export function evalMainRoadX(z: number, bp: WorldBlueprint): number {
     }
   }
   return bestX;
-}
-
-function sampleBaseDryTerrain(
-  x: number,
-  z: number,
-  hills: readonly HillMassifBlueprint[],
-  bogLobes: readonly BogLobeBlueprint[],
-  bogBounds: WorldBounds2D
-): number {
-  const rawBog = evaluateRawBogMask(x, z, bogLobes, bogBounds);
-  const nBase4 = fbm(x * 0.008, z * 0.008, 4);
-  const nDetail2 = fbm(x * 0.03, z * 0.03, 2);
-  return evaluateBaseDryLandFromNoise(x, z, nBase4, nDetail2, hills, rawBog);
-}
-
-/**
- * Samples effective terrain elevation including flat sphagnum bog depression so streams
- * entering the peat bog descend smoothly to SWAMP_WATER_Y at the bog edge instead of floating
- * above the bog plain like a raised aqueduct.
- */
-function sampleStreamGroundTerrain(
-  x: number,
-  z: number,
-  hills: readonly HillMassifBlueprint[],
-  bogLobes: readonly BogLobeBlueprint[],
-  bogBounds: WorldBounds2D
-): number {
-  const rawBog = evaluateRawBogMask(x, z, bogLobes, bogBounds);
-  const nBase4 = fbm(x * 0.008, z * 0.008, 4);
-  const nDetail2 = fbm(x * 0.03, z * 0.03, 2);
-  let h = evaluateBaseDryLandFromNoise(x, z, nBase4, nDetail2, hills, rawBog);
-  if (rawBog > 0.001) {
-    const bogH = SWAMP_WATER_Y + 0.22 + nDetail2 * 0.09;
-    const bogBlend = smoothstep(0.0, 0.68, rawBog);
-    h = h * (1 - bogBlend) + bogH * bogBlend;
-  }
-  return h;
-}
-
-function estimateLocalSlope(
-  x: number,
-  z: number,
-  hills: readonly HillMassifBlueprint[],
-  bogLobes: readonly BogLobeBlueprint[],
-  bogBounds: WorldBounds2D
-): number {
-  const hL = sampleBaseDryTerrain(x - 4, z, hills, bogLobes, bogBounds);
-  const hR = sampleBaseDryTerrain(x + 4, z, hills, bogLobes, bogBounds);
-  const hD = sampleBaseDryTerrain(x, z - 4, hills, bogLobes, bogBounds);
-  const hU = sampleBaseDryTerrain(x, z + 4, hills, bogLobes, bogBounds);
-  return Math.hypot((hR - hL) / 8, (hU - hD) / 8);
-}
-
-function evaluateLakeNormDist(lk: LakeBlueprint, x: number, z: number): number {
-  const dx = x - lk.x;
-  const dz = z - lk.z;
-  const lx = dx * lk.cosRot + dz * lk.sinRot;
-  const lz = -dx * lk.sinRot + dz * lk.cosRot;
-  const nx = lx / lk.rx;
-  const nz = lz / lk.rz;
-  const r = Math.hypot(nx, nz);
-  const ang = Math.atan2(nz, nx);
-  const wobble =
-    1 +
-    Math.sin(ang * 2 + lk.wobblePhase1) * lk.wobbleAmp +
-    Math.cos(ang * 3 + lk.wobblePhase2) * (lk.wobbleAmp * 0.6);
-  return r / wobble;
-}
-
-function findLakeShoreRadiusAlongRay(lk: LakeBlueprint, dirX: number, dirZ: number): number {
-  let lo = 4;
-  let hi = Math.max(lk.rx, lk.rz) * (1.25 + lk.wobbleAmp * 1.6);
-  for (let i = 0; i < 14; i++) {
-    const mid = (lo + hi) * 0.5;
-    const nd = evaluateLakeNormDist(lk, lk.x + dirX * mid, lk.z + dirZ * mid);
-    if (nd < 1.0) lo = mid;
-    else hi = mid;
-  }
-  return (lo + hi) * 0.5;
-}
-
-function isInsideAnyLake(x: number, z: number, lakes: readonly LakeBlueprint[], pad = 0): boolean {
-  for (let i = 0; i < lakes.length; i++) {
-    const lk = lakes[i];
-    const maxR = Math.max(lk.rx, lk.rz) * (1.15 + lk.wobbleAmp) + pad;
-    const dx = x - lk.x;
-    const dz = z - lk.z;
-    if (dx * dx + dz * dz < maxR * maxR) return true;
-  }
-  return false;
-}
-
-function minDistToStreams(x: number, z: number, streams: readonly StreamBlueprint[]): number {
-  let best = Infinity;
-  for (let i = 0; i < streams.length; i++) {
-    const st = streams[i];
-    if (x < st.minX - 24 || x > st.maxX + 24 || z < st.minZ - 24 || z > st.maxZ + 24) continue;
-    for (let j = 0; j < st.points.length - 1; j++) {
-      const a = st.points[j];
-      const b = st.points[j + 1];
-      const d = distToSegment2D(x, z, a.x, a.z, b.x, b.z) - (a.halfWidth + b.halfWidth) * 0.5;
-      if (d < best) best = d;
-    }
-  }
-  return best;
-}
-
-function minDistToSegments(
-  x: number,
-  z: number,
-  segs: readonly RoadSegmentBlueprint[],
-  mainOnly = false
-): number {
-  let best = Infinity;
-  for (let i = 0; i < segs.length; i++) {
-    const s = segs[i];
-    if (mainOnly && !s.isMainRoad) continue;
-    const d = distToSegment2D(x, z, s.ax, s.az, s.bx, s.bz);
-    if (d < best) best = d;
-  }
-  return best;
-}
-
-function nearestPointOnSegments(
-  x: number,
-  z: number,
-  segs: readonly RoadSegmentBlueprint[],
-  mainOnly = false
-): { x: number; z: number; dist: number } {
-  let bestDist = Infinity;
-  let bestX = 0;
-  let bestZ = 0;
-  for (let i = 0; i < segs.length; i++) {
-    const s = segs[i];
-    if (mainOnly && !s.isMainRoad) continue;
-    const dx = s.bx - s.ax;
-    const dz = s.bz - s.az;
-    const lenSq = dx * dx + dz * dz;
-    const t = lenSq > 1e-6 ? clamp01(((x - s.ax) * dx + (z - s.az) * dz) / lenSq) : 0;
-    const px = s.ax + dx * t;
-    const pz = s.az + dz * t;
-    const d = Math.hypot(x - px, z - pz);
-    if (d < bestDist) {
-      bestDist = d;
-      bestX = px;
-      bestZ = pz;
-    }
-  }
-  return { x: bestX, z: bestZ, dist: bestDist };
 }
 
 /**
@@ -1156,43 +716,6 @@ function generateFreshwaterLakes(
   return lakes;
 }
 
-function distToRoadSegments(
-  x: number,
-  z: number,
-  roadSegments: readonly RoadSegmentBlueprint[]
-): { dist: number; isTrail: boolean; kind: RoadKind } {
-  let minGravel = Infinity;
-  let minTrack = Infinity;
-  let minSingle = Infinity;
-  for (let i = 0; i < roadSegments.length; i++) {
-    const s = roadSegments[i];
-    const currentMin = s.kind === 'gravel_road' ? minGravel : s.kind === 'forest_track' ? minTrack : minSingle;
-    const pad = Math.min(currentMin, 14);
-    if (x < s.minX - pad || x > s.maxX + pad || z < s.minZ - pad || z > s.maxZ + pad) continue;
-    const d = distToSegment2D(x, z, s.ax, s.az, s.bx, s.bz);
-    if (s.kind === 'gravel_road') {
-      if (d < minGravel) minGravel = d;
-    } else if (s.kind === 'forest_track') {
-      if (d < minTrack) minTrack = d;
-    } else if (d < minSingle) {
-      minSingle = d;
-    }
-  }
-  if (minGravel <= 3.6 || (minGravel <= minTrack + 1.2 && minGravel <= minSingle + 2.0)) {
-    return { dist: minGravel, isTrail: false, kind: 'gravel_road' };
-  }
-  if (minTrack <= 1.85 || minTrack <= minSingle + 0.7) {
-    return { dist: minTrack, isTrail: true, kind: 'forest_track' };
-  }
-  return { dist: minSingle, isTrail: true, kind: 'single_track' };
-}
-
-function roadKindPriority(kind: RoadKind): number {
-  if (kind === 'gravel_road') return 2;
-  if (kind === 'forest_track') return 1;
-  return 0;
-}
-
 function populateStreamCulverts(
   streams: readonly StreamBlueprint[],
   roadSegments: readonly RoadSegmentBlueprint[],
@@ -1688,40 +1211,6 @@ function nudgeToDryRoadPoint(
     if (!pushed) break;
   }
   return { x: px, z: pz };
-}
-
-function subdivideCatmullRom(
-  pts: ReadonlyArray<{ x: number; z: number }>,
-  stepsPerSpan = 4
-): Array<{ x: number; z: number }> {
-  if (pts.length < 2) return [...pts];
-  const out: Array<{ x: number; z: number }> = [];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[Math.max(0, i - 1)];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[Math.min(pts.length - 1, i + 2)];
-    for (let s = 0; s < stepsPerSpan; s++) {
-      const t = s / stepsPerSpan;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const x =
-        0.5 *
-        (2 * p1.x +
-          (-p0.x + p2.x) * t +
-          (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
-          (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
-      const z =
-        0.5 *
-        (2 * p1.z +
-          (-p0.z + p2.z) * t +
-          (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * t2 +
-          (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * t3);
-      out.push({ x: clampWorld(x, 12), z: clampWorld(z, 12) });
-    }
-  }
-  out.push(pts[pts.length - 1]);
-  return out;
 }
 
 /**
