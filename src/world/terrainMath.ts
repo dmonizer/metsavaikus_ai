@@ -23,11 +23,13 @@ import { pointToSegmentDistance } from './terrainMath/blueprintGrid';
 import * as hydrography from './terrainMath/hydrography';
 import * as roadQueries from './terrainMath/roadQueries';
 import * as sampling from './terrainMath/terrainSampling';
+import * as water from './terrainMath/waterQueries';
 
 export { applyBogShoreDropOff } from './terrainMath/hydrography';
 export type { LakeSample, StreamSample } from './terrainMath/hydrography';
 export type { RoadDistanceInfo } from './terrainMath/roadQueries';
 export type { TerrainSurfaceSample } from './terrainMath/terrainSampling';
+export type { WaterSurfaceSample } from './terrainMath/waterQueries';
 export type { RoadKind };
 
 export {
@@ -176,111 +178,19 @@ export function getTerrainHeight(x: number, z: number, bp: WorldBlueprint = acti
   return sampling.getTerrainHeight(x, z, bp);
 }
 
-
-export function canPlaceStoneAt(
-  x: number,
-  z: number,
-  bp: WorldBlueprint = activeBlueprint
-): boolean {
-  if (evaluateRawBogMask(x, z, bp.bogLobes, bp.bogBounds) > 0.015) return false;
-  const lk = hydrography.getLakeSampleAt(x, z, bp);
-  if (lk && lk.normDist < 1.08) return false;
-  const st = hydrography.getStreamSampleAt(x, z, bp);
-  if (st && st.dist < st.halfWidth + 0.95) return false;
-  return true;
+export function canPlaceStoneAt(x: number, z: number, bp: WorldBlueprint = activeBlueprint): boolean {
+  return water.canPlaceStoneAt(x, z, bp);
 }
 
-export function getThicketFactor(x: number, z: number, bp: WorldBlueprint = activeBlueprint): number {
-  const n = smoothNoise(x * 0.015 + bp.thicketPhaseX, z * 0.015 + bp.thicketPhaseZ);
-  return smoothstep(0.56, 0.82, n);
-}
-
-export interface WaterSurfaceSample {
-  hasWater: boolean;
-  waterY: number;
-  depth: number;
-  kind: 'bog' | 'lake' | 'stream' | 'none';
-  flowX: number;
-  flowZ: number;
-}
-
-/**
- * Authoritative unified water surface query across bog lake pools, non-bog freshwater lakes,
- * and downhill streams. Used by player swimming/wading, bottle refills, planting, and audio.
- */
 export function getWaterSurfaceAt(
   x: number,
   z: number,
   bp: WorldBlueprint = activeBlueprint,
   precomputedGroundY?: number
-): WaterSurfaceSample {
-  const groundY = precomputedGroundY !== undefined ? precomputedGroundY : sampling.getTerrainHeight(x, z, bp);
-
-  // 1. Non-bog freshwater lakes
-  if (bp.lakes.length > 0) {
-    const lk = hydrography.getLakeSampleAt(x, z, bp);
-    if (lk && lk.normDist < 1.03) {
-      const depth = lk.lake.waterY - groundY;
-      if (depth > 0.005) {
-        return {
-          hasWater: true,
-          waterY: lk.lake.waterY,
-          depth,
-          kind: 'lake',
-          flowX: 0,
-          flowZ: 0,
-        };
-      }
-    }
-  }
-
-  // 2. Downhill streams
-  if (bp.streams.length > 0) {
-    const st = hydrography.getStreamSampleAt(x, z, bp);
-    if (st && st.dist <= st.halfWidth * 1.15) {
-      const depth = st.waterY - groundY;
-      if (depth > 0.005) {
-        return {
-          hasWater: true,
-          waterY: st.waterY,
-          depth,
-          kind: 'stream',
-          flowX: st.flowX,
-          flowZ: st.flowZ,
-        };
-      }
-    }
-  }
-
-  // 3. Peat bog water pools
-  if (evaluateRawBogMask(x, z, bp.bogLobes, bp.bogBounds) > 0.05) {
-    const depth = SWAMP_WATER_Y - groundY;
-    if (depth > 0.005) {
-      return {
-        hasWater: true,
-        waterY: SWAMP_WATER_Y,
-        depth,
-        kind: 'bog',
-        flowX: 0,
-        flowZ: 0,
-      };
-    }
-  }
-
-  return {
-    hasWater: false,
-    waterY: SWAMP_WATER_Y,
-    depth: 0,
-    kind: 'none',
-    flowX: 0,
-    flowZ: 0,
-  };
+): water.WaterSurfaceSample {
+  return water.getWaterSurfaceAt(x, z, bp, precomputedGroundY);
 }
 
-/**
- * Authoritative dry-ground check for trees, saplings, bushes, stumps, mushrooms, and firewood.
- * Prevents trunks or shrubs from spawning in bog pools, freshwater lakes, streams, or steep submerged banks.
- */
 export function isDryLandForPlanting(
   x: number,
   z: number,
@@ -288,46 +198,12 @@ export function isDryLandForPlanting(
   sampleRadius = 1.2,
   bp: WorldBlueprint = activeBlueprint
 ): boolean {
-  const centerH = sampling.getTerrainHeight(x, z, bp);
-  if (centerH <= SWAMP_WATER_Y + minClearance) return false;
+  return water.isDryLandForPlanting(x, z, minClearance, sampleRadius, bp);
+}
 
-  // Reject inside or immediately on the wet shore of any freshwater lake
-  const lk = hydrography.getLakeSampleAt(x, z, bp);
-  if (lk && lk.normDist < 1.07) return false;
-
-  // Reject inside or immediately on the wet edge of any downhill stream so big trunks sit neatly on mossy banks
-  const st = hydrography.getStreamSampleAt(x, z, bp);
-  if (st && st.dist < st.halfWidth + 1.55) return false;
-
-  // Check if center or surrounding ring dips into bog water
-  const rawBog = evaluateRawBogMask(x, z, bp.bogLobes, bp.bogBounds);
-  if (rawBog > 0.05) {
-    const pool = evaluateBogPoolMask(x, z, bp.bogPools);
-    if (pool.mask > 0.08) return false;
-    const edgeClear = Math.max(0.06, minClearance * 0.55);
-    const r = Math.min(1.15, sampleRadius);
-    if (
-      sampling.getTerrainHeight(x + r, z, bp) <= SWAMP_WATER_Y + edgeClear ||
-      sampling.getTerrainHeight(x - r, z, bp) <= SWAMP_WATER_Y + edgeClear ||
-      sampling.getTerrainHeight(x, z + r, bp) <= SWAMP_WATER_Y + edgeClear ||
-      sampling.getTerrainHeight(x, z - r, bp) <= SWAMP_WATER_Y + edgeClear
-    ) {
-      return false;
-    }
-  } else {
-    const edgeClear = Math.max(0.14, minClearance * 0.72);
-    const r = sampleRadius;
-    if (
-      sampling.getTerrainHeight(x + r, z, bp) <= SWAMP_WATER_Y + edgeClear ||
-      sampling.getTerrainHeight(x - r, z, bp) <= SWAMP_WATER_Y + edgeClear ||
-      sampling.getTerrainHeight(x, z + r, bp) <= SWAMP_WATER_Y + edgeClear ||
-      sampling.getTerrainHeight(x, z - r, bp) <= SWAMP_WATER_Y + edgeClear
-    ) {
-      return false;
-    }
-  }
-
-  return true;
+export function getThicketFactor(x: number, z: number, bp: WorldBlueprint = activeBlueprint): number {
+  const n = smoothNoise(x * 0.015 + bp.thicketPhaseX, z * 0.015 + bp.thicketPhaseZ);
+  return smoothstep(0.56, 0.82, n);
 }
 
 export type BiomeId = 'village' | 'abandoned' | 'swamp' | 'island' | 'road' | 'thicket' | 'forest';
