@@ -33,16 +33,37 @@ function isValidLanguage(val: unknown): val is LanguageCode {
 
 function readInitialLanguage(): LanguageCode {
   if (typeof window === 'undefined') return 'en';
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const paramLang = params.get('lang');
-    if (isValidLanguage(paramLang)) return paramLang;
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (isValidLanguage(saved)) return saved;
-  } catch {
-    // Ignore storage access errors in restricted contexts
-  }
+  const fromQuery = readLanguageFromQuery();
+  if (fromQuery) return fromQuery;
+  const stored = readStoredLanguage();
+  if (stored) return stored;
   return 'en';
+}
+
+function readLanguageFromQuery(): LanguageCode | null {
+  try {
+    const paramLang = new URLSearchParams(window.location.search).get('lang');
+    return isValidLanguage(paramLang) ? paramLang : null;
+  } catch {
+    return null;
+  }
+}
+
+function readStoredLanguage(): LanguageCode | null {
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    return isValidLanguage(saved) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistLanguage(code: LanguageCode): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, code);
+  } catch {
+    return;
+  }
 }
 
 let activeLanguage: LanguageCode = readInitialLanguage();
@@ -64,11 +85,7 @@ export function setLanguage(code: LanguageCode): void {
   activeLanguage = code;
   syncDocumentLang(code);
   if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, code);
-    } catch {
-      // Ignore storage write failures
-    }
+    persistLanguage(code);
   }
   listeners.forEach((cb) => cb());
 }
