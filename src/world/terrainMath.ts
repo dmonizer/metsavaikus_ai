@@ -31,8 +31,11 @@ import {
   WORLD_SIZE,
 } from './terrainRelief';
 import { getGridCell, pointToSegmentDistance } from './terrainMath/blueprintGrid';
+import * as hydrography from './terrainMath/hydrography';
 import * as roadQueries from './terrainMath/roadQueries';
 
+export { applyBogShoreDropOff } from './terrainMath/hydrography';
+export type { LakeSample, StreamSample } from './terrainMath/hydrography';
 export type { RoadDistanceInfo } from './terrainMath/roadQueries';
 export type { RoadKind };
 
@@ -115,20 +118,12 @@ export function getDistanceToNearestVillage(
   return roadQueries.getDistanceToNearestVillage(x, z, bp);
 }
 
-
-/**
- * Raw bog basin mask in [0, 1] across the entire multi-lobe peat bog
- * (does NOT subtract bog islands — use for stone exclusion & basin checks).
- */
 export function getRawBogMask(x: number, z: number, bp: WorldBlueprint = activeBlueprint): number {
-  return evaluateRawBogMask(x, z, bp.bogLobes, bp.bogBounds);
+  return hydrography.getRawBogMask(x, z, bp);
 }
 
-/**
- * True anywhere inside the peat bog basin (including bog floor, bog pools, and bog islands).
- */
 export function isInBogBasin(x: number, z: number, bp: WorldBlueprint = activeBlueprint): boolean {
-  return evaluateRawBogMask(x, z, bp.bogLobes, bp.bogBounds) > 0.02;
+  return hydrography.isInBogBasin(x, z, bp);
 }
 
 export function getNearestSwampIsland(
@@ -136,169 +131,46 @@ export function getNearestSwampIsland(
   z: number,
   bp: WorldBlueprint = activeBlueprint
 ): { island: SwampIslandBlueprint | null; dist: number; islandMask: number } {
-  const bounds = bp.bogBounds;
-  if (x < bounds.minX - 60 || x > bounds.maxX + 60 || z < bounds.minZ - 60 || z > bounds.maxZ + 60) {
-    return { island: null, dist: 999, islandMask: 0 };
-  }
-
-  let best: SwampIslandBlueprint | null = null;
-  let bestDist = 999;
-  let bestMask = 0;
-
-  for (let i = 0; i < bp.swampIslands.length; i++) {
-    const isl = bp.swampIslands[i];
-    const dx = x - isl.x;
-    const dz = z - isl.z;
-    const maxCheck = isl.radius * 1.45;
-    const dSq = dx * dx + dz * dz;
-    if (dSq > maxCheck * maxCheck && best !== null && dSq > bestDist * bestDist) continue;
-
-    const d = Math.sqrt(dSq);
-    if (d < bestDist) {
-      bestDist = d;
-      best = isl;
-    }
-    if (d < maxCheck) {
-      const ang = Math.atan2(dz, dx);
-      const rWobble = isl.radius * (1 + 0.14 * Math.sin(ang * 3 + i * 1.9));
-      const m = 1 - smoothstep(rWobble * 0.52, rWobble * 1.15, d);
-      if (m > bestMask) {
-        bestMask = m;
-        best = isl;
-        bestDist = d;
-      }
-    }
-  }
-  return { island: best, dist: bestDist, islandMask: bestMask };
+  return hydrography.getNearestSwampIsland(x, z, bp);
 }
 
-/**
- * Peat bog factor in [0, 1]. Returns 0 on dry land and suppresses cleanly on bog islands.
- */
 export function getSwampFactor(x: number, z: number, bp: WorldBlueprint = activeBlueprint): number {
-  const raw = evaluateRawBogMask(x, z, bp.bogLobes, bp.bogBounds);
-  if (raw <= 0.001) return 0;
-  const isl = getNearestSwampIsland(x, z, bp);
-  return raw * (1 - isl.islandMask * 0.96);
-}
-
-export interface LakeSample {
-  lake: LakeBlueprint;
-  /** < 1.0 inside lake shoreline, 1.0..1.52 in outer shore containment rim. */
-  normDist: number;
+  return hydrography.getSwampFactor(x, z, bp);
 }
 
 export function getLakeSampleAt(
   x: number,
   z: number,
   bp: WorldBlueprint = activeBlueprint
-): LakeSample | null {
-  for (let i = 0; i < bp.lakes.length; i++) {
-    const lk = bp.lakes[i];
-    if (x < lk.minX || x > lk.maxX || z < lk.minZ || z > lk.maxZ) continue;
-    const dx = x - lk.x;
-    const dz = z - lk.z;
-    const lx = dx * lk.cosRot + dz * lk.sinRot;
-    const lz = -dx * lk.sinRot + dz * lk.cosRot;
-    const nx = lx / lk.rx;
-    const nz = lz / lk.rz;
-    const r = Math.hypot(nx, nz);
-    if (r > 1.75) continue;
-    const ang = Math.atan2(nz, nx);
-    const wobble =
-      1 +
-      Math.sin(ang * 2 + lk.wobblePhase1) * lk.wobbleAmp +
-      Math.cos(ang * 3 + lk.wobblePhase2) * (lk.wobbleAmp * 0.6);
-    const normDist = r / wobble;
-    if (normDist < 1.56) {
-      return { lake: lk, normDist };
-    }
-  }
-  return null;
-}
-
-export interface StreamSample {
-  stream: StreamBlueprint;
-  dist: number;
-  waterY: number;
-  halfWidth: number;
-  depth: number;
-  slope: number;
-  flowX: number;
-  flowZ: number;
-  /** Parameter t in [0, 1] along the stream from spring (0) to mouth (1). */
-  progress: number;
+): hydrography.LakeSample | null {
+  return hydrography.getLakeSampleAt(x, z, bp);
 }
 
 export function getStreamSampleAt(
   x: number,
   z: number,
   bp: WorldBlueprint = activeBlueprint
-): StreamSample | null {
-  let best: StreamSample | null = null;
-  let bestMargin = Infinity;
-
-  for (let sIdx = 0; sIdx < bp.streams.length; sIdx++) {
-    const st = bp.streams[sIdx];
-    if (x < st.minX || x > st.maxX || z < st.minZ || z > st.maxZ) continue;
-    const pts = st.points;
-    const segCount = pts.length - 1;
-    const candidates = st.segmentGrid && getGridCell(st.segmentGrid, x, z);
-    const count = candidates?.length ?? segCount;
-    for (let j = 0; j < count; j++) {
-      const i = candidates ? candidates[j] : j;
-      const a = pts[i];
-      const b = pts[i + 1];
-      const dx = b.x - a.x;
-      const dz = b.z - a.z;
-      const lenSq = dx * dx + dz * dz;
-      const t = lenSq > 1e-6 ? clamp01(((x - a.x) * dx + (z - a.z) * dz) / lenSq) : 0;
-      const cx = a.x + dx * t;
-      const cz = a.z + dz * t;
-      const dist = Math.hypot(x - cx, z - cz);
-      const halfWidth = a.halfWidth + (b.halfWidth - a.halfWidth) * t;
-      const margin = dist - halfWidth;
-      if (margin < STREAM_SAMPLE_MARGIN && margin < bestMargin) {
-        bestMargin = margin;
-        const depth = a.depth + (b.depth - a.depth) * t;
-        const waterY = a.waterY + (b.waterY - a.waterY) * t;
-        const slope = a.slope + (b.slope - a.slope) * t;
-        let fx = a.flowX + (b.flowX - a.flowX) * t;
-        let fz = a.flowZ + (b.flowZ - a.flowZ) * t;
-        const fl = Math.hypot(fx, fz) || 1;
-        fx /= fl;
-        fz /= fl;
-        best = {
-          stream: st,
-          dist,
-          waterY,
-          halfWidth,
-          depth,
-          slope,
-          flowX: fx,
-          flowZ: fz,
-          progress: (i + t) / Math.max(1, segCount),
-        };
-      }
-    }
-  }
-  return best;
+): hydrography.StreamSample | null {
+  return hydrography.getStreamSampleAt(x, z, bp);
 }
 
-/**
- * Authoritative rule: stones and boulders NEVER appear in the peat bog (including bog islands & margins)
- * or underwater inside lakes and streams — stones belong exclusively to forest / dry land.
- * (Dedicated mossy stream rocks & pebbles are placed separately along stream channels.)
- */
+export function getNearestWaterFeatureDistances(
+  x: number,
+  z: number,
+  bp: WorldBlueprint = activeBlueprint
+): { waterM: number; streamM: number; lakeM: number; bogPoolM: number } {
+  return hydrography.getNearestWaterFeatureDistances(x, z, bp);
+}
+
 export function canPlaceStoneAt(
   x: number,
   z: number,
   bp: WorldBlueprint = activeBlueprint
 ): boolean {
   if (evaluateRawBogMask(x, z, bp.bogLobes, bp.bogBounds) > 0.015) return false;
-  const lk = getLakeSampleAt(x, z, bp);
+  const lk = hydrography.getLakeSampleAt(x, z, bp);
   if (lk && lk.normDist < 1.08) return false;
-  const st = getStreamSampleAt(x, z, bp);
+  const st = hydrography.getStreamSampleAt(x, z, bp);
   if (st && st.dist < st.halfWidth + 0.95) return false;
   return true;
 }
@@ -306,38 +178,6 @@ export function canPlaceStoneAt(
 export function getThicketFactor(x: number, z: number, bp: WorldBlueprint = activeBlueprint): number {
   const n = smoothNoise(x * 0.015 + bp.thicketPhaseX, z * 0.015 + bp.thicketPhaseZ);
   return smoothstep(0.56, 0.82, n);
-}
-
-/**
- * Shapes authentic Estonian peat bog lake (laukad) edges:
- * crisp raised sphagnum bank rim dropping steeply within ~1-2m into deep tea-brown water
- * rather than a shallow sandy-beach ramp.
- */
-export function applyBogShoreDropOff(h: number, swamp: number, distToRoadM: number): number {
-  if (swamp <= 0.2 || distToRoadM < 4.5) return h;
-
-  const bankMask = smoothstep(0.2, 0.55, swamp) * smoothstep(4.5, 8.5, distToRoadM);
-  const rel = h - SWAMP_WATER_Y;
-
-  if (rel >= 0.0 && rel < 0.34) {
-    // Crisp raised sphagnum peat bank rim (~20-26cm lip right along the bog pool edge)
-    const rimT = smoothstep(0.0, 0.055, rel) * (1 - smoothstep(0.18, 0.34, rel));
-    return h + rimT * 0.24 * bankMask;
-  }
-
-  if (rel < 0.0 && rel > -0.36) {
-    // Steep near-vertical peat wall dropping immediately into deep tea-brown water
-    const depthT = smoothstep(0.0, -0.13, rel);
-    const steepTarget = SWAMP_WATER_Y - 0.24 - depthT * 1.32;
-    return h + (steepTarget - h) * bankMask;
-  }
-
-  if (rel <= -0.36) {
-    const deepFloor = Math.min(h, SWAMP_WATER_Y - 1.56 + (rel + 0.36) * 0.72);
-    return h + (deepFloor - h) * bankMask;
-  }
-
-  return h;
 }
 
 /**
@@ -361,7 +201,7 @@ function evaluatePreRoadTerrainFromNoise(
   let h = evaluateBaseDryLandFromNoise(x, z, nBase4, nDetail2, bp.hillMassifs, rawBog);
 
   if (rawBog > 0.001) {
-    const isl = getNearestSwampIsland(x, z, bp);
+    const isl = hydrography.getNearestSwampIsland(x, z, bp);
     islandMask = isl.islandMask;
     swamp = rawBog * (1 - islandMask * 0.96);
 
@@ -392,13 +232,13 @@ function evaluatePreRoadTerrainFromNoise(
       h = h * (1 - islBlend) + Math.max(h, targetIslandH) * islBlend;
     }
 
-    h = applyBogShoreDropOff(h, swamp, roadDist);
+    h = hydrography.applyBogShoreDropOff(h, swamp, roadDist);
   }
 
   let lakeSampleAtPos: { lake: LakeBlueprint; normDist: number } | null = null;
   let inLake = false;
   if (rawBog < 0.08 && bp.lakes.length > 0) {
-    lakeSampleAtPos = getLakeSampleAt(x, z, bp);
+    lakeSampleAtPos = hydrography.getLakeSampleAt(x, z, bp);
     if (lakeSampleAtPos) {
       const { lake, normDist } = lakeSampleAtPos;
       if (normDist < 1.15) inLake = true;
@@ -420,7 +260,7 @@ function evaluatePreRoadTerrainFromNoise(
 
   let nearStream = false;
   if (bp.streams.length > 0) {
-    const st = getStreamSampleAt(x, z, bp);
+    const st = hydrography.getStreamSampleAt(x, z, bp);
     if (st) {
       const bankSpan = 3.8;
       const bankOuter = st.halfWidth + bankSpan;
@@ -703,7 +543,7 @@ export function getWaterSurfaceAt(
 
   // 1. Non-bog freshwater lakes
   if (bp.lakes.length > 0) {
-    const lk = getLakeSampleAt(x, z, bp);
+    const lk = hydrography.getLakeSampleAt(x, z, bp);
     if (lk && lk.normDist < 1.03) {
       const depth = lk.lake.waterY - groundY;
       if (depth > 0.005) {
@@ -721,7 +561,7 @@ export function getWaterSurfaceAt(
 
   // 2. Downhill streams
   if (bp.streams.length > 0) {
-    const st = getStreamSampleAt(x, z, bp);
+    const st = hydrography.getStreamSampleAt(x, z, bp);
     if (st && st.dist <= st.halfWidth * 1.15) {
       const depth = st.waterY - groundY;
       if (depth > 0.005) {
@@ -763,58 +603,6 @@ export function getWaterSurfaceAt(
 }
 
 /**
- * Returns approximate horizontal distance in meters to the nearest open water body
- * (bog pool, freshwater lake, or downhill stream) and whether a stream is nearby.
- */
-export function getNearestWaterFeatureDistances(
-  x: number,
-  z: number,
-  bp: WorldBlueprint = activeBlueprint
-): { waterM: number; streamM: number; lakeM: number; bogPoolM: number } {
-  let waterM = 999;
-  let streamM = 999;
-  let lakeM = 999;
-  let bogPoolM = 999;
-
-  for (let i = 0; i < bp.lakes.length; i++) {
-    const lk = bp.lakes[i];
-    const approxR = (lk.rx + lk.rz) * 0.5;
-    const d = Math.max(0, Math.hypot(x - lk.x, z - lk.z) - approxR);
-    if (d < lakeM) lakeM = d;
-    if (d < waterM) waterM = d;
-  }
-
-  for (let i = 0; i < bp.streams.length; i++) {
-    const st = bp.streams[i];
-    if (
-      x < st.minX - Math.min(waterM, streamM) - 40 ||
-      x > st.maxX + Math.min(waterM, streamM) + 40 ||
-      z < st.minZ - Math.min(waterM, streamM) - 40 ||
-      z > st.maxZ + Math.min(waterM, streamM) + 40
-    ) {
-      continue;
-    }
-    for (let j = 0; j < st.points.length - 1; j++) {
-      const a = st.points[j];
-      const b = st.points[j + 1];
-      const d = Math.max(0, pointToSegmentDistance(x, z, a.x, a.z, b.x, b.z) - (a.halfWidth + b.halfWidth) * 0.5);
-      if (d < streamM) streamM = d;
-      if (d < waterM) waterM = d;
-    }
-  }
-
-  for (let i = 0; i < bp.bogPools.length; i++) {
-    const p = bp.bogPools[i];
-    const approxR = (p.rx + p.rz) * 0.5;
-    const d = Math.max(0, Math.hypot(x - p.x, z - p.z) - approxR);
-    if (d < bogPoolM) bogPoolM = d;
-    if (d < waterM) waterM = d;
-  }
-
-  return { waterM, streamM, lakeM, bogPoolM };
-}
-
-/**
  * Authoritative dry-ground check for trees, saplings, bushes, stumps, mushrooms, and firewood.
  * Prevents trunks or shrubs from spawning in bog pools, freshwater lakes, streams, or steep submerged banks.
  */
@@ -829,11 +617,11 @@ export function isDryLandForPlanting(
   if (centerH <= SWAMP_WATER_Y + minClearance) return false;
 
   // Reject inside or immediately on the wet shore of any freshwater lake
-  const lk = getLakeSampleAt(x, z, bp);
+  const lk = hydrography.getLakeSampleAt(x, z, bp);
   if (lk && lk.normDist < 1.07) return false;
 
   // Reject inside or immediately on the wet edge of any downhill stream so big trunks sit neatly on mossy banks
-  const st = getStreamSampleAt(x, z, bp);
+  const st = hydrography.getStreamSampleAt(x, z, bp);
   if (st && st.dist < st.halfWidth + 1.55) return false;
 
   // Check if center or surrounding ring dips into bog water
@@ -894,12 +682,12 @@ export function getBiomeInfo(
     };
   }
 
-  const isl = getNearestSwampIsland(x, z, bp);
+  const isl = hydrography.getNearestSwampIsland(x, z, bp);
   if (isl.island && isl.islandMask > 0.42) {
     return { id: 'island', label: isl.island.name };
   }
 
-  const swamp = getSwampFactor(x, z, bp);
+  const swamp = hydrography.getSwampFactor(x, z, bp);
   if (swamp > 0.42) return { id: 'swamp', label: 'Kõrgesoo raba' };
 
   const roadInfo = distToRoadDetail(x, z, bp);
@@ -908,12 +696,12 @@ export function getBiomeInfo(
     return { id: 'road', label: roadStyle.biomeLabel };
   }
 
-  const lake = getLakeSampleAt(x, z, bp);
+  const lake = hydrography.getLakeSampleAt(x, z, bp);
   if (lake && lake.normDist < 1.18) {
     return { id: 'forest', label: lake.lake.name };
   }
 
-  const stream = getStreamSampleAt(x, z, bp);
+  const stream = hydrography.getStreamSampleAt(x, z, bp);
   if (stream && stream.dist < stream.halfWidth + 8) {
     return { id: 'forest', label: stream.stream.name };
   }
