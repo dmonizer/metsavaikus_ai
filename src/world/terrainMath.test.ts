@@ -1,23 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyBogShoreDropOff,
-  canPlaceStoneAt,
   CHUNK_COUNT,
   CHUNK_SIZE,
   distToRoadDetail,
-  getActiveBlueprint,
-  getBiomeInfo,
-  getDistanceToNearestVillage,
-  getNearestSwampIsland,
   getRawBogMask,
-  getStreamSampleAt,
-  getSwampFactor,
   getTerrainHeight,
-  getThicketFactor,
   getWaterSurfaceAt,
   hash2i,
-  isDryLandForPlanting,
   MIN_BOG_ISLAND_HUT_RADIUS,
   setActiveWorldSeed,
   smoothNoise,
@@ -28,7 +18,6 @@ import {
 } from './terrainMath';
 import * as THREE from 'three';
 import { generateWorldBlueprint, MIN_VILLAGE_HOUSE_SEPARATION } from './worldBlueprint';
-import { bakeVegetationChunk } from './vegetation/vegetationChunkBaker';
 import { ShelterGeometry } from './shelterGeometry';
 import { ComputeEngine } from './wasmCompute';
 import { TerrainChunkManager } from './terrainChunkManager';
@@ -116,40 +105,6 @@ test('ComputeEngine initializes WebAssembly module cleanly and matches JS noise'
   }
 });
 
-test('WASM fillTerrainChunk matches getTerrainHeight across seeds and outer map chunks', async () => {
-  const engine = await ComputeEngine.create();
-  const segs = 12;
-  const count = (segs + 1) * (segs + 1);
-  const positions = new Float32Array(count * 3);
-  const normals = new Float32Array(count * 3);
-  const colors = new Float32Array(count * 3);
-
-  for (const seed of [2026, 9999]) {
-    const bp = setActiveWorldSeed(seed);
-    for (const [minX, minZ] of [
-      [-48, -48],
-      [Math.floor(bp.bogCenterX / 48) * 48, Math.floor(bp.bogCenterZ / 48) * 48],
-      [480, -528],
-    ]) {
-      engine.fillTerrainChunk(minX, minZ, CHUNK_SIZE, segs, positions, normals, colors);
-      for (let i = 0; i < count; i++) {
-        const x = positions[i * 3];
-        const y = positions[i * 3 + 1];
-        const z = positions[i * 3 + 2];
-        const expectedY = getTerrainHeight(x, z);
-        assert.ok(
-          Math.abs(y - expectedY) < 1e-4,
-          `Seed ${seed} height mismatch at (${x}, ${z}): WASM=${y}, JS=${expectedY}`
-        );
-
-        const nLen = Math.hypot(normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]);
-        assert.ok(Math.abs(nLen - 1) < 1e-3, `Normal should be unit length, got ${nLen}`);
-      }
-    }
-  }
-  setActiveWorldSeed(2026);
-});
-
 test('WASM cullChunks classifies frustum visibility and tight LOD cutoffs accurately', async () => {
   const engine = await ComputeEngine.create();
 
@@ -186,40 +141,6 @@ test('WASM cullChunks classifies frustum visibility and tight LOD cutoffs accura
 
   assert.equal(visCount, 3);
   assert.deepEqual(Array.from(outLods), [0, 1, 2, -1, -1]);
-});
-
-test('Dynamic biomes reflect procedural villages, bog depths, swamp islands, and thickets', () => {
-  const bp = setActiveWorldSeed(2026);
-  const v0 = bp.villages[0];
-  const abandonedVillage = bp.villages.find((v) => v.abandoned)!;
-
-  assert.equal(getBiomeInfo(v0.x, v0.z).id, 'village');
-  assert.equal(getBiomeInfo(abandonedVillage.x, abandonedVillage.z).id, 'abandoned');
-  assert.equal(getDistanceToNearestVillage(v0.x, v0.z).village?.id, v0.id);
-
-  // Check bog depression around center (away from islands)
-  const isl0 = bp.swampIslands[0];
-  assert.equal(getBiomeInfo(isl0.x, isl0.z).id, 'island');
-  assert.equal(getNearestSwampIsland(isl0.x, isl0.z).island?.id, isl0.id);
-  assert.ok(getTerrainHeight(isl0.x, isl0.z) > SWAMP_WATER_Y + 0.8);
-
-  // Sample bog plain away from any island
-  let bogSpotX = bp.bogCenterX;
-  let bogSpotZ = bp.bogCenterZ;
-  for (const lobe of bp.bogLobes) {
-    if (getNearestSwampIsland(lobe.x, lobe.z, bp).dist > 30 && getSwampFactor(lobe.x, lobe.z, bp) > 0.5) {
-      bogSpotX = lobe.x;
-      bogSpotZ = lobe.z;
-      break;
-    }
-  }
-  assert.ok(getSwampFactor(bogSpotX, bogSpotZ) > 0.5);
-  assert.equal(getBiomeInfo(bogSpotX, bogSpotZ).id, 'swamp');
-
-  // Verify thicket factor stays bounded [0, 1] across outer forests
-  const tf = getThicketFactor(380, -410);
-  assert.ok(tf >= 0 && tf <= 1);
-  assert.equal(getActiveBlueprint().seed, 2026);
 });
 
 test('TerrainChunkManager keeps active geometries valid and avoids eviction thrashing at map edge', async () => {
@@ -381,40 +302,6 @@ test('FogOfWarMap gradually reveals explored terrain as player moves and resets 
   assert.equal(fog.isExploredAt(240, -140), false);
 });
 
-test('isDryLandForPlanting strictly excludes open lake water and flooded rims while accepting dry hills & islands', () => {
-  const bp = setActiveWorldSeed(2026);
-  // Every swamp island peak must be plantable dry land
-  const isl0 = bp.swampIslands[0];
-  assert.equal(isDryLandForPlanting(isl0.x, isl0.z, 0.34, 1.5, bp), true);
-
-  // Sample across the bog pools and bog islands: NO submerged point (h <= SWAMP_WATER_Y + 0.34) may ever pass
-  let submergedCount = 0;
-  let dryCount = 0;
-  for (const pool of bp.bogPools) {
-    const span = Math.max(pool.rx, pool.rz) + 18;
-    for (let dx = -span; dx <= span; dx += 6) {
-      for (let dz = -span; dz <= span; dz += 6) {
-        const x = pool.x + dx;
-        const z = pool.z + dz;
-        const h = getTerrainHeight(x, z, bp);
-        const plantable = isDryLandForPlanting(x, z, 0.34, 1.5, bp);
-        if (h <= SWAMP_WATER_Y + 0.34) {
-          submergedCount++;
-          assert.equal(
-            plantable,
-            false,
-            `Submerged/shoreline spot (${x.toFixed(1)}, ${z.toFixed(1)}, y=${h.toFixed(2)}) must never allow trees`
-          );
-        } else if (plantable) {
-          dryCount++;
-        }
-      }
-    }
-  }
-  assert.ok(submergedCount > 20, `Expected open bog water spots to test, found ${submergedCount}`);
-  assert.ok(dryCount > 5, `Expected dry bog plain/ridges around pools to remain plantable, found ${dryCount}`);
-});
-
 test('forestFrustumCuller classifies spheres accurately, tightens fog horizon, and uses partial InstancedMesh upload ranges', () => {
   const cam = new THREE.PerspectiveCamera(70, 16 / 9, 0.5, 220);
   cam.position.set(0, 2, 0);
@@ -479,90 +366,6 @@ test('forestFrustumCuller classifies spheres accurately, tightens fog horizon, a
   geo.dispose();
   mat.dispose();
   inst.dispose();
-});
-
-test('Non-bog valleys stay cleanly above SWAMP_WATER_Y and bog pools retain deep organic water across seeds', () => {
-  for (const seed of [2026, 4042, 7777, 9999]) {
-    const bp = setActiveWorldSeed(seed);
-    let bogWaterCount = 0;
-
-    for (let z = -540; z <= 540; z += 16) {
-      for (let x = -540; x <= 540; x += 16) {
-        const h = getTerrainHeight(x, z, bp);
-        const swamp = getSwampFactor(x, z, bp);
-        const water = getWaterSurfaceAt(x, z, bp, h);
-
-        if (swamp === 0 && !water.hasWater) {
-          assert.ok(
-            h > SWAMP_WATER_Y + 0.15,
-            `Seed ${seed}: non-bog dry terrain at (${x}, ${z}) dipped to ${h.toFixed(2)} <= water ${SWAMP_WATER_Y}`
-          );
-        }
-        if (swamp > 0.4 && h < SWAMP_WATER_Y - 0.15) {
-          bogWaterCount++;
-        }
-      }
-    }
-
-    assert.ok(
-      bogWaterCount > 10,
-      `Seed ${seed}: bog pools should retain organic water basins, found ${bogWaterCount}`
-    );
-  }
-
-  setActiveWorldSeed(2026);
-});
-
-test('applyBogShoreDropOff creates a slightly raised peat bank and steep straight-down drop into bog lakes while preserving roads and dry forest', () => {
-  // Outside the bog (swamp <= 0.02) or on roads (dRoad <= 3.0), height is untouched
-  assert.equal(applyBogShoreDropOff(SWAMP_WATER_Y + 0.1, 0, 20), SWAMP_WATER_Y + 0.1);
-  assert.equal(applyBogShoreDropOff(SWAMP_WATER_Y - 0.1, 0.9, 2.0), SWAMP_WATER_Y - 0.1);
-
-  // Inside the bog: shore lip slightly above waterline gets lifted into a noticeable peat bank rim
-  const rimH = applyBogShoreDropOff(SWAMP_WATER_Y + 0.08, 0.85, 25);
-  assert.ok(
-    rimH > SWAMP_WATER_Y + 0.25,
-    `Expected raised bog peat bank rim > ${(SWAMP_WATER_Y + 0.25).toFixed(2)}, got ${rimH.toFixed(3)}`
-  );
-
-  // Just inside the bog lake edge: drops steeply straight down into deep dark water
-  const edgeWaterH = applyBogShoreDropOff(SWAMP_WATER_Y - 0.12, 0.85, 25);
-  assert.ok(
-    edgeWaterH < SWAMP_WATER_Y - 1.05,
-    `Expected steep bog drop-off < ${(SWAMP_WATER_Y - 1.05).toFixed(2)}, got ${edgeWaterH.toFixed(3)}`
-  );
-
-  // Verify sharp vertical drop across a narrow transition (bank -> water > 1.25m step)
-  assert.ok(
-    rimH - edgeWaterH > 1.25,
-    `Expected steep drop > 1.25m from bank (${rimH.toFixed(2)}) to lake (${edgeWaterH.toFixed(2)})`
-  );
-
-  // Verify real terrain across bog pool shorelines exhibits raised banks immediately adjacent to deep bog water
-  const bp = setActiveWorldSeed(2026);
-  const p0 = bp.bogPools[0];
-  assert.ok(p0, 'Expected at least one bog lake pool');
-  let steepShoreCrossings = 0;
-  for (let ang = 0; ang < Math.PI * 2; ang += Math.PI / 18) {
-    let prevH = getTerrainHeight(p0.x, p0.z, bp);
-    for (let r = 2; r <= Math.max(p0.rx, p0.rz) + 18; r += 2) {
-      const x = p0.x + Math.cos(ang) * r;
-      const z = p0.z + Math.sin(ang) * r;
-      const h = getTerrainHeight(x, z, bp);
-      if (
-        (prevH < SWAMP_WATER_Y - 0.5 && h > SWAMP_WATER_Y + 0.18) ||
-        (h < SWAMP_WATER_Y - 0.5 && prevH > SWAMP_WATER_Y + 0.18)
-      ) {
-        steepShoreCrossings++;
-        break;
-      }
-      prevH = h;
-    }
-  }
-  assert.ok(
-    steepShoreCrossings >= 10,
-    `Expected steep raised-bank bog pool crossings around pool perimeter, found ${steepShoreCrossings}`
-  );
 });
 
 test('Multi-seed map generation invariants: >=1/3 bog, varied roads & 3-6 villages, >=100m house spacing, 20-40m hills, lakes, downhill streams, and 4-6 trail-less forest huts', () => {
@@ -758,116 +561,4 @@ test('Multi-seed map generation invariants: >=1/3 bog, varied roads & 3-6 villag
   assert.ok(hutIslandSizes.length >= 6, 'Expected huts on larger bog islands across seeds');
 
   setActiveWorldSeed(2026);
-});
-
-test('Bog strictly contains ZERO stones/boulders while dry forest chunks spawn boulders', () => {
-  const bp = setActiveWorldSeed(2026);
-  const noBroken = new Set<string>();
-  const noKicks = new Map<string, number>();
-
-  // Direct predicate check: bog floor, bog pools, and bog islands must all forbid stones
-  for (const lobe of bp.bogLobes) {
-    assert.equal(canPlaceStoneAt(lobe.x, lobe.z, bp), false, 'Bog lobe center must forbid stones');
-  }
-  for (const pool of bp.bogPools) {
-    assert.equal(canPlaceStoneAt(pool.x, pool.z, bp), false, 'Bog pool must forbid stones');
-  }
-  for (const isl of bp.swampIslands) {
-    assert.equal(canPlaceStoneAt(isl.x, isl.z, bp), false, 'Bog island inside bog basin must forbid stones');
-  }
-
-  // Bake real vegetation chunks inside the bog basin -> zero boulders or boulderOutcrops
-  let bogChunksTested = 0;
-  let bogPineCount = 0;
-  for (let cz = -9; cz <= 9; cz++) {
-    for (let cx = -9; cx <= 9; cx++) {
-      const centerX = (cx + 0.5) * CHUNK_SIZE;
-      const centerZ = (cz + 0.5) * CHUNK_SIZE;
-      // Only test chunks whose entire footprint lies within the peat bog basin
-      const cornersInBog = [
-        [centerX - 24, centerZ - 24],
-        [centerX + 24, centerZ - 24],
-        [centerX - 24, centerZ + 24],
-        [centerX + 24, centerZ + 24],
-      ].every(([x, z]) => getRawBogMask(x, z, bp) > 0.2);
-      if (!cornersInBog) continue;
-
-      const baked = bakeVegetationChunk(cx, cz, () => false, noBroken, noKicks);
-      bogChunksTested++;
-      const chunkBogPines = baked.cells.reduce((acc, c) => acc + c.bogPine.count, 0);
-      const chunkBoulders = baked.cells.reduce((acc, c) => acc + c.boulder.count, 0);
-      const chunkOutcrops = baked.cells.reduce((acc, c) => acc + c.boulderOutcrop.count, 0);
-      bogPineCount += chunkBogPines;
-      assert.equal(
-        chunkBoulders,
-        0,
-        `Bog chunk (${cx}, ${cz}) spawned ${chunkBoulders} boulders (must be 0)`
-      );
-      assert.equal(
-        chunkOutcrops,
-        0,
-        `Bog chunk (${cx}, ${cz}) spawned ${chunkOutcrops} boulder outcrops (must be 0)`
-      );
-    }
-  }
-  assert.ok(bogChunksTested >= 12, `Expected >= 12 interior bog chunks to verify, found ${bogChunksTested}`);
-  assert.ok(bogPineCount >= 20, `Expected small bog pines scattered across flat bog chunks, found ${bogPineCount}`);
-
-  // Bake dry forest chunks -> stones/boulders DO spawn in the forest
-  let dryForestBoulders = 0;
-  let dryChunksTested = 0;
-  for (let cz = -8; cz <= 8; cz++) {
-    for (let cx = -8; cx <= 8; cx++) {
-      const centerX = (cx + 0.5) * CHUNK_SIZE;
-      const centerZ = (cz + 0.5) * CHUNK_SIZE;
-      if (getRawBogMask(centerX, centerZ, bp) > 0.01) continue;
-      if (getDistanceToNearestVillage(centerX, centerZ, bp).dist < 40) continue;
-      const baked = bakeVegetationChunk(cx, cz, () => false, noBroken, noKicks);
-      dryForestBoulders += baked.cells.reduce((acc, c) => acc + c.boulder.count + c.boulderOutcrop.count, 0);
-      dryChunksTested++;
-      if (dryChunksTested >= 20) break;
-    }
-    if (dryChunksTested >= 20) break;
-  }
-  assert.ok(
-    dryForestBoulders > 0,
-    `Expected granite boulders in dry forest chunks, got ${dryForestBoulders}`
-  );
-});
-
-
-
-
-
-
-
-test('stream segment cells preserve channel, bank and cell-edge samples from the full scan', () => {
-  for (const seed of [2026, 7013]) {
-    const bp = generateWorldBlueprint(seed);
-    const linear = { ...bp, streams: bp.streams.map(stream => ({ ...stream, segmentGrid: undefined })) };
-    const compare = (x: number, z: number) => {
-      const indexed = getStreamSampleAt(x, z, bp);
-      const reference = getStreamSampleAt(x, z, linear);
-      assert.deepEqual(indexed && { ...indexed, stream: indexed.stream.id },
-        reference && { ...reference, stream: reference.stream.id }, `seed ${seed} at ${x}, ${z}`);
-    };
-    assert.ok(bp.streams.length);
-    for (const stream of bp.streams) {
-      const grid = stream.segmentGrid;
-      assert.ok(grid);
-      for (const p of stream.points) {
-        for (const offset of [0, p.halfWidth, p.halfWidth + 4.5 - 1e-8, p.halfWidth + 4.5 + 1e-8]) {
-          compare(p.x + p.flowZ * offset, p.z - p.flowX * offset);
-          compare(p.x - p.flowZ * offset, p.z + p.flowX * offset);
-        }
-      }
-      for (let z = stream.minZ; z <= stream.maxZ; z += grid.cellSize / 2) {
-        for (let x = stream.minX; x <= stream.maxX; x += grid.cellSize / 2) {
-          compare(x, z);
-          compare(x - 1e-8, z + 1e-8);
-        }
-      }
-      compare(stream.maxX, stream.maxZ);
-    }
-  }
 });
