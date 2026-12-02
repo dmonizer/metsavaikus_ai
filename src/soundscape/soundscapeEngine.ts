@@ -13,13 +13,14 @@ import { SimulationEventBus, type EmitEventInput } from './eventBus';
 import { InstanceManager } from './instanceManager';
 import { AudioMixer } from './mixer';
 import { RuleScheduler } from './scheduler';
+import { dispatchEventReactions, executeReaction, type EventProcessingContext } from './soundscapeEngine/eventDispatch';
+import type { PlaySoundRequest } from './soundscapeEngine/playSoundRequest';
 import { prepareWorldContext } from './soundscapeEngine/contextPreparation';
 import { WeatherHistoryTracker } from './soundscapeEngine/weatherHistory';
 import type { ActiveSoundInstance } from './instanceManager';
 import type {
   BiomeId,
   DiagnosticsSnapshot,
-  EventReactionDefinition,
   GaitType,
   PersistedSoundscapeState,
   RuleDiagnosticsRow,
@@ -27,10 +28,7 @@ import type {
   SoundDefinition,
   SoundscapeConfig,
   SpatialQueryProvider,
-  SurfaceMaterial,
   ValidationIssue,
-  Vector3,
-  WeatherHistoryState,
   WorldContext,
 } from './types';
 
@@ -59,6 +57,8 @@ export class SoundscapeEngine {
   readonly scheduler: RuleScheduler;
   readonly instances: InstanceManager;
   readonly weatherHistory = new WeatherHistoryTracker();
+
+  private readonly eventProcessing: EventProcessingContext;
 
   private lastSimMs: number | null = null;
   private lastWorld: WorldContext | null = null;
@@ -104,8 +104,24 @@ export class SoundscapeEngine {
     this.backend.preloadAssets(this.normalized.resolved.assets);
     this.backend.setMasterLimiter(this.normalized.resolved.engine.masterLimiterEnabled);
 
+    this.eventProcessing = {
+      config: () => this.normalized,
+      world: () => this.lastWorld,
+      realClock: this.realClock,
+      scheduler: this.scheduler,
+      evaluator: this.evaluator,
+      disturbances: this.disturbances,
+      mixer: this.mixer,
+      rng: this.rng,
+      observers: this.eventObservers,
+      play: (sound, request) => this.playSoundDefinition(sound, request),
+      emit: (input) => this.emitEvent(input),
+      refreshRuleDiagnostics: (world, nowSimMs, nowRealMs) =>
+        this.refreshRuleDiagnosticsSnapshot(world, nowSimMs, nowRealMs),
+    };
+
     this.eventBus.on('*', (event) => {
-      this.handleEventDispatched(event);
+      dispatchEventReactions(this.eventProcessing, event);
     });
   }
 
@@ -165,158 +181,6 @@ export class SoundscapeEngine {
     return res.event;
   }
 
-  private handleEventDispatched(event: SimulationEvent): void {
-    for (const obs of this.eventObservers) {
-      try {
-        obs(event);
-      } catch {
-        // Ignore observer errors
-      }
-    }
-    const world = this.lastWorld;
-    if (!world) return;
-
-    const nowSimMs = event.simulationTimestamp;
-    const nowRealMs = this.realClock.nowMs();
-
-    // 1. Activate disturbances triggered directly by this event
-    this.disturbances.handleEvent(event, world.listener.position, this.rng);
-
-    // 2. Handle direct event-triggered sound rules
-    for (const sound of this.normalized.resolved.sounds) {
-      if (sound.trigger.type !== 'event') continue;
-      const matches =
-        sound.trigger.event === event.type || sound.trigger.events?.includes(event.type);
-      if (!matches) continue;
-
-      const check = this.scheduler.canTriggerSound({
-        sound,
-        world,
-        evaluator: this.evaluator,
-        disturbances: this.disturbances,
-        mixer: this.mixer,
-        rng: this.rng,
-        nowSimMs,
-        nowRealMs,
-        event,
-      });
-      if (!check.eligible) continue;
-
-      this.playSoundDefinition(sound, {
-        world,
-        originEvent: event,
-        explicitPosition: event.position,
-        reason: `event:${event.type}`,
-      });
-    }
-
-    // 3. Handle wildlife.call events (resolves species / soundId such as wolf_howl, tawny_owl_hooting, red_fox_screech)
-    if (event.type === 'wildlife.call') {
-      this.handleWildlifeCallEvent(event, world, nowSimMs, nowRealMs);
-    }
-
-    // 4. Handle material-profile sound selection for footsteps, impacts, breaks, doors
-    this.handleMaterialEventSounds(event, world, nowSimMs, nowRealMs);
-
-    // 5. Schedule declarative event reactions (with chain depth / cap / atomic quota reservation)
-    this.scheduler.scheduleReactionsForEvent({
-      event,
-      reactions: this.normalized.resolved.reactions,
-      soundsMap: this.normalized.soundMap,
-      world,
-      evaluator: this.evaluator,
-      disturbances: this.disturbances,
-      mixer: this.mixer,
-      rng: this.rng,
-      nowSimMs,
-      nowRealMs,
-      maxChainDepth: this.normalized.resolved.engine.maxReactionChainDepth,
-      maxEventsPerChain: this.normalized.resolved.engine.maxEventsPerChain,
-      maxPendingEvents: this.normalized.resolved.engine.maxPendingEvents,
-      onExecuteReaction: (rx, srcEvt) => this.executeReaction(rx, srcEvt),
-    });
-
-    this.refreshRuleDiagnosticsSnapshot(world, nowSimMs, nowRealMs);
-  }
-
-  private resolveWildlifeCallSound(rawSpeciesOrId: string): SoundDefinition | undefined {
-    const direct = this.normalized.soundMap.get(rawSpeciesOrId);
-    if (direct) return direct;
-
-    const token = rawSpeciesOrId.toLowerCase().trim();
-    if (!token) return undefined;
-
-    return this.normalized.resolved.sounds.find(
-      (s) =>
-        s.bus.startsWith('environment.wildlife') &&
-        (s.id.toLowerCase().includes(token) ||
-          s.tags?.some((tag) => tag.toLowerCase() === token))
-    );
-  }
-
-  private handleWildlifeCallEvent(
-    event: SimulationEvent,
-    world: WorldContext,
-    nowSimMs: number,
-    nowRealMs: number
-  ): void {
-    const p = event.payload as Record<string, unknown>;
-    const rawKey =
-      typeof p.soundId === 'string'
-        ? p.soundId
-        : typeof p.species === 'string'
-          ? p.species
-          : typeof p.call === 'string'
-            ? p.call
-            : '';
-    if (!rawKey) return;
-
-    const sound = this.resolveWildlifeCallSound(rawKey);
-    if (!sound) return;
-
-    const force = p.force === true;
-    if (!force) {
-      const check = this.scheduler.canTriggerSound({
-        sound,
-        world,
-        evaluator: this.evaluator,
-        disturbances: this.disturbances,
-        mixer: this.mixer,
-        rng: this.rng,
-        nowSimMs,
-        nowRealMs,
-        event,
-      });
-      if (!check.eligible) return;
-    }
-
-    let explicitPosition: Vector3 | undefined;
-    const payloadPos = p.position as Partial<Vector3> | undefined;
-    if (
-      payloadPos &&
-      typeof payloadPos.x === 'number' &&
-      typeof payloadPos.y === 'number' &&
-      typeof payloadPos.z === 'number'
-    ) {
-      explicitPosition = { x: payloadPos.x, y: payloadPos.y, z: payloadPos.z };
-    } else if (event.origin !== 'player' && event.position) {
-      explicitPosition = event.position;
-    }
-
-    const volumeScale =
-      event.intensity !== undefined ? Math.max(0.45, Math.min(1.4, event.intensity)) : 1;
-
-    this.playSoundDefinition(sound, {
-      world,
-      originEvent: event,
-      explicitPosition,
-      reason: `wildlife.call:${rawKey}`,
-      exemptFromDisturbance: force,
-      skipQuotaRecord: p.skipQuotaRecord === true,
-      volumeScale,
-    });
-  }
-
   private refreshRuleDiagnosticsSnapshot(
     world: WorldContext,
     nowSimMs: number,
@@ -363,252 +227,7 @@ export class SoundscapeEngine {
     });
   }
 
-  private handleMaterialEventSounds(
-    event: SimulationEvent,
-    world: WorldContext,
-    nowSimMs: number,
-    nowRealMs: number
-  ): void {
-    const p = event.payload as Record<string, unknown>;
-    const materialId =
-      (p.surface as SurfaceMaterial | string) ??
-      (p.material as SurfaceMaterial | string) ??
-      world.player.surfaceMaterial;
-    const mat = this.normalized.materialMap.get(materialId);
-    if (!mat) return;
-
-    if (event.type === 'player.fall') {
-      const distanceM =
-        typeof p.distanceM === 'number' && Number.isFinite(p.distanceM)
-          ? Math.max(0, p.distanceM)
-          : typeof p.distance === 'number' && Number.isFinite(p.distance)
-            ? Math.max(0, p.distance)
-            : 0.4;
-      const ref = distanceM >= 0.95 && mat.fallHeavy ? mat.fallHeavy : mat.fall;
-      if (ref) {
-        const sDef = this.normalized.soundMap.get(ref.sound);
-        if (sDef) {
-          const distVolScale = Math.max(0.45, Math.min(1.4, 0.52 + distanceM * 0.44));
-          const distPitchScale = Math.max(0.84, Math.min(1.08, 1.05 - distanceM * 0.08));
-          const eventInt = event.intensity !== undefined ? Math.max(0.35, Math.min(1.4, event.intensity)) : 1;
-          this.playSoundDefinition(sDef, {
-            world,
-            originEvent: event,
-            explicitPosition: event.position ?? world.listener.position,
-            sourceStructureId: world.structure.id,
-            sourceInsideSameStructure: world.structure.quality !== 'outdoor',
-            reason: `fall:${materialId}:${distanceM.toFixed(2)}m`,
-            volumeScale: (ref.volumeScale ?? 1) * distVolScale * (0.75 + 0.25 * eventInt),
-            pitchScale: (ref.pitchScale ?? 1) * distPitchScale,
-          });
-        }
-      }
-
-      if (mat.additionalReactions) {
-        for (const r of mat.additionalReactions) {
-          if (r.event !== 'player.fall') continue;
-          if (r.minIntensity !== undefined && (event.intensity ?? 1) < r.minIntensity) continue;
-          if (this.rng.next() <= (r.probability ?? 1)) {
-            const sDef = this.normalized.soundMap.get(r.sound);
-            if (sDef) {
-              this.playSoundDefinition(sDef, {
-                world,
-                originEvent: event,
-                explicitPosition: event.position ?? world.listener.position,
-                sourceStructureId: world.structure.id,
-                sourceInsideSameStructure: world.structure.quality !== 'outdoor',
-                reason: `material_fall_reaction:${mat.id}`,
-              });
-            }
-          }
-        }
-      }
-      return;
-    }
-
-    if (event.type === 'player.step') {
-      const gait = ((p.gait as GaitType) ?? world.player.gait ?? 'walk') as GaitType;
-      const ref = mat.footsteps?.[gait] ?? mat.footsteps?.walk;
-      const soundId = typeof ref === 'string' ? ref : ref?.sound;
-      const volumeScale = typeof ref === 'string' ? (gait === 'crouch' ? 0.55 : gait === 'run' ? 1.15 : 1.0) : (ref?.volumeScale ?? 1.0);
-      const pitchScale = typeof ref === 'string' ? (gait === 'run' ? 1.08 : gait === 'crouch' ? 0.92 : 1.0) : (ref?.pitchScale ?? 1.0);
-
-      if (soundId) {
-        const sDef = this.normalized.soundMap.get(soundId);
-        // Long gait loops are handled by syncMovementAudio, NOT restarted on every footstep!
-        if (sDef && !sDef.playback.isLongGaitLoop) {
-          this.playSoundDefinition(sDef, {
-            world,
-            originEvent: event,
-            explicitPosition: event.position ?? world.listener.position,
-            sourceStructureId: world.structure.id,
-            sourceInsideSameStructure: world.structure.quality !== 'outdoor',
-            reason: `step:${materialId}:${gait}`,
-            volumeScale,
-            pitchScale,
-          });
-        }
-      }
-
-      // Material additional reactions (e.g. 15% floorboard creak on decrepit_wooden_floor)
-      if (mat.additionalReactions) {
-        for (const r of mat.additionalReactions) {
-          if (r.event !== 'player.step') continue;
-          if (this.rng.next() <= (r.probability ?? 1)) {
-            const sDef = this.normalized.soundMap.get(r.sound);
-            if (sDef) {
-              this.playSoundDefinition(sDef, {
-                world,
-                originEvent: event,
-                explicitPosition: event.position ?? world.listener.position,
-                sourceStructureId: world.structure.id,
-                sourceInsideSameStructure: world.structure.quality !== 'outdoor',
-                reason: `material_reaction:${mat.id}`,
-              });
-            }
-          }
-        }
-      }
-      return;
-    }
-
-    if (event.type === 'object.impact') {
-      const intactBreakable = Boolean(p.breakable) && !Boolean(p.broken);
-      const ref = intactBreakable && mat.hollowImpact ? mat.hollowImpact : mat.impact;
-      if (ref) {
-        const sDef = this.normalized.soundMap.get(ref.sound);
-        if (sDef) {
-          const intensity = Math.max(0.25, Math.min(1.5, event.intensity ?? 1));
-          this.playSoundDefinition(sDef, {
-            world,
-            originEvent: event,
-            explicitPosition: event.position ?? world.listener.position,
-            reason: intactBreakable ? 'object.impact(hollow)' : 'object.impact(solid)',
-            volumeScale: (ref.volumeScale ?? 1) * intensity,
-            pitchScale: ref.pitchScale ?? 1,
-          });
-        }
-      }
-      return;
-    }
-
-    if (event.type === 'object.break') {
-      const ref = mat.break ?? mat.impact;
-      if (ref) {
-        const sDef = this.normalized.soundMap.get(ref.sound);
-        if (sDef) {
-          this.playSoundDefinition(sDef, {
-            world,
-            originEvent: event,
-            explicitPosition: event.position ?? world.listener.position,
-            reason: 'object.break',
-            volumeScale: ref.volumeScale ?? 1,
-            pitchScale: ref.pitchScale ?? 1,
-          });
-        }
-      }
-      return;
-    }
-
-    if (event.type === 'object.door.open' || event.type === 'object.door.close') {
-      const ref = event.type === 'object.door.open' ? mat.doorOpen : mat.doorClose;
-      if (ref) {
-        const sDef = this.normalized.soundMap.get(ref.sound);
-        if (sDef) {
-          this.playSoundDefinition(sDef, {
-            world,
-            originEvent: event,
-            explicitPosition: event.position ?? world.listener.position,
-            sourceStructureId: (p.buildingId as string) ?? world.structure.id,
-            sourceInsideSameStructure:
-              ((p.buildingId as string) ?? null) === world.structure.id &&
-              world.structure.quality !== 'outdoor',
-            reason: `${event.type}:${materialId}`,
-            volumeScale: ref.volumeScale ?? 1,
-            pitchScale: ref.pitchScale ?? 1,
-          });
-        }
-      }
-    }
-    void nowSimMs;
-    void nowRealMs;
-  }
-
-  private executeReaction(rx: EventReactionDefinition, srcEvt: SimulationEvent): void {
-    const world = this.lastWorld;
-    if (!world) return;
-    const nowSimMs = world.simulationTimeMs;
-
-    if (rx.activateDisturbance) {
-      const origin = srcEvt.position ?? world.listener.position;
-      this.disturbances.activateProfileById(rx.activateDisturbance, origin, nowSimMs, srcEvt.intensity ?? 1, this.rng);
-    }
-
-    if (rx.playSound) {
-      const sound = this.normalized.soundMap.get(rx.playSound);
-      if (sound) {
-        const pos =
-          rx.sourcePositionMode === 'event' && srcEvt.position
-            ? srcEvt.position
-            : undefined;
-        const check = this.scheduler.canTriggerSound({
-          sound,
-          world,
-          evaluator: this.evaluator,
-          disturbances: this.disturbances,
-          mixer: this.mixer,
-          rng: this.rng,
-          nowSimMs,
-          nowRealMs: this.realClock.nowMs(),
-          event: srcEvt,
-          exemptFromDisturbance: rx.exemptFromDisturbance,
-        });
-        if (check.eligible) {
-          this.playSoundDefinition(sound, {
-            world,
-            originEvent: srcEvt,
-            explicitPosition: pos,
-            reason: `reaction:${rx.id}`,
-            exemptFromDisturbance: rx.exemptFromDisturbance,
-          });
-        }
-      }
-    }
-
-    if (rx.emitEvent) {
-      this.emitEvent({
-        type: rx.emitEvent.type,
-        origin: rx.emitEvent.origin ?? srcEvt.origin,
-        simulationTimestamp: nowSimMs,
-        position: srcEvt.position,
-        sourceEntityId: srcEvt.sourceEntityId,
-        targetEntityId: srcEvt.targetEntityId,
-        intensity: rx.emitEvent.intensity ?? srcEvt.intensity,
-        correlationId: srcEvt.correlationId ?? srcEvt.id,
-        causationId: srcEvt.id,
-        chainDepth: srcEvt.chainDepth + 1,
-        payload: rx.emitEvent.payload ?? {},
-      });
-    }
-  }
-
-  private playSoundDefinition(
-    sound: SoundDefinition,
-    opts: {
-      world: WorldContext;
-      originEvent?: SimulationEvent;
-      explicitPosition?: Vector3;
-      emitterId?: string;
-      sourceStructureId?: string | null;
-      sourceInsideSameStructure?: boolean;
-      reason?: string;
-      exemptFromDisturbance?: boolean;
-      volumeScale?: number;
-      pitchScale?: number;
-      skipQuotaRecord?: boolean;
-      isAudition?: boolean;
-    }
-  ): ActiveSoundInstance | null {
+  private playSoundDefinition(sound: SoundDefinition, opts: PlaySoundRequest): ActiveSoundInstance | null {
     const nowRealMs = this.realClock.nowMs();
     const res = this.instances.spawnOrResume({
       sound,
@@ -675,7 +294,7 @@ export class SoundscapeEngine {
       evaluator: this.evaluator,
       nowSimMs,
       nowRealMs,
-      onExecuteReaction: (rx, srcEvt) => this.executeReaction(rx, srcEvt),
+      onExecuteReaction: (rx, srcEvt) => executeReaction(this.eventProcessing, rx, srcEvt),
     });
 
     // 3. Synchronize continuous / state_driven layers & biome ambience (deduplicated across neighboring biomes!)
