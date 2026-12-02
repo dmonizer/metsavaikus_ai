@@ -336,12 +336,12 @@ test('asset cache clears a failure together with its decoded buffer', async () =
 test('asset cache disposal aborts pending downloads and drops late results', async () => {
   let aborted = false;
   const original = globalThis.fetch;
-  globalThis.fetch = ((url: string, init?: RequestInit) => {
-    init?.signal?.addEventListener('abort', () => { aborted = true; });
-    return new Promise<Response>((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+  globalThis.fetch = ((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => {
+      aborted = true;
+      reject(new Error('aborted'));
     });
-  }) as unknown as typeof fetch;
+  })) as unknown as typeof fetch;
   try {
     const ctx = new FakeContext();
     const cache = new WebAudioAssetCache(file => `url:${file}`);
