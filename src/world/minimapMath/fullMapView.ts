@@ -293,7 +293,7 @@ export function drawFullMapView(view: FullMapViewInput): void {
     ctx.restore();
   }
 
-  ctx.restore(); // end map sheet clip
+  ctx.restore();
 
   ctx.strokeStyle = hasPaperMap
     ? 'rgba(222, 206, 170, 0.42)'
