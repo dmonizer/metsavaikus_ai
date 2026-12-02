@@ -1,8 +1,19 @@
+import type { AudioBackend } from '../audioBackend';
 import { parseDurationMs, type Clock, type SeededRng } from '../clocks';
+import type { ConditionEvaluator } from '../conditionEvaluator';
+import type { NormalizedSoundscapeConfig } from '../configSchema';
+import type { InstanceManager } from '../instanceManager';
+import type { AudioMixer } from '../mixer';
 import type { SoundDefinition, WorldContext } from '../types';
-import type { SoundLayerContext } from './soundLayerContext';
+import type { PlaySound } from './playSoundRequest';
 
-export interface MusicControllerContext extends Omit<SoundLayerContext, 'disturbances'> {
+export interface MusicControllerContext {
+  config(): NormalizedSoundscapeConfig;
+  evaluator: ConditionEvaluator;
+  instances: InstanceManager;
+  backend: AudioBackend;
+  mixer: AudioMixer;
+  play: PlaySound;
   rng: SeededRng;
   realClock: Clock;
 }

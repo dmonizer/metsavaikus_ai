@@ -1,6 +1,6 @@
 import { AcousticEnvironmentManager } from './acoustics';
 import type { AudioBackend } from './audioBackend';
-import { Clock, parseDurationMs, SeededRng, SystemRealClock } from './clocks';
+import { Clock, SeededRng, SystemRealClock } from './clocks';
 import { ConditionEvaluator, type CustomConditionEvaluator } from './conditionEvaluator';
 import { normalizeAndValidateConfig, type NormalizedSoundscapeConfig } from './configSchema';
 import { DisturbanceManager } from './disturbanceManager';
@@ -38,9 +38,7 @@ import type { SoundLayerContext } from './soundscapeEngine/soundLayerContext';
 import { WeatherHistoryTracker } from './soundscapeEngine/weatherHistory';
 import type { ActiveSoundInstance } from './instanceManager';
 import type {
-  BiomeId,
   DiagnosticsSnapshot,
-  GaitType,
   PersistedSoundscapeState,
   RuleDiagnosticsRow,
   SimulationEvent,
