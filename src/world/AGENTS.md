@@ -23,6 +23,12 @@
 
 `geometryPreparation.ts` owns non-indexed conversion and fallback normals/UVs/vertex colors. Botanical preparation requests white or height-gradient colors; props request a solid color only when supplied. Existing attributes are preserved. The default source policy reuses non-indexed input and retains indexed input; explicit copy/consume policies govern other ownership needs.
 
+## Stream, water and terrain ownership
+
+- `streamBuilder/streamSampling.ts` supplies the centerline used by the bed and water ribbon. Keep the seeded pass in `propPlacement.ts` in draw order and preserve instance indices in `instancedBatches.ts`. Check placement digests and shader bytes with `streamBuilderDeterminism.test.ts`.
+- `terrainChunkManager.ts` owns the worker, accepts results and binds meshes. Its `geometryCache.ts` helper owns cached geometries and checks mesh attachment before eviction. Window planning, grid indices, the road field and the terrain material live under `terrainChunkManager/`. Use `terrainChunkManager.test.ts` for ownership and planning and the rendering suite for real worker delivery.
+- `waterSimulation.ts` probes GPU capabilities, advances the compute passes, publishes render targets and coordinates teardown. `waterSimulation/` holds shader sources, uniform factories, vector writes and contracts. Keep shader declarations aligned with the pass uniforms. Verify their contracts with `waterSimulation.test.ts` and GPU output with `npm run test:water`.
+
 ## Shared geometry and physics
 
 `shelterGeometry.ts` is authoritative for rotated house/tent footprints, floors, cover, and vegetation exclusion. Its data texture supplies shared shader queries. Register/remove runtime footprints with the same lifecycle as their object. Preserve rotation conventions and roof-ridge coverage across CPU and GPU consumers.

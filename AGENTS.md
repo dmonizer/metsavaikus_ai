@@ -21,6 +21,8 @@ Browser-based Estonian wilderness exploration and survival game. React owns menu
 - **Sound definitions, audio assets, biome layers, material sounds, or music content:** [src/config/soundscape/AGENTS.md](src/config/soundscape/AGENTS.md).
 - **Translations or language switching:** [src/i18n/AGENTS.md](src/i18n/AGENTS.md).
 
+For large-file splits, use the [task inventory and verification instructions](docs/large-file-split-plan.md). Update the row status after integrating and verifying each split.
+
 ## Verification and tooling
 
 Use `package.json` as the command reference. `npm test` runs colocated Node/tsx tests; `npm run lint` is TypeScript checking; `npm run build` builds production assets. `npm run test:rendering` and `npm run test:audio` run browser checks under `scripts/` against fixtures in `tests/` and require Chrome/Chromium (`CHROME_BIN` can override discovery). `npm run test:keyboard` checks Firefox browser find and native UI input in an isolated profile; it requires Firefox and geckodriver (`FIREFOX_BIN`/`GECKODRIVER_BIN` override discovery).

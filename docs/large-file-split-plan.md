@@ -2,6 +2,12 @@
 
 Implementation plan against `709bb40` and the local working tree. Each row is a separately assignable task. Work down the groups, one row at a time. The number beside each path counts physical lines in the working copy, including a final unterminated line. Recount when starting, particularly for the locally edited sound definitions. The limit applies to every resulting hand-written file, including tests, documentation, embedded shaders and the standalone demo.
 
+## Recovery checkpoint
+
+The integrated refactor brings 23 of the 51 original hand-written files within the 600-line limit. The remaining 28 rows are open, including the designer, content and standalone demo. The status column counts file rows individually, including the terrain and soundscape test suites. For the next assignment, choose an open row and rerun the inventory against the current working tree.
+
+For seeded or order-sensitive changes, capture the same fixed-input trace before and after the extraction. Check that it exercised the intended path (for example, nonzero stream instances, visible chunk meshes or voice starts), then compare the serialized results.
+
 ## Instructions for each task
 
 1. Start in an isolated worktree based on the latest integrated changes. Check the original checkout for unpublished edits to the target. For overlapping edits, defer that row until the current author's version is integrated. Read the root guide and the relevant child guide named there. Locate callers, re-exports, dynamic imports, test fixtures and scripts that read the source path or match its text with `rg`.
@@ -13,89 +19,89 @@ Implementation plan against `709bb40` and the local working tree. Each row is a 
 
 ## 1. Data, rules and regression suites
 
-| File (lines) | Extraction and local acceptance |
-| --- | --- |
-| `src/i18n/i18n.ts` (1766) | Move EN_DICT and ET_DICT into separate locale modules, then split each by UI domain as needed. Extract item and mushroom copy. Keep language state, listeners and lookup fallback in one entry point. Compare key sets and exercise language switching. |
-| `src/game/itemCatalog.ts` (896) | Separate trait and instance types, ordered item definitions by category, packing/weight operations and inventory/equipment queries. Assemble ITEM_CATALOG in its original order. |
-| `src/game/qualityGovernor.ts` (686) | Move profiles and tier/mode parsing together, then hardware detection and initial selection. Keep the sampling history, cooldown and transitions owned by AdaptiveQualityGovernor. |
-| `src/game/gameLogic.test.ts` (605) | Move performance, DPR and governor cases with makePerfSample into a sibling test. Keep interaction and inventory cases discoverable. |
-| `src/game/survivalEngine.test.ts` (1015) | Group existing cases by survival subsystem, including consumption and sleep. Keep clock, inventory and engine creation isolated per test. |
-| `src/world/terrainMath.test.ts` (873) | Group blueprint generation, terrain sampling and water assertions by dependency. Keep seed setup with each group and check independence when files run concurrently. |
-| `src/soundscape/soundscapeEngine.test.ts` (1882) | Extract makeWorld and createTestEngine into a non-test fixture module. Move intact cases into sibling suites for scheduling, playback, reactions, persistence and diagnostics as applicable. Compare test names before and after. |
+| Status | File (baseline lines) | Extraction and local acceptance |
+| --- | --- | --- |
+| Done | `src/i18n/i18n.ts` (1766) | Move EN_DICT and ET_DICT into separate locale modules, then split each by UI domain as needed. Extract item and mushroom copy. Keep language state, listeners and lookup fallback in one entry point. Compare key sets and exercise language switching. |
+| Done | `src/game/itemCatalog.ts` (896) | Separate trait and instance types, ordered item definitions by category, packing/weight operations and inventory/equipment queries. Assemble ITEM_CATALOG in its original order. |
+| Done | `src/game/qualityGovernor.ts` (686) | Move profiles and tier/mode parsing together, then hardware detection and initial selection. Keep the sampling history, cooldown and transitions owned by AdaptiveQualityGovernor. |
+| Done | `src/game/gameLogic.test.ts` (605) | Move performance, DPR and governor cases with makePerfSample into a sibling test. Keep interaction and inventory cases discoverable. |
+| Open | `src/game/survivalEngine.test.ts` (1015) | Group existing cases by survival subsystem, including consumption and sleep. Keep clock, inventory and engine creation isolated per test. |
+| Done | `src/world/terrainMath.test.ts` (873) | Group blueprint generation, terrain sampling and water assertions by dependency. Keep seed setup with each group and check independence when files run concurrently. |
+| Done | `src/soundscape/soundscapeEngine.test.ts` (1882) | Extract makeWorld and createTestEngine into a non-test fixture module. Move intact cases into sibling suites for scheduling, playback, reactions, persistence and diagnostics as applicable. Compare test names before and after. |
 
 ## 2. Soundscape configuration and runtime
 
-| File (lines) | Extraction and local acceptance |
-| --- | --- |
-| `src/soundscape/types.ts` (735) | Split authored definitions, condition/trigger types, world/event context and runtime snapshots into type-only modules. Keep type exports available from the current path. |
-| `src/config/soundscape/sounds.ts` (1695) | Partition the ordered literal by sound family into typed arrays. Compose SOUNDSCAPE_SOUNDS in the same sequence. Compare serialized definitions, asset references and IDs before and after. |
-| `src/soundscape/configSchema.ts` (826) | Separate inheritance/merge, condition validators and section validators. Preserve diagnostic paths, severity, ordering and public normalization result. |
-| `src/soundscape/audioBackend.ts` (1179) | Move backend contracts and mock implementation first. Split web asset loading/cache from voice graph and playback operations. Keep AudioContext and disposal owned by the web backend. |
-| `src/soundscape/scheduler.ts` (734) | Extract condition time-window handling and pending reaction queue operations. Keep trigger ordering, quota counters and clock advancement in RuleScheduler. |
-| `src/soundscape/instanceManager.ts` (1126) | Separate admission/queue decisions, active voice updates and stopped-voice retention. Keep voice IDs, concurrency decisions and backend stop calls coordinated by one manager. |
-| `src/soundscape/soundscapeEngine.ts` (1462) | Extract weather history and context preparation, event processing, snapshot/diagnostic assembly and persistence adapters. Keep one engine tick and initialization/disposal path. Verify event and scheduling order. |
+| Status | File (baseline lines) | Extraction and local acceptance |
+| --- | --- | --- |
+| Done | `src/soundscape/types.ts` (735) | Split authored definitions, condition/trigger types, world/event context and runtime snapshots into type-only modules. Keep type exports available from the current path. |
+| Open | `src/config/soundscape/sounds.ts` (1695) | Partition the ordered literal by sound family into typed arrays. Compose SOUNDSCAPE_SOUNDS in the same sequence. Compare serialized definitions, asset references and IDs before and after. |
+| Done | `src/soundscape/configSchema.ts` (826) | Separate inheritance/merge, condition validators and section validators. Preserve diagnostic paths, severity, ordering and public normalization result. |
+| Done | `src/soundscape/audioBackend.ts` (1179) | Move backend contracts and mock implementation first. Split web asset loading/cache from voice graph and playback operations. Keep AudioContext and disposal owned by the web backend. |
+| Done | `src/soundscape/scheduler.ts` (734) | Extract condition time-window handling and pending reaction queue operations. Keep trigger ordering, quota counters and clock advancement in RuleScheduler. |
+| Done | `src/soundscape/instanceManager.ts` (1126) | Separate admission/queue decisions, active voice updates and stopped-voice retention. Keep voice IDs, concurrency decisions and backend stop calls coordinated by one manager. |
+| Done | `src/soundscape/soundscapeEngine.ts` (1462) | Extract weather history and context preparation, event processing, snapshot/diagnostic assembly and persistence adapters. Keep one engine tick and initialization/disposal path. Verify event and scheduling order. |
 
 ## 3. Soundscape designer
 
-| File (lines) | Extraction and local acceptance |
-| --- | --- |
-| `src/soundscapeDesigner/components/BiomeAndMusicEditors.tsx` (602) | Move BiomeEditor and MusicEditor to sibling components with their current inputs. |
-| `src/soundscapeDesigner/components/WorldRuleEditors.tsx` (1659) | Move BusEditor, MaterialEditor, AcousticEditor, DisturbanceEditor, ReactionEditor and EngineAndToolsEditor to dedicated files. Keep shared option lists where their actual consumers can import them. |
-| `src/soundscapeDesigner/components/ConditionEditor.tsx` (696) | Extract predicate rows and time-window editing helpers. Keep recursion and node updates in ConditionNodeBlock. Verify nested edits and deletion of empty conditions. |
-| `src/soundscapeDesigner/components/SoundEditor.tsx` (1030) | Extract trigger, playback/selection, spatial, quota and concurrency field groups. Keep one selected sound and preserve patch semantics. |
-| `src/soundscapeDesigner/simulationContext.ts` (755) | Separate default simulator state, conversion to WorldContext and sensitivity analysis/context patches. |
-| `src/soundscapeDesigner/components/LiveSimulatorPanel.tsx` (838) | Extract controls for world inputs and quick events, then monitor tabs. Keep the simulation clock and engine subscription at panel level. |
-| `src/soundscapeDesigner/SoundscapeDesignerApp.tsx` (1578) | Move section views, document/config editing and simulator integration incrementally. Retain one source of selection and unsaved draft state. Launch designer, edit a sound, switch sections and exercise live preview. |
+| Status | File (baseline lines) | Extraction and local acceptance |
+| --- | --- | --- |
+| Open | `src/soundscapeDesigner/components/BiomeAndMusicEditors.tsx` (602) | Move BiomeEditor and MusicEditor to sibling components with their current inputs. |
+| Open | `src/soundscapeDesigner/components/WorldRuleEditors.tsx` (1659) | Move BusEditor, MaterialEditor, AcousticEditor, DisturbanceEditor, ReactionEditor and EngineAndToolsEditor to dedicated files. Keep shared option lists where their actual consumers can import them. |
+| Open | `src/soundscapeDesigner/components/ConditionEditor.tsx` (696) | Extract predicate rows and time-window editing helpers. Keep recursion and node updates in ConditionNodeBlock. Verify nested edits and deletion of empty conditions. |
+| Open | `src/soundscapeDesigner/components/SoundEditor.tsx` (1030) | Extract trigger, playback/selection, spatial, quota and concurrency field groups. Keep one selected sound and preserve patch semantics. |
+| Open | `src/soundscapeDesigner/simulationContext.ts` (755) | Separate default simulator state, conversion to WorldContext and sensitivity analysis/context patches. |
+| Open | `src/soundscapeDesigner/components/LiveSimulatorPanel.tsx` (838) | Extract controls for world inputs and quick events, then monitor tabs. Keep the simulation clock and engine subscription at panel level. |
+| Open | `src/soundscapeDesigner/SoundscapeDesignerApp.tsx` (1578) | Move section views, document/config editing and simulator integration incrementally. Retain one source of selection and unsaved draft state. Launch designer, edit a sound, switch sections and exercise live preview. |
 
 ## 4. Terrain and world generation
 
-| File (lines) | Extraction and local acceptance |
-| --- | --- |
-| `src/world/worldBlueprint.ts` (3137) | Extract shared blueprint types and seeded helpers first. Move hill/bog, drainage/stream, settlement/hut and road/track generation in separate commits. Keep original generator call and random draw order in the entry point. Compare serialized output for several fixed seeds to baseline. |
-| `src/world/terrainMath.ts` (1064) | Separate noise/terrain evaluation, road/settlement queries and hydrography sampling. Keep active seed/blueprint in one owner shared by all entry points. Check worker and main-thread imports. |
-| `src/world/terrainChunkManager.ts` (789) | Extract grid index and LOD geometry/cache operations, then window planning. Keep worker result acceptance, mesh ownership and disposal coordinated by the manager. |
-| `src/world/minimapMath.ts` (1331) | Separate heading/projection math, base-map pixels, fog state and rendering. Preserve coordinate transforms and fog persistence format. |
-| `src/world/standingWaterShader.ts` (698) | Move optical profiles/presets and vertex/fragment sources out of material construction. Preserve uniform names and exact shader text. |
-| `src/world/waterSimulation.ts` (785) | Separate field/height shaders and neutral texture/uniform setup. Keep render-target swapping, capability detection and teardown under one simulation controller. |
-| `src/world/streamBuilder.ts` (2015) | Move shader sources, boulder/twig assets, streambed/water mesh construction and instanced decoration batches separately. Keep stream sampling and placement order stable. |
+| Status | File (baseline lines) | Extraction and local acceptance |
+| --- | --- | --- |
+| Done | `src/world/worldBlueprint.ts` (3137) | Extract shared blueprint types and seeded helpers first. Move hill/bog, drainage/stream, settlement/hut and road/track generation in separate commits. Keep original generator call and random draw order in the entry point. Compare serialized output for several fixed seeds to baseline. |
+| Done | `src/world/terrainMath.ts` (1064) | Separate noise/terrain evaluation, road/settlement queries and hydrography sampling. Keep active seed/blueprint in one owner shared by all entry points. Check worker and main-thread imports. |
+| Done | `src/world/terrainChunkManager.ts` (789) | Extract grid index and LOD geometry/cache operations, then window planning. Keep worker result acceptance, mesh ownership and disposal coordinated by the manager. |
+| Done | `src/world/minimapMath.ts` (1331) | Separate heading/projection math, base-map pixels, fog state and rendering. Preserve coordinate transforms and fog persistence format. |
+| Done | `src/world/standingWaterShader.ts` (698) | Move optical profiles/presets and vertex/fragment sources out of material construction. Preserve uniform names and exact shader text. |
+| Done | `src/world/waterSimulation.ts` (785) | Separate field/height shaders and neutral texture/uniform setup. Keep render-target swapping, capability detection and teardown under one simulation controller. |
+| Done | `src/world/streamBuilder.ts` (2015) | Move shader sources, boulder/twig assets, streambed/water mesh construction and instanced decoration batches separately. Keep stream sampling and placement order stable. |
 
 ## 5. Vegetation, props and environment
 
-| File (lines) | Extraction and local acceptance |
-| --- | --- |
-| `src/world/textures/barkAndFoliageTextures.ts` (1471) | Split bark texture creation from foliage card generation, then extract individual texture painters if either group exceeds the cap. Retain canvas sizes and random draws. |
-| `src/world/botanicalGeometry.ts` (1693) | Extract tube/trunk primitives, pine geometry, spruce and sapling geometry, and boulder geometry. Preserve scratch-vector ownership and seeded branching. |
-| `src/world/vegetation/vegetationChunkBaker.ts` (624) | Extract record baking and quadrant partitioning. Keep instance order, transforms and collider alignment unchanged. |
-| `src/world/foliageFactory.ts` (1930) | Extract instanced layer construction, grass carpet updates, slab upload/culling and dynamic prop/deadfall handling, in that order. Keep shared meshes, caches and disposal with explicit owners. Exercise chunk transitions. |
-| `src/world/props/buildingsAndWells.ts` (1242) | Extract road/fence gate layout, fence placement, building construction and wells. Keep generated collider and interaction registration paired with the visual that creates it. |
-| `src/world/props/campfiresAndTents.ts` (901) | Move createCampfiresSystem and createTentsSystem with their corresponding types into distinct modules. Verify cover, entry and hearth interactions. |
-| `src/world/props/dynamicPropsBuilder.ts` (715) | Extract house lantern placement and related spawn routines by prop family. Preserve registration order and shared physics references. |
-| `src/world/props/mushroomBuilder.ts` (821) | Separate species visuals, placement and interaction registration. Preserve seeded distribution and edible/poisonous IDs. |
-| `src/world/architectureAndProps.ts` (699) | Extract OBB transform/collision helpers, then related construction/registration stages from buildArchitectureAndProps. Keep one composition entry point. |
-| `src/world/campfireFire.ts` (1088) | Move flame geometry, shader materials and spark/burst simulation into separate files. Preserve log catch/glow timing and GPU cleanup. |
-| `src/world/weatherAndSky.ts` (1072) | Move sky dome, shafts, stars and precipitation builders out of the system. Keep time progression and weather transitions centralized. |
-| `src/world/soundEngine.ts` (1274) | Separate ambient profile calculations, spatial voice scheduling and playback graph setup. Preserve gain scheduling and maximum simultaneous voices. |
+| Status | File (baseline lines) | Extraction and local acceptance |
+| --- | --- | --- |
+| Done | `src/world/textures/barkAndFoliageTextures.ts` (1471) | Split bark texture creation from foliage card generation, then extract individual texture painters if either group exceeds the cap. Retain canvas sizes and random draws. |
+| Done | `src/world/botanicalGeometry.ts` (1693) | Extract tube/trunk primitives, pine geometry, spruce and sapling geometry, and boulder geometry. Preserve scratch-vector ownership and seeded branching. |
+| Open | `src/world/vegetation/vegetationChunkBaker.ts` (624) | Extract record baking and quadrant partitioning. Keep instance order, transforms and collider alignment unchanged. |
+| Done | `src/world/foliageFactory.ts` (1930) | Extract instanced layer construction, grass carpet updates, slab upload/culling and dynamic prop/deadfall handling, in that order. Keep shared meshes, caches and disposal with explicit owners. Exercise chunk transitions. |
+| Open | `src/world/props/buildingsAndWells.ts` (1242) | Extract road/fence gate layout, fence placement, building construction and wells. Keep generated collider and interaction registration paired with the visual that creates it. |
+| Open | `src/world/props/campfiresAndTents.ts` (901) | Move createCampfiresSystem and createTentsSystem with their corresponding types into distinct modules. Verify cover, entry and hearth interactions. |
+| Open | `src/world/props/dynamicPropsBuilder.ts` (715) | Extract house lantern placement and related spawn routines by prop family. Preserve registration order and shared physics references. |
+| Open | `src/world/props/mushroomBuilder.ts` (821) | Separate species visuals, placement and interaction registration. Preserve seeded distribution and edible/poisonous IDs. |
+| Open | `src/world/architectureAndProps.ts` (699) | Extract OBB transform/collision helpers, then related construction/registration stages from buildArchitectureAndProps. Keep one composition entry point. |
+| Open | `src/world/campfireFire.ts` (1088) | Move flame geometry, shader materials and spark/burst simulation into separate files. Preserve log catch/glow timing and GPU cleanup. |
+| Open | `src/world/weatherAndSky.ts` (1072) | Move sky dome, shafts, stars and precipitation builders out of the system. Keep time progression and weather transitions centralized. |
+| Done | `src/world/soundEngine.ts` (1274) | Separate ambient profile calculations, spatial voice scheduling and playback graph setup. Preserve gain scheduling and maximum simultaneous voices. |
 
 ## 6. Player runtime and React composition
 
-| File (lines) | Extraction and local acceptance |
-| --- | --- |
-| `src/components/runtime/worldActionsBuilder.ts` (739) | Separate world action construction from interaction handler construction. Keep sleep session state shared by the same actions. |
-| `src/components/runtime/interactionController.ts` (909) | Extract action labels and target resolution first, then interaction dispatch by target kind. Preserve raycast precedence, range and prompts. |
-| `src/components/runtime/playerController.ts` (906) | Extract movement/locomotion and carried-object transforms. Preserve frame order, collision scratch buffers and replay input. |
-| `src/components/runtime/debugController.ts` (1468) | Move API/dependency types, inspection math, performance sampling and command groups out of the controller. Check debug API keys and replay controls. |
-| `src/components/BackpackStatusDrawer.tsx` (944) | Extract wheel layout/slots, vitals and item details. Keep selection, focus and drawer dismissal at the same mounted level. |
-| `src/components/SoundscapeDiagnosticsOverlay.tsx` (840) | Move diagnostic tab bodies and test-event controls to sibling components. Keep polling/subscription lifecycle in the overlay. |
-| `src/components/DebugConsoleOverlay.tsx` (1594) | Move spawn catalog, graph rendering and individual debug tabs. Preserve command dispatch, keyboard focus and tab state. |
-| `src/components/MetsavaikusWorld.tsx` (2388) | Work inside the mount effect in small stages. Extract resource/controller creation, listener bindings with matching teardown, then frame stages called in their original order. Keep a single animation-loop owner and current-prop refs. Test mount, play, leave and re-enter for duplicate listeners or loops. |
-| `src/App.tsx` (1134) | Extract persisted setting readers, grouped overlay rendering and phase-specific views. Keep lazy import boundaries, preload timing and world mount identity. Exercise both entry screens and return to menu. |
+| Status | File (baseline lines) | Extraction and local acceptance |
+| --- | --- | --- |
+| Open | `src/components/runtime/worldActionsBuilder.ts` (739) | Separate world action construction from interaction handler construction. Keep sleep session state shared by the same actions. |
+| Open | `src/components/runtime/interactionController.ts` (909) | Extract action labels and target resolution first, then interaction dispatch by target kind. Preserve raycast precedence, range and prompts. |
+| Open | `src/components/runtime/playerController.ts` (906) | Extract movement/locomotion and carried-object transforms. Preserve frame order, collision scratch buffers and replay input. |
+| Open | `src/components/runtime/debugController.ts` (1468) | Move API/dependency types, inspection math, performance sampling and command groups out of the controller. Check debug API keys and replay controls. |
+| Open | `src/components/BackpackStatusDrawer.tsx` (944) | Extract wheel layout/slots, vitals and item details. Keep selection, focus and drawer dismissal at the same mounted level. |
+| Open | `src/components/SoundscapeDiagnosticsOverlay.tsx` (840) | Move diagnostic tab bodies and test-event controls to sibling components. Keep polling/subscription lifecycle in the overlay. |
+| Open | `src/components/DebugConsoleOverlay.tsx` (1594) | Move spawn catalog, graph rendering and individual debug tabs. Preserve command dispatch, keyboard focus and tab state. |
+| Open | `src/components/MetsavaikusWorld.tsx` (2388) | Work inside the mount effect in small stages. Extract resource/controller creation, listener bindings with matching teardown, then frame stages called in their original order. Keep a single animation-loop owner and current-prop refs. Test mount, play, leave and re-enter for duplicate listeners or loops. |
+| Open | `src/App.tsx` (1134) | Extract persisted setting readers, grouped overlay rendering and phase-specific views. Keep lazy import boundaries, preload timing and world mount identity. Exercise both entry screens and return to menu. |
 
 ## 7. Documentation and standalone public demo
 
-| File (lines) | Extraction and local acceptance |
-| --- | --- |
-| `docs/soundscape-spec.md` (627) | Keep the original path as an index. Move complete numbered sections into linked chapters for definitions/config, runtime behavior and operations/verification. Preserve wording and numbering. Search for inbound section-anchor links and update them or retain working anchors. |
-| `public/assets/aistudio/index_2b99fa0b.htm` (1874) | Keep this public URL and its import map. Move CSS to a sibling stylesheet. Extract the inline module into sibling ES modules for terrain, villages, interactive props, vegetation, weather and player physics. Keep initialization and animation order in a short entry module. Open the original URL through the production preview and verify controls, scenery and imports. |
+| Status | File (baseline lines) | Extraction and local acceptance |
+| --- | --- | --- |
+| Open | `docs/soundscape-spec.md` (627) | Keep the original path as an index. Move complete numbered sections into linked chapters for definitions/config, runtime behavior and operations/verification. Preserve wording and numbering. Search for inbound section-anchor links and update them or retain working anchors. |
+| Open | `public/assets/aistudio/index_2b99fa0b.htm` (1874) | Keep this public URL and its import map. Move CSS to a sibling stylesheet. Extract the inline module into sibling ES modules for terrain, villages, interactive props, vegetation, weather and player physics. Keep initialization and animation order in a short entry module. Open the original URL through the production preview and verify controls, scenery and imports. |
 
 ## Package-manager files
 
