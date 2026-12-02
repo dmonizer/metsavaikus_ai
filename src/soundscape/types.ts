@@ -1,3 +1,5 @@
+import type { ConditionNode } from './types/conditions';
+
 import type {
   BiomeId,
   FeatureType,
@@ -7,15 +9,24 @@ import type {
   SurfaceMaterial,
   WeatherType,
 } from './types/domain';
+
 import type {
   BusId,
   ClockDomain,
   DistanceInput,
   DurationInput,
   RangeInput,
-  TimeWindowDef,
   Vector3,
 } from './types/primitives';
+
+import type {
+  LimitsDef,
+  QuotaPeriod,
+  QuotaScope,
+  ScheduleDef,
+  TriggerDef,
+  TriggerType,
+} from './types/triggers';
 
 export type {
   BusId,
@@ -37,46 +48,22 @@ export type {
   WeatherType,
 } from './types/domain';
 
-export type ComparisonOp = {
-  eq?: unknown;
-  ne?: unknown;
-  gt?: number;
-  gte?: number;
-  lt?: number;
-  lte?: number;
-  in?: unknown[];
-  not_in?: unknown[];
-  between?: [number, number];
-  within?: DurationInput;
-};
+export type {
+  ComparisonOp,
+  ConditionNode,
+  ConditionObject,
+  DistanceToFeatureCondition,
+  TimeConditionDef,
+} from './types/conditions';
 
-export interface DistanceToFeatureCondition {
-  type: FeatureType;
-  gt?: DistanceInput;
-  gte?: DistanceInput;
-  lt?: DistanceInput;
-  lte?: DistanceInput;
-}
-
-export interface TimeConditionDef {
-  from?: string;
-  to?: string;
-  windows?: Array<[string, string] | TimeWindowDef>;
-}
-
-export interface ConditionObject {
-  all?: ConditionNode[];
-  any?: ConditionNode[];
-  not?: ConditionNode;
-  time?: TimeConditionDef;
-  custom?: { name: string; params?: Record<string, unknown> };
-  durationMs?: DurationInput;
-  hysteresisMs?: DurationInput;
-  // Arbitrary context path lookups (e.g. "weather.type", "listener.biome", "source.structure.has_roof")
-  [path: string]: unknown;
-}
-
-export type ConditionNode = ConditionObject;
+export type {
+  LimitsDef,
+  QuotaPeriod,
+  QuotaScope,
+  ScheduleDef,
+  TriggerDef,
+  TriggerType,
+} from './types/triggers';
 
 export interface DuckingRule {
   targetBus: BusId;
@@ -182,49 +169,6 @@ export interface SpatialConfig {
   elevationOffsetM?: RangeInput;
   onFeature?: FeatureType;
   attachTo?: string;
-}
-
-export type TriggerType =
-  | 'event'
-  | 'scheduled'
-  | 'stochastic'
-  | 'continuous'
-  | 'repeating'
-  | 'state_driven';
-
-export interface TriggerDef {
-  type: TriggerType;
-  event?: string;
-  events?: string[];
-}
-
-export type QuotaScope = 'global' | 'player' | 'region' | 'biome' | 'emitter' | 'entity';
-export type QuotaPeriod = 'day' | 'night' | 'window' | 'rolling' | 'all_time';
-
-export interface ScheduleDef {
-  occurrencesPerWindow?: [number, number];
-  interval?: [DurationInput, DurationInput];
-  ratePerMinute?: number;
-  probabilityPerAttempt?: number;
-  initialDelay?: DurationInput;
-  clock?: ClockDomain;
-  quotaScope?: QuotaScope;
-  quotaPeriod?: QuotaPeriod;
-  quotaGroup?: string;
-  minInterval?: DurationInput;
-  maxOccurrences?: number;
-  missedOccurrence?: 'skip' | 'play_latest';
-  windowProbability?: number;
-}
-
-export interface LimitsDef {
-  quotaPeriod?: QuotaPeriod;
-  quotaGroup?: string;
-  maxOccurrences?: number;
-  minInterval?: DurationInput;
-  cooldown?: DurationInput;
-  scope?: QuotaScope;
-  clock?: ClockDomain;
 }
 
 export interface SoundDefinition {
