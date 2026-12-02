@@ -17,18 +17,17 @@ export interface WaterSimPassUniformArrays {
   obstacleVelocities: THREE.Vector4[];
 }
 
-export interface FieldPassUniformOptions extends WaterSimPassUniformArrays {
+export interface FieldPassUniformOptions {
   span: number;
   baseFlowTexture: THREE.Texture;
+  vectors: WaterSimPassUniformArrays;
 }
 
 export interface HeightPassUniformOptions {
   span: number;
   cellSize: number;
   waveSpeed: number;
-  impulses: THREE.Vector4[];
-  obstacles: THREE.Vector4[];
-  obstacleVelocities: THREE.Vector4[];
+  vectors: WaterSimPassUniformArrays;
 }
 
 export const DEFAULT_WATER_SIM_SPAN = 16;
@@ -73,11 +72,11 @@ export function createFieldPassUniforms(
     uHasBaseFlow: { value: 0 },
     uBaseFlowTex: { value: options.baseFlowTexture },
     uImpulseCount: { value: 0 },
-    uImpulses: { value: options.impulses },
-    uImpulseExtra: { value: options.impulseExtra },
+    uImpulses: { value: options.vectors.impulses },
+    uImpulseExtra: { value: options.vectors.impulseExtra },
     uObstacleCount: { value: 0 },
-    uObstacles: { value: options.obstacles },
-    uObstacleVel: { value: options.obstacleVelocities },
+    uObstacles: { value: options.vectors.obstacles },
+    uObstacleVel: { value: options.vectors.obstacleVelocities },
   };
 }
 
@@ -95,9 +94,9 @@ export function createHeightPassUniforms(
     uDamping: { value: WATER_SIM_HEIGHT_DAMPING },
     uHasBaseFlow: { value: 0 },
     uImpulseCount: { value: 0 },
-    uImpulses: { value: options.impulses },
+    uImpulses: { value: options.vectors.impulses },
     uObstacleCount: { value: 0 },
-    uObstacles: { value: options.obstacles },
-    uObstacleVel: { value: options.obstacleVelocities },
+    uObstacles: { value: options.vectors.obstacles },
+    uObstacleVel: { value: options.vectors.obstacleVelocities },
   };
 }

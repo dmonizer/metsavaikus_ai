@@ -24,8 +24,13 @@ import {
   createHeightPassUniforms,
   createNeutralWaterSimTexture,
   createWaterSimSharedUniforms,
+  type WaterSimPassUniformArrays,
   type WaterSimSharedUniforms,
 } from './waterSimulation/uniformSetup';
+import {
+  writeImpulseUniformVectors,
+  writeObstacleUniformVectors,
+} from './waterSimulation/passUniformVectors';
 
 export type { WaterSimSharedUniforms } from './waterSimulation/uniformSetup';
 
@@ -142,22 +147,12 @@ export function createWaterSimulation(
   const impulseBuf = createPackedImpulseBuffer();
   const obstacleBuf = createPackedObstacleBuffer();
   const obstacleScratchDistSq = new Float32Array(MAX_DYNAMIC_OBSTACLES);
-  const impulseVecs: THREE.Vector4[] = Array.from(
-    { length: MAX_IMPULSES_PER_STEP },
-    () => new THREE.Vector4()
-  );
-  const impulseExtraVecs: THREE.Vector4[] = Array.from(
-    { length: MAX_IMPULSES_PER_STEP },
-    () => new THREE.Vector4()
-  );
-  const obstacleVecs: THREE.Vector4[] = Array.from(
-    { length: MAX_DYNAMIC_OBSTACLES },
-    () => new THREE.Vector4()
-  );
-  const obstacleVelVecs: THREE.Vector4[] = Array.from(
-    { length: MAX_DYNAMIC_OBSTACLES },
-    () => new THREE.Vector4()
-  );
+  const passVectors: WaterSimPassUniformArrays = {
+    impulses: Array.from({ length: MAX_IMPULSES_PER_STEP }, () => new THREE.Vector4()),
+    impulseExtra: Array.from({ length: MAX_IMPULSES_PER_STEP }, () => new THREE.Vector4()),
+    obstacles: Array.from({ length: MAX_DYNAMIC_OBSTACLES }, () => new THREE.Vector4()),
+    obstacleVelocities: Array.from({ length: MAX_DYNAMIC_OBSTACLES }, () => new THREE.Vector4()),
+  };
 
   let dynamicObstacles: readonly WaterObstacle[] = [];
   let testObstacle: WaterObstacle | null = null;
@@ -215,10 +210,7 @@ export function createWaterSimulation(
       createFieldPassUniforms({
         span: config.span,
         baseFlowTexture: baseFlowTex,
-        impulses: impulseVecs,
-        impulseExtra: impulseExtraVecs,
-        obstacles: obstacleVecs,
-        obstacleVelocities: obstacleVelVecs,
+        vectors: passVectors,
       })
     );
 
@@ -228,9 +220,7 @@ export function createWaterSimulation(
         span: config.span,
         cellSize: config.cellSize,
         waveSpeed: cflSpeed,
-        impulses: impulseVecs,
-        obstacles: obstacleVecs,
-        obstacleVelocities: obstacleVelVecs,
+        vectors: passVectors,
       })
     );
 
@@ -251,70 +241,6 @@ export function createWaterSimulation(
     uniforms.uWaterSimHeight.value = compute.getCurrentRenderTarget(hVar).texture;
     uniforms.uWaterSimField.value = compute.getCurrentRenderTarget(fVar).texture;
     uniforms.uWaterSimEnabled.value = 1;
-  }
-
-  function syncImpulseUniforms(): void {
-    const count = impulseBuf.count;
-    for (let i = 0; i < count; i++) {
-      const off = i * 4;
-      impulseVecs[i].set(
-        impulseBuf.data[off],
-        impulseBuf.data[off + 1],
-        impulseBuf.data[off + 2],
-        impulseBuf.data[off + 3]
-      );
-      impulseExtraVecs[i].set(
-        impulseBuf.extra[off],
-        impulseBuf.extra[off + 1],
-        impulseBuf.extra[off + 2],
-        impulseBuf.extra[off + 3]
-      );
-    }
-    if (fieldVar && heightVar) {
-      fieldVar.material.uniforms.uImpulseCount.value = count;
-      heightVar.material.uniforms.uImpulseCount.value = count;
-    }
-  }
-
-  function syncObstacleUniforms(focusX: number, focusZ: number): void {
-    combinedObstacles.length = 0;
-    for (let i = 0; i < dynamicObstacles.length; i++) {
-      combinedObstacles.push(dynamicObstacles[i]);
-    }
-    if (testObstacle) {
-      combinedObstacles.push(testObstacle);
-    }
-
-    const maxDist = activeConfig.span * 0.72;
-    const count = packNearestObstacles(
-      obstacleBuf,
-      combinedObstacles,
-      focusX,
-      focusZ,
-      maxDist,
-      obstacleScratchDistSq
-    );
-    lastObstacleCount = count;
-
-    for (let i = 0; i < count; i++) {
-      const off = i * 4;
-      obstacleVecs[i].set(
-        obstacleBuf.data[off],
-        obstacleBuf.data[off + 1],
-        obstacleBuf.data[off + 2],
-        obstacleBuf.data[off + 3]
-      );
-      obstacleVelVecs[i].set(
-        obstacleBuf.vel[off],
-        obstacleBuf.vel[off + 1],
-        obstacleBuf.vel[off + 2],
-        obstacleBuf.vel[off + 3]
-      );
-    }
-    if (fieldVar && heightVar) {
-      fieldVar.material.uniforms.uObstacleCount.value = count;
-      heightVar.material.uniforms.uObstacleCount.value = count;
-    }
   }
 
   rebuildCompute(activeConfig);
@@ -452,9 +378,30 @@ export function createWaterSimulation(
       uniforms.uWaterSimSpan.value = activeConfig.span;
 
       const invRes = 1 / activeConfig.resolution;
-      syncObstacleUniforms(focusX, focusZ);
+      combinedObstacles.length = 0;
+      for (let i = 0; i < dynamicObstacles.length; i++) {
+        combinedObstacles.push(dynamicObstacles[i]);
+      }
+      if (testObstacle) {
+        combinedObstacles.push(testObstacle);
+      }
+      lastObstacleCount = writeObstacleUniformVectors(
+        obstacleBuf,
+        combinedObstacles,
+        passVectors,
+        focusX,
+        focusZ,
+        activeConfig.span * 0.72,
+        obstacleScratchDistSq
+      );
       lastImpulseCount = impulseBuf.count;
-      syncImpulseUniforms();
+      writeImpulseUniformVectors(impulseBuf, passVectors);
+      if (fieldVar && heightVar) {
+        fieldVar.material.uniforms.uObstacleCount.value = lastObstacleCount;
+        heightVar.material.uniforms.uObstacleCount.value = lastObstacleCount;
+        fieldVar.material.uniforms.uImpulseCount.value = lastImpulseCount;
+        heightVar.material.uniforms.uImpulseCount.value = lastImpulseCount;
+      }
 
       const prevTarget = renderer.getRenderTarget();
       const prevAutoClear = renderer.autoClear;
