@@ -241,6 +241,7 @@ function resolveAcousticUpdate(
     };
   }
 
+  const bypassBusEnvironmental = context.mixer.bypassesEnvironmentalAttenuation(voice.sound.bus);
   const occlusionFactor =
     voice.sound.spatial.occlusion && voice.position && context.spatialQuery?.computeOcclusionFactor
       ? context.spatialQuery.computeOcclusionFactor(context.world.listener.position, voice.position)
@@ -251,7 +252,7 @@ function resolveAcousticUpdate(
     spatialMode: voice.sound.spatial.mode,
     environmentalAcoustics: voice.sound.spatial.environmentalAcoustics ?? true,
     occlusionEnabled: voice.sound.spatial.occlusion ?? false,
-    bypassBusEnvironmental: context.mixer.bypassesEnvironmentalAttenuation(voice.sound.bus),
+    bypassBusEnvironmental,
     sourceInsideSameStructure: voice.sourceInsideSameStructure,
     sourceStructureId: voice.sourceStructureId,
     listenerStructureId: context.world.structure.id,

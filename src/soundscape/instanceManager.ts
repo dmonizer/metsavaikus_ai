@@ -1,4 +1,4 @@
-import { parseDistanceM, parseDurationMs, SeededRng } from './clocks';
+import type { SeededRng } from './clocks';
 import type { AcousticEnvironmentManager } from './acoustics';
 import type { AudioBackend } from './audioBackend';
 import type { DisturbanceManager } from './disturbanceManager';
@@ -190,7 +190,6 @@ export class InstanceManager {
         : 'finish');
 
     if (policy === 'finish') {
-      // Allow current transient playback to finish naturally!
       if (inst.loopCountTarget === 'infinite') {
         inst.loopCountTarget = inst.loopsCompleted + 1;
       }
@@ -209,7 +208,6 @@ export class InstanceManager {
       this.disposeInstance(inst, backend);
       return;
     }
-    // fade_out / crossfade
     inst.state = 'stopping';
     inst.targetEnvelopeGain = 0;
     inst.stoppingStartedAtRealMs = nowRealMs;
