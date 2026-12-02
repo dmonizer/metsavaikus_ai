@@ -17,33 +17,13 @@ import {
 } from './roadStyles';
 import { ComputeEngine } from './wasmCompute';
 import {
-  buildTerrainChunk, LOD_SEGS, SHORE_LOD0_SEGS, type TerrainLod, type TerrainChunkData,
+  buildTerrainChunk, type TerrainLod, type TerrainChunkData,
 } from './terrainChunkGeometry';
 import { TerrainChunkPrefetch, type PrefetchJob } from './terrainChunkPrefetch';
+import { TerrainChunkIndices } from './terrainChunkManager/gridIndices';
 
 const MAX_GEO_CACHE = 420;
 const TERRAIN_LODS = [0, 1, 2] as const;
-
-function buildGridIndices(segs: number): Uint16Array {
-  const dim = segs + 1;
-  const indices = new Uint16Array(segs * segs * 6);
-  let ptr = 0;
-  for (let iz = 0; iz < segs; iz++) {
-    for (let ix = 0; ix < segs; ix++) {
-      const a = iz * dim + ix;
-      const b = a + 1;
-      const c = a + dim;
-      const d = c + 1;
-      indices[ptr++] = a;
-      indices[ptr++] = c;
-      indices[ptr++] = b;
-      indices[ptr++] = b;
-      indices[ptr++] = c;
-      indices[ptr++] = d;
-    }
-  }
-  return indices;
-}
 
 export interface ChunkVisibilityStats {
   visibleChunks: number;
@@ -67,8 +47,7 @@ export class TerrainChunkManager {
   readonly activeSlots: ActiveChunkSlot[] = [];
 
   private readonly meshes: THREE.Mesh[] = [];
-  private readonly sharedIndices: THREE.BufferAttribute[];
-  private readonly shoreIndices: THREE.BufferAttribute;
+  private readonly indices: TerrainChunkIndices;
   private readonly material: THREE.MeshStandardMaterial;
   private readonly compute: ComputeEngine;
   private readonly frustum = new THREE.Frustum();
@@ -122,10 +101,7 @@ export class TerrainChunkManager {
     }
   ) {
     this.compute = compute;
-    this.sharedIndices = LOD_SEGS.map(
-      (s) => new THREE.BufferAttribute(buildGridIndices(s), 1)
-    );
-    this.shoreIndices = new THREE.BufferAttribute(buildGridIndices(SHORE_LOD0_SEGS), 1);
+    this.indices = new TerrainChunkIndices();
 
     this.fallbackShoreDepthTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
     this.fallbackShoreDepthTex.minFilter = THREE.LinearFilter;
@@ -461,7 +437,7 @@ export class TerrainChunkManager {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geo.setAttribute('aSplat', new THREE.BufferAttribute(splats, 4));
-    geo.setIndex(segs === SHORE_LOD0_SEGS ? this.shoreIndices : this.sharedIndices[lod]);
+    geo.setIndex(this.indices.forChunk(segs, lod));
     geo.computeBoundingSphere();
 
     this.geoCache.set(key, geo);
