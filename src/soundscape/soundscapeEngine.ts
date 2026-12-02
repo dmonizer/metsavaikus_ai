@@ -2,12 +2,7 @@ import { AcousticEnvironmentManager } from './acoustics';
 import type { AudioBackend } from './audioBackend';
 import { Clock, parseDurationMs, SeededRng, SystemRealClock } from './clocks';
 import { ConditionEvaluator, type CustomConditionEvaluator } from './conditionEvaluator';
-import {
-  hasValidationErrors,
-  normalizeAndValidateConfig,
-  type NormalizedSoundscapeConfig,
-  parseAndValidateConfigJson,
-} from './configSchema';
+import { normalizeAndValidateConfig, type NormalizedSoundscapeConfig } from './configSchema';
 import { DisturbanceManager } from './disturbanceManager';
 import { SimulationEventBus, type EmitEventInput } from './eventBus';
 import { InstanceManager } from './instanceManager';
@@ -25,6 +20,13 @@ import {
   restorePersistedState,
 } from './soundscapeEngine/persistence';
 import type { PlaySoundRequest } from './soundscapeEngine/playSoundRequest';
+import {
+  applyReloadedConfig,
+  prepareConfigReload,
+  prepareConfigReloadFromJson,
+  type ConfigReloadResult,
+  type PreparedConfigReload,
+} from './soundscapeEngine/configReload';
 import { prepareWorldContext } from './soundscapeEngine/contextPreparation';
 import { syncContinuousAndBiomeLayers } from './soundscapeEngine/continuousLayers';
 import {
@@ -356,69 +358,37 @@ export class SoundscapeEngine {
    * Safe configuration hot-reload: validates first, preserves unaffected active voices,
    * quotas, cooldowns, disturbances, and weather history; rolls back cleanly on error.
    */
-  reloadConfigFromJson(jsonText: string): {
-    ok: boolean;
-    issues: ValidationIssue[];
-    diffSummary?: string;
-  } {
-    const parsed = parseAndValidateConfigJson(jsonText);
-    if (!parsed.ok) {
-      this.lastValidationIssues = parsed.issues;
-      return { ok: false, issues: parsed.issues };
-    }
-    return this.applyNormalizedConfig(parsed.normalized);
+  reloadConfigFromJson(jsonText: string): ConfigReloadResult {
+    return this.finishConfigReload(prepareConfigReloadFromJson(jsonText));
   }
 
-  reloadConfig(newConfig: SoundscapeConfig): {
-    ok: boolean;
-    issues: ValidationIssue[];
-    diffSummary?: string;
-  } {
-    const norm = normalizeAndValidateConfig(newConfig);
-    if (hasValidationErrors(norm.issues)) {
-      this.lastValidationIssues = norm.issues;
-      return { ok: false, issues: norm.issues };
-    }
-    return this.applyNormalizedConfig(norm);
+  reloadConfig(newConfig: SoundscapeConfig): ConfigReloadResult {
+    return this.finishConfigReload(prepareConfigReload(newConfig));
   }
 
-  private applyNormalizedConfig(next: NormalizedSoundscapeConfig): {
-    ok: boolean;
-    issues: ValidationIssue[];
-    diffSummary: string;
-  } {
-    const prevSounds = this.normalized.soundMap;
+  private finishConfigReload(prepared: PreparedConfigReload): ConfigReloadResult {
+    if (!prepared.ok) {
+      this.lastValidationIssues = prepared.issues;
+      return { ok: false, issues: prepared.issues };
+    }
+    return this.applyNormalizedConfig(prepared.normalized);
+  }
+
+  private applyNormalizedConfig(next: NormalizedSoundscapeConfig): ConfigReloadResult {
+    const previousSounds = this.normalized.soundMap;
     this.normalized = next;
     this.lastValidationIssues = [...next.issues];
-
-    this.mixer.loadDefinitions(next.resolved.buses, false);
-    this.acoustics.updateProfiles(next.resolved.acoustics);
-    this.disturbances.updateProfiles(next.resolved.disturbances);
-    this.backend.preloadAssets(next.resolved.assets);
-    this.backend.setMasterLimiter(next.resolved.engine.masterLimiterEnabled);
-
-    // Stop active voices whose sound definition was removed or changed bus; preserve unaffected voices!
-    let updatedCount = 0;
-    let removedCount = 0;
-    for (const inst of this.instances.getInstances()) {
-      const nextSound = next.soundMap.get(inst.sound.id);
-      if (!nextSound) {
-        this.instances.disposeInstance(inst, this.backend);
-        removedCount++;
-      } else {
-        const old = prevSounds.get(inst.sound.id);
-        if (JSON.stringify(old) !== JSON.stringify(nextSound)) {
-          inst.sound = nextSound;
-          updatedCount++;
-        }
-      }
-    }
-
-    return {
-      ok: true,
-      issues: next.issues,
-      diffSummary: `Reloaded config (${next.resolved.sounds.length} sounds, ${updatedCount} updated, ${removedCount} removed; preserved active voices, quotas & disturbances)`,
-    };
+    return applyReloadedConfig(
+      {
+        mixer: this.mixer,
+        acoustics: this.acoustics,
+        disturbances: this.disturbances,
+        backend: this.backend,
+        instances: this.instances,
+      },
+      previousSounds,
+      next
+    );
   }
 
   auditionSound(soundId: string, worldOverride?: WorldContext): boolean {
