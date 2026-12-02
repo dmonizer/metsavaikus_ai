@@ -18,15 +18,16 @@ import {
   type WaterSimTierConfig,
 } from './waterSimulationMath';
 import { WATER_SIM_FIELD_SHADER, WATER_SIM_HEIGHT_SHADER } from './waterSimulation/shaderSources';
+import {
+  DEFAULT_WATER_SIM_SPAN,
+  createFieldPassUniforms,
+  createHeightPassUniforms,
+  createNeutralWaterSimTexture,
+  createWaterSimSharedUniforms,
+  type WaterSimSharedUniforms,
+} from './waterSimulation/uniformSetup';
 
-export interface WaterSimSharedUniforms {
-  uWaterSimHeight: { value: THREE.Texture };
-  uWaterSimField: { value: THREE.Texture };
-  uWaterSimOrigin: { value: THREE.Vector2 };
-  uWaterSimSpan: { value: number };
-  uWaterSimEnabled: { value: number };
-  uWaterSimHasFlow: { value: number };
-}
+export type { WaterSimSharedUniforms } from './waterSimulation/uniformSetup';
 
 export interface WaterSimStatus {
   enabled: boolean;
@@ -68,16 +69,6 @@ export interface WaterSimulationController {
   dispose: () => void;
 }
 
-function createNeutralTexture(): THREE.DataTexture {
-  const tex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 /**
  * Pure CPU-safe neutral uniforms for callers/tests without a WebGLRenderer.
  */
@@ -85,16 +76,9 @@ export function createNeutralWaterSimUniforms(): {
   uniforms: WaterSimSharedUniforms;
   dispose: () => void;
 } {
-  const neutral = createNeutralTexture();
+  const neutral = createNeutralWaterSimTexture();
   return {
-    uniforms: {
-      uWaterSimHeight: { value: neutral },
-      uWaterSimField: { value: neutral },
-      uWaterSimOrigin: { value: new THREE.Vector2(0, 0) },
-      uWaterSimSpan: { value: 16 },
-      uWaterSimEnabled: { value: 0 },
-      uWaterSimHasFlow: { value: 0 },
-    },
+    uniforms: createWaterSimSharedUniforms(neutral),
     dispose: () => neutral.dispose(),
   };
 }
@@ -128,15 +112,8 @@ export function createWaterSimulation(
   const floatType = detectRenderableFloatType(renderer);
   const gpuSupported = floatType !== null;
 
-  const neutralTex = createNeutralTexture();
-  const uniforms: WaterSimSharedUniforms = {
-    uWaterSimHeight: { value: neutralTex },
-    uWaterSimField: { value: neutralTex },
-    uWaterSimOrigin: { value: new THREE.Vector2(0, 0) },
-    uWaterSimSpan: { value: 16 },
-    uWaterSimEnabled: { value: 0 },
-    uWaterSimHasFlow: { value: 0 },
-  };
+  const neutralTex = createNeutralWaterSimTexture();
+  const uniforms = createWaterSimSharedUniforms(neutralTex);
 
   let currentTier: QualityTier = options.initialTier;
   let userEnabled = true;
@@ -233,38 +210,29 @@ export function createWaterSimulation(
 
     const { speed: cflSpeed } = clampWaveSpeedForCfl(1.65, config.cellSize, WATER_SIM_FIXED_DT);
 
-    Object.assign(fVar.material.uniforms, {
-      uOrigin: { value: new THREE.Vector2(0, 0) },
-      uSpan: { value: config.span },
-      uShiftUv: { value: new THREE.Vector2(0, 0) },
-      uResetAll: { value: 1 },
-      uDt: { value: WATER_SIM_FIXED_DT },
-      uHasBaseFlow: { value: 0 },
-      uBaseFlowTex: { value: baseFlowTex },
-      uImpulseCount: { value: 0 },
-      uImpulses: { value: impulseVecs },
-      uImpulseExtra: { value: impulseExtraVecs },
-      uObstacleCount: { value: 0 },
-      uObstacles: { value: obstacleVecs },
-      uObstacleVel: { value: obstacleVelVecs },
-    });
+    Object.assign(
+      fVar.material.uniforms,
+      createFieldPassUniforms({
+        span: config.span,
+        baseFlowTexture: baseFlowTex,
+        impulses: impulseVecs,
+        impulseExtra: impulseExtraVecs,
+        obstacles: obstacleVecs,
+        obstacleVelocities: obstacleVelVecs,
+      })
+    );
 
-    Object.assign(hVar.material.uniforms, {
-      uOrigin: { value: new THREE.Vector2(0, 0) },
-      uSpan: { value: config.span },
-      uCellSize: { value: config.cellSize },
-      uShiftUv: { value: new THREE.Vector2(0, 0) },
-      uResetAll: { value: 1 },
-      uDt: { value: WATER_SIM_FIXED_DT },
-      uWaveSpeed: { value: cflSpeed },
-      uDamping: { value: 0.34 },
-      uHasBaseFlow: { value: 0 },
-      uImpulseCount: { value: 0 },
-      uImpulses: { value: impulseVecs },
-      uObstacleCount: { value: 0 },
-      uObstacles: { value: obstacleVecs },
-      uObstacleVel: { value: obstacleVelVecs },
-    });
+    Object.assign(
+      hVar.material.uniforms,
+      createHeightPassUniforms({
+        span: config.span,
+        cellSize: config.cellSize,
+        waveSpeed: cflSpeed,
+        impulses: impulseVecs,
+        obstacles: obstacleVecs,
+        obstacleVelocities: obstacleVelVecs,
+      })
+    );
 
     const err = compute.init();
     initHeight.dispose();
@@ -355,7 +323,7 @@ export function createWaterSimulation(
     enabled: false,
     originX: 0,
     originZ: 0,
-    span: 16,
+    span: DEFAULT_WATER_SIM_SPAN,
     resolution: 0,
     cellSize: 0.125,
   };
