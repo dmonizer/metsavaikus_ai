@@ -29,6 +29,7 @@ import {
   VegetationLayers,
 } from './foliageFactory/instancedLayers';
 import { VegetationChunkCache } from './foliageFactory/chunkCache';
+import { layerSlabRanges, uploadVisibleSlabs } from './foliageFactory/chunkSlabUpload';
 import { GrassCarpet } from './foliageFactory/grassCarpet';
 import { LayerResources } from './foliageFactory/layerResources';
 import type { WindUniformSet } from './vegetation/foliageShaders';
@@ -338,79 +339,6 @@ export class WorldVegetationSystem {
     this.chunks.queryNearby(x, z, out);
   }
 
-  private appendSlabBulk(slab: BakedSlab, primary: THREE.InstancedMesh, maxCap: number): number {
-    const n = slab.count;
-    if (n === 0) return 0;
-    const avail = maxCap - primary.count;
-    if (avail <= 0) return 0;
-    const take = n <= avail ? n : avail;
-    const matSrc = take === n ? slab.matrices : slab.matrices.subarray(0, take * 16);
-    const colSrc = take === n ? slab.colors : slab.colors.subarray(0, take * 3);
-
-    const matArr = primary.instanceMatrix.array as Float32Array;
-    matArr.set(matSrc, primary.count * 16);
-    const colArr = primary.instanceColor!.array as Float32Array;
-    colArr.set(colSrc, primary.count * 3);
-    primary.count += take;
-    return take;
-  }
-
-  private appendSlabCulled(
-    slab: BakedSlab,
-    primary: THREE.InstancedMesh,
-    maxCap: number,
-    frustumPlanes: Float32Array,
-    margin = 6.5
-  ): number {
-    const n = slab.count;
-    if (n === 0) return 0;
-    let dst = primary.count;
-    if (dst >= maxCap) return 0;
-
-    const bounds = slab.bounds;
-    const srcMat = slab.matrices;
-    const srcCol = slab.colors;
-    const dstMat = primary.instanceMatrix.array as Float32Array;
-    const dstCol = primary.instanceColor!.array as Float32Array;
-    let added = 0;
-
-    for (let i = 0; i < n; i++) {
-      const bOff = i * 4;
-      if (!sphereIntersectsFrustum(frustumPlanes, bounds[bOff], bounds[bOff + 1], bounds[bOff + 2], bounds[bOff + 3] + margin)) {
-        continue;
-      }
-      const sm = i * 16;
-      const dm = dst * 16;
-      for (let k = 0; k < 16; k++) dstMat[dm + k] = srcMat[sm + k];
-
-      const sc = i * 3;
-      const dc = dst * 3;
-      dstCol[dc] = srcCol[sc];
-      dstCol[dc + 1] = srcCol[sc + 1];
-      dstCol[dc + 2] = srcCol[sc + 2];
-
-      dst++;
-      added++;
-      if (dst >= maxCap) break;
-    }
-    primary.count = dst;
-    return added;
-  }
-
-  private appendSlabSmart(
-    slab: BakedSlab,
-    primary: THREE.InstancedMesh,
-    maxCap: number,
-    cellStatus: FrustumCullStatus,
-    frustumPlanes?: Float32Array
-  ): number {
-    if (slab.count === 0) return 0;
-    if (cellStatus === FrustumCullStatus.INSIDE || !frustumPlanes) {
-      return this.appendSlabBulk(slab, primary, maxCap);
-    }
-    return this.appendSlabCulled(slab, primary, maxCap, frustumPlanes);
-  }
-
   setShaderCompilePreview(enabled: boolean): void {
     const apply = (mesh: THREE.InstancedMesh) => {
       if (enabled) {
@@ -478,33 +406,12 @@ export class WorldVegetationSystem {
     const bogDist = Math.min(qualityOpts?.bogDist ?? 150, fogDist);
 
     const bands = computeTreeLodFadeBands(lod0Dist, lod1Dist, fogDist);
-    this.fades.lod0In.start.value = bands.lod0InStart;
-    this.fades.lod0In.end.value = bands.lod0InEnd;
-    this.fades.lod0Out.start.value = bands.lod0OutStart;
-    this.fades.lod0Out.end.value = bands.lod0OutEnd;
-    this.fades.lod1In.start.value = bands.lod1InStart;
-    this.fades.lod1In.end.value = bands.lod1InEnd;
-    this.fades.lod1Out.start.value = bands.lod1OutStart;
-    this.fades.lod1Out.end.value = bands.lod1OutEnd;
-    this.fades.tree.start.value = bands.treeFadeStart;
-    this.fades.tree.end.value = bands.treeFadeEnd;
-
-    const treeFadeEnd = bands.treeFadeEnd;
-    const bogFadeEnd = Math.min(bogDist, treeFadeEnd);
-    this.fades.bog.end.value = bogFadeEnd;
-    this.fades.bog.start.value = Math.max(24, bogFadeEnd - 36);
-
-    const bushFadeEnd = Math.min(bushDist, treeFadeEnd);
-    this.fades.bush.end.value = bushFadeEnd;
-    this.fades.bush.start.value = Math.max(20, bushFadeEnd - 36);
-
-    const underFadeEnd = Math.min(understoryDist, treeFadeEnd);
-    this.fades.understory.end.value = underFadeEnd;
-    this.fades.understory.start.value = Math.max(16, underFadeEnd - 32);
-
-    const boulderFadeEnd = Math.min(boulderDist, treeFadeEnd);
-    this.fades.boulder.end.value = boulderFadeEnd;
-    this.fades.boulder.start.value = Math.max(22, boulderFadeEnd - 34);
+    const fadeEnds = this.fades.applyTreeLodBands(bands, {
+      bog: bogDist,
+      bush: bushDist,
+      understory: understoryDist,
+      boulder: boulderDist,
+    });
 
     const qualitySig = `${Math.round(lod0Dist)}_${Math.round(lod1Dist)}_${Math.round(bushDist)}_${Math.round(understoryDist)}_${Math.round(boulderDist)}_${Math.round(bogDist)}`;
 
@@ -567,153 +474,21 @@ export class WorldVegetationSystem {
     this.lastQualitySig = qualitySig;
     this.diagVisRebuilds++;
 
-    for (let i = 0; i < this.resources.primaryChunkMeshes.length; i++) {
-      this.resources.primaryChunkMeshes[i].count = 0;
-    }
+    const uploaded = uploadVisibleSlabs({
+      chunks: this.chunks,
+      resources: this.resources,
+      layers: this.layers,
+      camPos,
+      activeSlots,
+      chunkSpheres,
+      ranges: layerSlabRanges(bands, fadeEnds, fogChunkCutoffSq),
+      frustumPlanes,
+    });
 
-    const lod0MaxDist = bands.lod0OutEnd + 22;
-    const lod0MaxSq = lod0MaxDist * lod0MaxDist;
-    const lod1MinDist = Math.max(0, bands.lod0InStart - 22);
-    const lod1MinSq = lod1MinDist * lod1MinDist;
-    const lod1MaxDist = bands.lod1OutEnd + 22;
-    const lod1MaxSq = lod1MaxDist * lod1MaxDist;
-    const lod2MinDist = Math.max(0, bands.lod1InStart - 22);
-    const lod2MinSq = lod2MinDist * lod2MinDist;
-
-    const fogCellSq = (treeFadeEnd + 22) * (treeFadeEnd + 22);
-    const bogDistSq = (bogFadeEnd + 22) * (bogFadeEnd + 22);
-    const bushDistSq = (bushFadeEnd + 22) * (bushFadeEnd + 22);
-    const underDistSq = (underFadeEnd + 22) * (underFadeEnd + 22);
-    const boulderDistSq = (boulderFadeEnd + 22) * (boulderFadeEnd + 22);
-
-    let candidateInstances = 0;
-    let renderedInstances = 0;
-
-    for (let c = 0; c < CHUNK_COUNT; c++) {
-      const sb = c * 4;
-      if (chunkSpheres[sb + 1] > 9000) continue;
-
-      const cdx = chunkSpheres[sb] - camPos.x;
-      const cdz = chunkSpheres[sb + 2] - camPos.z;
-      if (cdx * cdx + cdz * cdz > fogChunkCutoffSq) continue;
-
-      if (
-        frustumPlanes &&
-        !sphereIntersectsFrustum(
-          frustumPlanes,
-          chunkSpheres[sb],
-          chunkSpheres[sb + 1] + 6.5,
-          chunkSpheres[sb + 2],
-          chunkSpheres[sb + 3] + 10.5
-        )
-      ) {
-        continue;
-      }
-
-      const slot = activeSlots[c];
-      const bucket = this.chunks.bake(slot.vcx, slot.vcz);
-      const cells = bucket.cells;
-
-      for (let qi = 0; qi < cells.length; qi++) {
-        const cell = cells[qi];
-        candidateInstances += cell.totalInstances;
-
-        const dx = cell.cx - camPos.x;
-        const dz = cell.cz - camPos.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq > fogCellSq) continue;
-
-        let cellStatus = FrustumCullStatus.INSIDE;
-        if (frustumPlanes) {
-          cellStatus = classifySphereFrustum(
-            frustumPlanes,
-            cell.cx,
-            cell.cy,
-            cell.cz,
-            cell.r + 6.5
-          );
-          if (cellStatus === FrustumCullStatus.OUTSIDE) continue;
-        }
-
-        if (dSq <= lod0MaxSq) {
-          renderedInstances += this.appendSlabSmart(cell.birch, this.layers.birch.trunk0, CAP_LOD0, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.pine, this.layers.pine.trunk0, CAP_LOD0, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.spruce, this.layers.spruce.trunk0, CAP_LOD0, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.loneSpruce, this.layers.loneSpruce.trunk0, CAP_LOD0, cellStatus, frustumPlanes);
-        }
-        if (dSq >= lod1MinSq && dSq <= lod1MaxSq) {
-          renderedInstances += this.appendSlabSmart(cell.birch, this.layers.birch.trunk1, CAP_LOD1, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.pine, this.layers.pine.trunk1, CAP_LOD1, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.spruce, this.layers.spruce.trunk1, CAP_LOD1, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.loneSpruce, this.layers.loneSpruce.trunk1, CAP_LOD1, cellStatus, frustumPlanes);
-        }
-        if (dSq >= lod2MinSq) {
-          renderedInstances += this.appendSlabSmart(cell.birch, this.layers.birch.trunk2, CAP_LOD2, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.pine, this.layers.pine.trunk2, CAP_LOD2, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.spruce, this.layers.spruce.trunk2, CAP_LOD2, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.loneSpruce, this.layers.loneSpruce.trunk2, CAP_LOD2, cellStatus, frustumPlanes);
-        }
-
-        if (dSq < bogDistSq) {
-          renderedInstances += this.appendSlabSmart(cell.bogPine, this.layers.bogPine.trunk, CAP_BOG_PINE, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.reed, this.layers.reed, CAP_REED, cellStatus, frustumPlanes);
-        }
-        if (dSq < bushDistSq) {
-          renderedInstances += this.appendSlabSmart(cell.hazelBush, this.layers.hazel.stems, CAP_HAZEL, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.juniperBush, this.layers.juniper, CAP_JUNIPER, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.sapling, this.layers.sapling.trunk, CAP_SAPLING, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.deadfall, this.layers.deadfall, CAP_DEADFALL, cellStatus, frustumPlanes);
-        }
-        if (dSq < underDistSq) {
-          renderedInstances += this.appendSlabSmart(cell.mossHummock, this.layers.mossHummock, CAP_MOSS, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.fern, this.layers.fern, CAP_FERN, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.shrub, this.layers.shrub, CAP_SHRUB, cellStatus, frustumPlanes);
-        }
-        if (dSq < boulderDistSq) {
-          renderedInstances += this.appendSlabSmart(cell.boulder, this.layers.boulder, CAP_BOULDER, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.boulderOutcrop, this.layers.boulderOutcrop, CAP_BOULDER, cellStatus, frustumPlanes);
-        }
-      }
-    }
-
-    for (let i = 0; i < this.resources.primaryChunkMeshes.length; i++) {
-      commitCompactedInstancedMesh(this.resources.primaryChunkMeshes[i], false);
-    }
-    for (let i = 0; i < this.resources.pairedFollowers.length; i++) {
-      const pair = this.resources.pairedFollowers[i];
-      pair.follower.count = pair.primary.count;
-      pair.follower.visible = pair.primary.count > 0;
-    }
-
-    this.cachedTreesCount =
-      this.layers.birch.trunk0.count +
-      this.layers.birch.trunk1.count +
-      this.layers.birch.trunk2.count +
-      this.layers.pine.trunk0.count +
-      this.layers.pine.trunk1.count +
-      this.layers.pine.trunk2.count +
-      this.layers.bogPine.trunk.count +
-      this.layers.spruce.trunk0.count +
-      this.layers.spruce.trunk1.count +
-      this.layers.spruce.trunk2.count +
-      this.layers.loneSpruce.trunk0.count +
-      this.layers.loneSpruce.trunk1.count +
-      this.layers.loneSpruce.trunk2.count +
-      this.layers.sapling.trunk.count +
-      this.layers.hazel.stems.count +
-      this.layers.juniper.count;
-
-    this.cachedFoliageCount =
-      this.layers.fern.count +
-      this.layers.shrub.count +
-      this.layers.mossHummock.count +
-      this.layers.reed.count +
-      this.layers.boulder.count +
-      this.layers.boulderOutcrop.count +
-      this.layers.deadfall.count;
-
-    this.cachedCandidateCount = candidateInstances;
-    this.cachedCulledCount = Math.max(0, candidateInstances - renderedInstances);
+    this.cachedTreesCount = uploaded.treesRendered;
+    this.cachedFoliageCount = uploaded.foliageRendered;
+    this.cachedCandidateCount = uploaded.candidateInstances;
+    this.cachedCulledCount = Math.max(0, uploaded.candidateInstances - uploaded.renderedInstances);
 
     if (stats) {
       stats.treesRendered = this.cachedTreesCount;

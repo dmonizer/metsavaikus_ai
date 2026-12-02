@@ -1,6 +1,13 @@
 import type { TreeLodFadeBands } from '../../game/qualityGovernor';
 import type { FadeUniformPair } from '../vegetation/foliageShaders';
 
+export interface LayerFadeEnds {
+  readonly bog: number;
+  readonly bush: number;
+  readonly understory: number;
+  readonly boulder: number;
+}
+
 export interface LayerFadeDistances {
   readonly bog: number;
   readonly bush: number;
@@ -23,7 +30,7 @@ export class FoliageFadeUniforms {
   readonly mossCarpet: FadeUniformPair = { start: { value: 16 }, end: { value: 28 } };
   readonly tallGrass: FadeUniformPair = { start: { value: 22 }, end: { value: 38 } };
 
-  applyTreeLodBands(bands: TreeLodFadeBands, distances: LayerFadeDistances): void {
+  applyTreeLodBands(bands: TreeLodFadeBands, distances: LayerFadeDistances): LayerFadeEnds {
     this.set(this.lod0In, bands.lod0InStart, bands.lod0InEnd);
     this.set(this.lod0Out, bands.lod0OutStart, bands.lod0OutEnd);
     this.set(this.lod1In, bands.lod1InStart, bands.lod1InEnd);
@@ -37,6 +44,7 @@ export class FoliageFadeUniforms {
     this.set(this.understory, Math.max(16, underEnd - 32), underEnd);
     const boulderEnd = Math.min(distances.boulder, bands.treeFadeEnd);
     this.set(this.boulder, Math.max(22, boulderEnd - 34), boulderEnd);
+    return { bog: bogEnd, bush: bushEnd, understory: underEnd, boulder: boulderEnd };
   }
 
   private set(pair: FadeUniformPair, start: number, end: number): void {
