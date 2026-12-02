@@ -1,19 +1,41 @@
-export interface Vector3 {
-  x: number;
-  y: number;
-  z: number;
-}
+import type {
+  BiomeId,
+  FeatureType,
+  GaitType,
+  PlayerActivity,
+  StructuralCondition,
+  SurfaceMaterial,
+  WeatherType,
+} from './types/domain';
+import type {
+  BusId,
+  ClockDomain,
+  DistanceInput,
+  DurationInput,
+  RangeInput,
+  TimeWindowDef,
+  Vector3,
+} from './types/primitives';
 
-export type ClockDomain = 'simulation' | 'real';
+export type {
+  BusId,
+  ClockDomain,
+  DistanceInput,
+  DurationInput,
+  RangeInput,
+  TimeWindowDef,
+  Vector3,
+} from './types/primitives';
 
-export type DurationInput = number | string;
-export type DistanceInput = number | string;
-export type RangeInput = number | [number, number];
-
-export interface TimeWindowDef {
-  from: string; // "HH:MM"
-  to: string;   // "HH:MM"
-}
+export type {
+  BiomeId,
+  FeatureType,
+  GaitType,
+  PlayerActivity,
+  StructuralCondition,
+  SurfaceMaterial,
+  WeatherType,
+} from './types/domain';
 
 export type ComparisonOp = {
   eq?: unknown;
@@ -55,33 +77,6 @@ export interface ConditionObject {
 }
 
 export type ConditionNode = ConditionObject;
-
-export type FeatureType = 'river' | 'bog' | 'water' | 'road' | 'village' | 'campfire' | 'shelter';
-export type BiomeId = 'village' | 'abandoned' | 'island' | 'swamp' | 'road' | 'thicket' | 'forest' | 'meadow' | 'marsh';
-export type WeatherType = 'clear' | 'mist' | 'cloudy' | 'rain' | 'light_rain' | 'storm';
-export type PlayerActivity = 'idle' | 'stationary' | 'walking' | 'running' | 'sprinting' | 'crouching' | 'wading' | 'swimming' | 'sleeping';
-export type GaitType = 'walk' | 'run' | 'sprint' | 'crouch' | 'wade' | 'swim' | 'jump' | 'land' | 'slide';
-export type SurfaceMaterial =
-  | 'forest_floor'
-  | 'grass'
-  | 'gravel'
-  | 'soil'
-  | 'mud'
-  | 'wood'
-  | 'wooden_boardwalk'
-  | 'wooden_floor'
-  | 'decrepit_wooden_floor'
-  | 'stone'
-  | 'concrete'
-  | 'metal'
-  | 'glass'
-  | 'snow'
-  | 'ice'
-  | 'water';
-
-export type StructuralCondition = 'intact' | 'weathered' | 'sagging' | 'decrepit' | 'ruins';
-
-export type BusId = string;
 
 export interface DuckingRule {
   targetBus: BusId;
