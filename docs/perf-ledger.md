@@ -261,3 +261,9 @@ Run group `2026-12-02-firefox-cpu-quota` used an isolated Firefox session with t
 | `forest-control-repeat` | 66 | 6.4 | 11.2 | 17.8 | 487 ms |
 
 The first and last runs used the original eager loader. The serial experiment queued every decode in the browser harness. The actual change (forest-ondemand) queued only background preloads. All runs decoded 66 recordings, about 341 MiB of PCM each run. These fresh profiles verify the burst reduction and show its largest effect during startup. The original multi-tab session has yet to be retested with the fix.
+
+## Ground-cover draw culling, Firefox Ultra at 150%
+
+Seed 47683, four-core Firefox quota, actual W-key walk and fullscreen 3840×2160 after entry. In the 6–12 s and 12–18 s walking windows, FPS changed from 18.2 to 18.4 and 18.7 to 19.1. At x ≈ −86 the draw set dropped from 41,413 to 25,938 grass instances, with 1.62 M → 1.23 M foliage triangles. At a fixed road pose, four interleaved reference windows measured 55.32, 57.14, 57.85 and 56.84 ms per frame, and the four culled windows measured 55.09, 55.34, 56.38 and 55.48 ms. These are wall times, including presentation. Fixed-pose comparisons used the same frame loop and retained the seeded selection on both sides.
+
+Twelve hardware Firefox color readbacks (832×480, six posed cameras plus horizontal mirror views, real foliage textures, shadow caster and receiver, fixed wind and sunlight) matched byte for byte. The independent reference used the pre-culling grass packer. The new path reserves about 4.1 MiB of selection buffers at the highest layer capacities. Run group `2026-12-02-vegetation-culling`.

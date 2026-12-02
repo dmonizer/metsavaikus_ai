@@ -21,6 +21,7 @@ import { VegetationChunkCache } from './foliageFactory/chunkCache';
 import { layerSlabRanges, uploadVisibleSlabs } from './foliageFactory/chunkSlabUpload';
 import { DeadfallField, DeadfallState, DeadfallKick } from './foliageFactory/deadfall';
 import { DynamicFloraProps, SpawnedFlora } from './foliageFactory/dynamicFloraProps';
+import { extractFrustumPlanes } from './forestFrustumCuller';
 import { GrassCarpet } from './foliageFactory/grassCarpet';
 import { LayerResources } from './foliageFactory/layerResources';
 import type { WindUniformSet } from './vegetation/foliageShaders';
@@ -72,6 +73,7 @@ export class WorldVegetationSystem {
   private readonly deadfall: DeadfallField;
   private readonly dynamicProps: DynamicFloraProps;
   private readonly grass: GrassCarpet;
+  private readonly grassPlanes = new Float32Array(24);
   private disposed = false;
   private lastVisibilitySig = '';
   private lastCullCamX = 999999;
@@ -229,6 +231,10 @@ export class WorldVegetationSystem {
     }
     await this.grass.prefetchAround(x, z, qualityOpts?.grassMaxRing ?? GRASS_TILE_RADIUS);
     if (!this.disposed) this.grass.update(x, z, undefined, undefined, 25, 225, qualityOpts);
+  }
+
+  refreshGrassView(camera: THREE.PerspectiveCamera): void {
+    this.grass.refreshView(camera.position.x, camera.position.z, extractFrustumPlanes(camera, this.grassPlanes));
   }
 
   update(

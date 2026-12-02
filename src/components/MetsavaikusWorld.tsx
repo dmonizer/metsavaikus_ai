@@ -1850,6 +1850,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
         soundscape.engine.stepAuditionVoices(dt);
       }
 
+      if (curPhase === 'paused' || curPhase === 'collapsed') vegetation?.refreshGrassView(camera);
       probe?.beginRender(now);
       const shadowUpdateRequested = captureFrame && renderer.shadowMap.needsUpdate;
       const tr0 = performance.now();

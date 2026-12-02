@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { commitCompactedInstancedMesh, sphereIntersectsFrustum } from '../forestFrustumCuller';
+import { sphereIntersectsFrustum } from '../forestFrustumCuller';
 import type { ShelterGeometry } from '../shelterGeometry';
 import { getTerrainHeight } from '../terrainMath';
 import type { FoliageFadeUniforms } from './fadeUniforms';
 import type { GrassLayerCaps, GrassLayers } from './instancedLayers';
+import { GrassDrawSource, GrassDrawWindow } from './grassDrawWindow';
 import { GrassTilePrefetch } from '../vegetation/grassTilePrefetch';
 import { appendShuffledSlab, bakeGrassTile } from '../vegetation/grassTileStreamer';
 import {
@@ -24,6 +25,8 @@ export interface GrassCarpetDiagnostics {
 }
 
 export class GrassCarpet {
+  private readonly drawWindow = new GrassDrawWindow();
+  private readonly selected: Record<keyof GrassLayers, GrassDrawSource>;
   private readonly tileCache = new Map<string, GrassTileBaked>();
   private readonly prefetch: GrassTilePrefetch;
   private readonly sortBuf: Array<{ tx: number; tz: number; dSq: number }> = [];
@@ -45,6 +48,10 @@ export class GrassCarpet {
     private readonly isLowPowerGpu: boolean,
     worldSeed: number
   ) {
+    this.selected = {
+      blade: new GrassDrawSource(caps.blade), short: new GrassDrawSource(caps.short),
+      moss: new GrassDrawSource(caps.moss), tall: new GrassDrawSource(caps.tall),
+    };
     this.prefetch = new GrassTilePrefetch(worldSeed, shelters.footprints,
       key => this.tileCache.has(key), (job, tile) => {
         this.cacheTile(job.key, tile);
@@ -140,7 +147,11 @@ export class GrassCarpet {
     }
 
     if (tileMoved) this.prefetch.around(ptx, ptz, maxRing);
-    if (!tileMoved && !rotChanged && !this.hasPendingTiles) return;
+    const viewChanged = this.drawWindow.update(camX, camZ, frustumPlanes);
+    if (!tileMoved && !rotChanged && !this.hasPendingTiles) {
+      if (viewChanged) this.updateDrawBuffers();
+      return;
+    }
 
     this.lastTileX = ptx;
     this.lastTileZ = ptz;
@@ -151,14 +162,14 @@ export class GrassCarpet {
     let bakeMs = 0;
     let bakedThisCall = 0;
     let missingTiles = 0;
-    const matArr = this.meshes.blade.instanceMatrix.array as Float32Array;
-    const colArr = this.meshes.blade.instanceColor!.array as Float32Array;
-    const shortMatArr = this.meshes.short.instanceMatrix.array as Float32Array;
-    const shortColArr = this.meshes.short.instanceColor!.array as Float32Array;
-    const mossMatArr = this.meshes.moss.instanceMatrix.array as Float32Array;
-    const mossColArr = this.meshes.moss.instanceColor!.array as Float32Array;
-    const tallMatArr = this.meshes.tall.instanceMatrix.array as Float32Array;
-    const tallColArr = this.meshes.tall.instanceColor!.array as Float32Array;
+    const matArr = this.selected.blade.matrices;
+    const colArr = this.selected.blade.colors;
+    const shortMatArr = this.selected.short.matrices;
+    const shortColArr = this.selected.short.colors;
+    const mossMatArr = this.selected.moss.matrices;
+    const mossColArr = this.selected.moss.colors;
+    const tallMatArr = this.selected.tall.matrices;
+    const tallColArr = this.selected.tall.colors;
     const grassCap = this.caps.blade;
     const shortGrassCap = this.caps.short;
     const mossCarpetCap = this.caps.moss;
@@ -234,17 +245,27 @@ export class GrassCarpet {
 
     this.hasPendingTiles = missingTiles > 0;
     this.diagRebuilds++;
-    this.meshes.blade.count = count;
-    commitCompactedInstancedMesh(this.meshes.blade);
-    this.meshes.short.count = shortCount;
-    commitCompactedInstancedMesh(this.meshes.short);
-    this.meshes.moss.count = mossCount;
-    commitCompactedInstancedMesh(this.meshes.moss);
-    this.meshes.tall.count = tallCount;
-    commitCompactedInstancedMesh(this.meshes.tall);
+    this.selected.blade.count = count;
+    this.selected.short.count = shortCount;
+    this.selected.moss.count = mossCount;
+    this.selected.tall.count = tallCount;
     this.metrics.grassMainBakes += bakedThisCall;
     this.metrics.grassMainBakeMs += bakeMs;
     this.metrics.grassPackMs += performance.now() - packStart - bakeMs;
     this.metrics.grassDeferredTiles += missingTiles;
+    this.updateDrawBuffers();
+  }
+
+  refreshView(x: number, z: number, planes: Float32Array): void {
+    if (this.drawWindow.update(x, z, planes)) this.updateDrawBuffers();
+  }
+
+  private updateDrawBuffers(): void {
+    const start = performance.now();
+    this.drawWindow.draw(this.meshes.blade, this.selected.blade, this.fades.grass.end.value);
+    this.drawWindow.draw(this.meshes.short, this.selected.short, this.fades.shortGrass.end.value);
+    this.drawWindow.draw(this.meshes.moss, this.selected.moss, this.fades.mossCarpet.end.value);
+    this.drawWindow.draw(this.meshes.tall, this.selected.tall, this.fades.tallGrass.end.value);
+    this.metrics.grassPackMs += performance.now() - start;
   }
 }
