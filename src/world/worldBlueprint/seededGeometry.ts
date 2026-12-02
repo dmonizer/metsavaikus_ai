@@ -89,7 +89,6 @@ export function buildUniformGrid(
   };
 }
 
-
 export function minDistToSegments(
   x: number,
   z: number,

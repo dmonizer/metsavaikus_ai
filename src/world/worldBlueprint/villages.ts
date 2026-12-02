@@ -93,7 +93,6 @@ export function generateVillages(
     return true;
   };
 
-
   // Shuffle non-starter village names
   const nameOrder = [VILLAGE_POOL[0]];
   const restNames = VILLAGE_POOL.slice(1);
