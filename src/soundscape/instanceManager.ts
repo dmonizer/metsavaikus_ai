@@ -9,6 +9,14 @@ import { VoiceQueue, type QueuedSoundRequest } from './instanceManager/voiceQueu
 import { distanceBetween, usesContinuousPlayback, type ActiveSoundInstance } from './instanceManager/voiceInstance';
 import { resolveSpawnPosition, resolveVoiceLevels } from './instanceManager/spawnParameters';
 import { buildVoiceSource } from './instanceManager/voiceSource';
+import {
+  advanceActiveVoice,
+  advanceAuditionVoice,
+  type ActiveVoiceStepContext,
+  type AuditionVoiceStepContext,
+  type VoiceTransport,
+} from './instanceManager/voiceStep';
+import { buildActiveVoiceSnapshots } from './instanceManager/voiceSnapshots';
 import type {
   ActiveVoiceSnapshot,
   AssetDefinition,
@@ -514,183 +522,27 @@ export class InstanceManager {
       this.queue.retain(nextQueued);
     }
 
-    const activeByBus = new Map<string, number>();
+    const transport = this.createVoiceTransport(backend, assetsMap, rng, nowRealMs);
+    const context: ActiveVoiceStepContext = {
+      dtRealSec,
+      nowRealMs,
+      nowSimMs,
+      world,
+      mixer,
+      acoustics,
+      disturbances,
+      rng,
+      instances: this.instances,
+      maxGlobalActiveVoices,
+      spatialQuery,
+    };
 
+    const activeByBus = new Map<string, number>();
     for (const inst of this.instances) {
       if (inst.state === 'completed' || inst.state === 'paused') continue;
-
-      if (!inst.isAudition && this.spatialModeIsAttached(inst)) {
-        inst.position = { ...world.listener.position };
-        inst.sourceStructureId = world.structure.id;
-        inst.sourceInsideSameStructure = world.structure.quality !== 'outdoor';
+      if (advanceActiveVoice(inst, context, transport)) {
+        activeByBus.set(inst.sound.bus, (activeByBus.get(inst.sound.bus) ?? 0) + 1);
       }
-
-      // Track position within the source clip. Playback rate changes both its
-      // wall-clock lifetime and the source offset used when resuming a voice.
-      if (inst.pauseBetweenLoopsUntilRealMs !== null) {
-        if (nowRealMs >= inst.pauseBetweenLoopsUntilRealMs) {
-          inst.pauseBetweenLoopsUntilRealMs = null;
-          inst.elapsedSec = 0;
-          if (inst.state !== 'virtualised' && !inst.backendHandle) {
-            const nextAsset = this.assetSelector.select(inst.sound, assetsMap, rng) ?? inst.asset;
-            inst.asset = nextAsset;
-            inst.durationSec = nextAsset.durationSec ?? inst.durationSec;
-            inst.backendHandle = backend.startVoice(
-              buildVoiceSource(inst, {
-                gain: inst.currentEnvelopeGain * inst.baseVolume * mixer.getEffectiveGain(inst.sound.bus),
-                loop: false,
-                offsetSec: 0,
-                spatial: 'audition_aware',
-              })
-            );
-          }
-        }
-      } else if (inst.backendHandle?.isPendingLoad && inst.pendingWaitSec < 8.0) {
-        inst.pendingWaitSec += dtRealSec;
-      } else {
-        inst.elapsedSec += dtRealSec * inst.pitch;
-        const duration = Math.max(0.1, inst.backendHandle?.durationSec ?? inst.durationSec);
-        if (inst.elapsedSec >= duration) {
-          inst.loopsCompleted += 1;
-          const targetLoops = inst.loopCountTarget;
-          if (targetLoops !== 'infinite' && inst.loopsCompleted >= targetLoops) {
-            this.disposeInstance(inst, backend, nowRealMs);
-            continue;
-          }
-          if (inst.sound.playback.loop?.pause) {
-            const [pA, pB] = inst.sound.playback.loop.pause;
-            const pauseMs = rng.range(parseDurationMs(pA, 0), parseDurationMs(pB, 0));
-            if (pauseMs > 0 || !usesContinuousPlayback(inst.sound)) {
-              if (inst.backendHandle) {
-                backend.stopVoice(inst.backendHandle, 0.04);
-                inst.backendHandle = null;
-              }
-              inst.pauseBetweenLoopsUntilRealMs = nowRealMs + pauseMs;
-            }
-          }
-          inst.elapsedSec %= duration;
-        }
-      }
-
-      // Envelope fades (supports smooth fade reversal!)
-      if (inst.state === 'starting') {
-        if (inst.fadeInSec <= 0.001) {
-          inst.currentEnvelopeGain = 1;
-          inst.state = 'playing';
-        } else {
-          inst.currentEnvelopeGain = Math.min(1, inst.currentEnvelopeGain + dtRealSec / inst.fadeInSec);
-          if (inst.currentEnvelopeGain >= 0.999) {
-            inst.currentEnvelopeGain = 1;
-            inst.state = 'playing';
-          }
-        }
-      } else if (inst.state === 'playing') {
-        if (inst.currentEnvelopeGain < 1) {
-          const rate = inst.fadeInSec > 0.01 ? 1 / inst.fadeInSec : 6;
-          inst.currentEnvelopeGain = Math.min(1, inst.currentEnvelopeGain + dtRealSec * rate);
-        }
-      } else if (inst.state === 'stopping') {
-        if (inst.fadeOutSec <= 0.001) {
-          this.disposeInstance(inst, backend, nowRealMs);
-          continue;
-        }
-        inst.currentEnvelopeGain = Math.max(0, inst.currentEnvelopeGain - dtRealSec / inst.fadeOutSec);
-        if (inst.currentEnvelopeGain <= 0.002) {
-          this.disposeInstance(inst, backend, nowRealMs);
-          continue;
-        }
-      }
-
-      // Check virtualisation transitions for spatial sounds
-      const maxDistM = parseDistanceM(inst.sound.spatial.maximumDistanceM, 200);
-      const distM = inst.position ? distanceBetween(inst.position, world.listener.position) : 0;
-      if (inst.state === 'virtualised') {
-        const activeNow = this.instances.filter(
-          (i) => i.state === 'starting' || i.state === 'playing' || i.state === 'stopping'
-        ).length;
-        if (
-          activeNow < maxGlobalActiveVoices &&
-          (inst.sound.spatial.mode === 'non_spatial' || distM <= maxDistM * 0.92)
-        ) {
-          inst.state = 'playing';
-          inst.backendHandle = backend.startVoice(
-            buildVoiceSource(inst, {
-              gain: 0.001,
-              loop: usesContinuousPlayback(inst.sound),
-              offsetSec: inst.elapsedSec,
-              spatial: 'sound',
-            })
-          );
-        }
-        continue;
-      }
-
-      if (!inst.isAudition && inst.sound.spatial.mode !== 'non_spatial' && distM > maxDistM * 1.15 && inst.loopCountTarget === 'infinite') {
-        inst.state = 'virtualised';
-        if (inst.backendHandle) {
-          backend.stopVoice(inst.backendHandle, 0.05);
-          inst.backendHandle = null;
-        }
-        continue;
-      }
-
-      // Compute final gain & filtering (Bus * Envelope * Acoustics * Disturbance)
-      // Audition previews bypass acoustic muffling, occlusion, and disturbance suppression.
-      const busGain = mixer.getEffectiveGain(inst.sound.bus);
-      let finalGain: number;
-      let lowpassHz: number;
-      if (inst.isAudition) {
-        finalGain = inst.currentEnvelopeGain * inst.baseVolume * busGain;
-        lowpassHz = 20000;
-      } else {
-        const bypassEnv = mixer.bypassesEnvironmentalAttenuation(inst.sound.bus);
-        const occFactor =
-          inst.sound.spatial.occlusion && inst.position && spatialQuery?.computeOcclusionFactor
-            ? spatialQuery.computeOcclusionFactor(world.listener.position, inst.position)
-            : 0;
-
-        const prop = acoustics.evaluatePropagation({
-          busId: inst.sound.bus,
-          spatialMode: inst.sound.spatial.mode,
-          environmentalAcoustics: inst.sound.spatial.environmentalAcoustics ?? true,
-          occlusionEnabled: inst.sound.spatial.occlusion ?? false,
-          bypassBusEnvironmental: bypassEnv,
-          sourceInsideSameStructure: inst.sourceInsideSameStructure,
-          sourceStructureId: inst.sourceStructureId,
-          listenerStructureId: world.structure.id,
-          occlusionFactor: occFactor,
-          soundTags: inst.sound.tags,
-        });
-
-        const distSupp = disturbances.evaluateSuppression({
-          soundId: inst.sound.id,
-          busId: inst.sound.bus,
-          tags: inst.sound.tags,
-          position: inst.position ?? world.listener.position,
-          simTimeMs: nowSimMs,
-          mixer,
-          exemptFromDisturbance: inst.exemptFromDisturbance,
-        });
-
-        finalGain =
-          inst.currentEnvelopeGain *
-          inst.baseVolume *
-          busGain *
-          prop.gainMultiplier *
-          distSupp.gainMultiplier;
-        lowpassHz = prop.lowpassHz;
-      }
-
-      if (inst.backendHandle) {
-        backend.updateVoice(inst.backendHandle, {
-          gain: finalGain,
-          pitch: inst.pitch,
-          lowpassHz,
-          position: inst.isAudition ? null : inst.position,
-        });
-      }
-
-      activeByBus.set(inst.sound.bus, (activeByBus.get(inst.sound.bus) ?? 0) + 1);
     }
 
     this.instances = this.instances.filter((i) => i.state !== 'completed');
@@ -708,56 +560,11 @@ export class InstanceManager {
     const { dtRealSec, nowRealMs, backend, mixer, assetsMap, rng } = params;
     this.lastObservedRealMs = nowRealMs;
     this.pruneStopped(nowRealMs);
+    const transport = this.createVoiceTransport(backend, assetsMap, rng, nowRealMs);
+    const context: AuditionVoiceStepContext = { dtRealSec, nowRealMs, mixer };
     for (const inst of this.instances) {
       if (!inst.isAudition || inst.state === 'completed' || inst.state === 'paused') continue;
-
-      if (inst.pauseBetweenLoopsUntilRealMs !== null) {
-        if (nowRealMs >= inst.pauseBetweenLoopsUntilRealMs) {
-          inst.pauseBetweenLoopsUntilRealMs = null;
-          inst.elapsedSec = 0;
-          if (!inst.backendHandle) {
-            const nextAsset = this.assetSelector.select(inst.sound, assetsMap, rng) ?? inst.asset;
-            inst.asset = nextAsset;
-            inst.durationSec = nextAsset.durationSec ?? inst.durationSec;
-            inst.backendHandle = backend.startVoice(
-              buildVoiceSource(inst, {
-                gain: inst.currentEnvelopeGain * inst.baseVolume * mixer.getEffectiveGain(inst.sound.bus),
-                loop: false,
-                offsetSec: 0,
-                spatial: 'detached',
-              })
-            );
-          }
-        }
-      } else if (inst.backendHandle?.isPendingLoad && inst.pendingWaitSec < 8.0) {
-        inst.pendingWaitSec += dtRealSec;
-      } else {
-        inst.elapsedSec += dtRealSec * inst.pitch;
-        const duration = Math.max(0.1, inst.backendHandle?.durationSec ?? inst.durationSec);
-        if (inst.elapsedSec >= duration) {
-          inst.loopsCompleted += 1;
-          const targetLoops = inst.loopCountTarget;
-          if (targetLoops !== 'infinite' && inst.loopsCompleted >= targetLoops) {
-            this.disposeInstance(inst, backend, nowRealMs);
-            continue;
-          }
-          inst.elapsedSec %= duration;
-        }
-      }
-
-      if (inst.state === 'stopping') {
-        this.disposeInstance(inst, backend, nowRealMs);
-        continue;
-      }
-
-      if (inst.backendHandle) {
-        backend.updateVoice(inst.backendHandle, {
-          gain: inst.currentEnvelopeGain * inst.baseVolume * mixer.getEffectiveGain(inst.sound.bus),
-          pitch: inst.pitch,
-          lowpassHz: 20000,
-          position: null,
-        });
-      }
+      advanceAuditionVoice(inst, context, transport);
     }
     this.instances = this.instances.filter((i) => i.state !== 'completed');
   }
@@ -776,85 +583,41 @@ export class InstanceManager {
     return stoppedCount;
   }
 
-  private spatialModeIsAttached(inst: ActiveSoundInstance): boolean {
-    return inst.sound.spatial.mode === 'player_attached' || inst.sound.spatial.mode === 'listener_relative';
+  getSnapshots(
+    listenerPos: Vector3,
+    mixer: AudioMixer,
+    acoustics: AcousticEnvironmentManager,
+    disturbances: DisturbanceManager,
+    nowSimMs: number
+  ): ActiveVoiceSnapshot[] {
+    return buildActiveVoiceSnapshots(
+      this.instances,
+      listenerPos,
+      mixer,
+      acoustics,
+      disturbances,
+      nowSimMs
+    );
   }
 
-  getSnapshots(listenerPos: Vector3, mixer: AudioMixer, acoustics: AcousticEnvironmentManager, disturbances: DisturbanceManager, nowSimMs: number): ActiveVoiceSnapshot[] {
-    return this.instances.map((inst) => {
-      if (inst.isAudition) {
-        const effGain = inst.currentEnvelopeGain * inst.baseVolume * mixer.getEffectiveGain(inst.sound.bus);
-        return {
-          instanceId: inst.instanceId,
-          soundId: inst.sound.id,
-          assetId: inst.asset.id,
-          bus: inst.sound.bus,
-          state: inst.state,
-          spatialMode: 'non_spatial',
-          position: null,
-          distanceM: null,
-          effectiveGain: Math.round(effGain * 1000) / 1000,
-          lowpassHz: 20000,
-          pitch: Math.round(inst.pitch * 100) / 100,
-          loopCountTarget: inst.loopCountTarget,
-          loopsCompleted: inst.loopsCompleted,
-          elapsedSec: Math.round(inst.elapsedSec * 10) / 10,
-          durationSec: Math.round(inst.durationSec * 10) / 10,
-          reason: inst.reason,
-          isAudition: true,
-          userPaused: inst.userPaused,
-        };
-      }
-
-      const distM = inst.position ? Math.round(distanceBetween(inst.position, listenerPos) * 10) / 10 : null;
-      const prop = acoustics.evaluatePropagation({
-        busId: inst.sound.bus,
-        spatialMode: inst.sound.spatial.mode,
-        environmentalAcoustics: inst.sound.spatial.environmentalAcoustics ?? true,
-        occlusionEnabled: inst.sound.spatial.occlusion ?? false,
-        bypassBusEnvironmental: mixer.bypassesEnvironmentalAttenuation(inst.sound.bus),
-        sourceInsideSameStructure: inst.sourceInsideSameStructure,
-        sourceStructureId: inst.sourceStructureId,
-        listenerStructureId: null,
-        soundTags: inst.sound.tags,
-      });
-      const supp = disturbances.evaluateSuppression({
-        soundId: inst.sound.id,
-        busId: inst.sound.bus,
-        tags: inst.sound.tags,
-        position: inst.position ?? listenerPos,
-        simTimeMs: nowSimMs,
-        mixer,
-        exemptFromDisturbance: inst.exemptFromDisturbance,
-      });
-      const effGain =
-        inst.currentEnvelopeGain *
-        inst.baseVolume *
-        mixer.getEffectiveGain(inst.sound.bus) *
-        prop.gainMultiplier *
-        supp.gainMultiplier;
-
-      return {
-        instanceId: inst.instanceId,
-        soundId: inst.sound.id,
-        assetId: inst.asset.id,
-        bus: inst.sound.bus,
-        state: inst.state,
-        spatialMode: inst.sound.spatial.mode,
-        position: inst.position ? { ...inst.position } : null,
-        distanceM: distM,
-        effectiveGain: Math.round(effGain * 1000) / 1000,
-        lowpassHz: prop.lowpassHz,
-        pitch: Math.round(inst.pitch * 100) / 100,
-        loopCountTarget: inst.loopCountTarget,
-        loopsCompleted: inst.loopsCompleted,
-        elapsedSec: Math.round(inst.elapsedSec * 10) / 10,
-        durationSec: Math.round(inst.durationSec * 10) / 10,
-        reason: inst.reason,
-        isAudition: false,
-        userPaused: inst.userPaused,
-      };
-    });
+  private createVoiceTransport(
+    backend: AudioBackend,
+    assetsMap: ReadonlyMap<string, AssetDefinition>,
+    rng: SeededRng,
+    nowRealMs: number
+  ): VoiceTransport {
+    return {
+      nextAsset: (sound) => this.assetSelector.select(sound, assetsMap, rng) ?? undefined,
+      startVoice: (params) => backend.startVoice(params),
+      updateVoice: (handle, params) => backend.updateVoice(handle, params),
+      releaseVoice: (inst, fadeSec) => {
+        if (inst.backendHandle) {
+          backend.stopVoice(inst.backendHandle, fadeSec);
+          inst.backendHandle = null;
+        }
+      },
+      stopVoice: (inst) => this.disposeInstance(inst, backend, nowRealMs),
+    };
   }
 
   disposeAll(backend: AudioBackend): void {
