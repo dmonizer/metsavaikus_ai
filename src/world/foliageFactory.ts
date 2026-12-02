@@ -7,19 +7,8 @@ import {
 } from './botanicalGeometry';
 import type { CircleCollider } from './architectureAndProps';
 import { computeTreeLodFadeBands } from '../game/qualityGovernor';
-import {
-  classifySphereFrustum,
-  commitCompactedInstancedMesh,
-  FrustumCullStatus,
-  sphereIntersectsFrustum,
-} from './forestFrustumCuller';
 import { containsFootprint, excludeShelterVegetation, ShelterGeometry } from './shelterGeometry';
-import {
-  CHUNK_COUNT,
-  CHUNK_SIZE,
-  getActiveBlueprint,
-  getTerrainHeight,
-} from './terrainMath';
+import { CHUNK_COUNT, CHUNK_SIZE, getActiveBlueprint } from './terrainMath';
 import type { ActiveChunkSlot } from './terrainChunkManager';
 import type { WorldTextures } from './proceduralTextures';
 import { FoliageFadeUniforms } from './foliageFactory/fadeUniforms';
@@ -30,32 +19,16 @@ import {
 } from './foliageFactory/instancedLayers';
 import { VegetationChunkCache } from './foliageFactory/chunkCache';
 import { layerSlabRanges, uploadVisibleSlabs } from './foliageFactory/chunkSlabUpload';
+import { DeadfallField, DeadfallState, DeadfallKick } from './foliageFactory/deadfall';
+import { DynamicFloraProps, SpawnedFlora } from './foliageFactory/dynamicFloraProps';
 import { GrassCarpet } from './foliageFactory/grassCarpet';
 import { LayerResources } from './foliageFactory/layerResources';
 import type { WindUniformSet } from './vegetation/foliageShaders';
-import { bakeVegetationChunk } from './vegetation/vegetationChunkBaker';
 import {
-  BakedSlab,
-  CAP_BOG_PINE,
-  CAP_BOULDER,
-  CAP_DEADFALL,
-  CAP_FERN,
-  CAP_HAZEL,
-  CAP_JUNIPER,
-  CAP_LOD0,
-  CAP_LOD1,
-  CAP_LOD2,
-  CAP_MOSS,
-  CAP_REED,
-  CAP_SAPLING,
-  CAP_SHRUB,
-  ChunkBucketBaked,
-  COLLIDER_CELL_SIZE,
   DeadfallLogTarget,
   DynamicFloraKind,
   GRASS_BLADE_CAP,
   GRASS_TILE_RADIUS,
-  MAX_CHUNK_CACHE,
   MOSS_CARPET_CAP,
   SHORT_GRASS_CAP,
   TALL_UNDERGROWTH_CAP,
@@ -73,8 +46,6 @@ export type {
   VegetationStats,
 };
 
-const _bakeDummy = new THREE.Object3D();
-
 export class WorldVegetationSystem {
   readonly group = new THREE.Group();
   readonly windTimeUniform = { value: 0 };
@@ -83,7 +54,6 @@ export class WorldVegetationSystem {
   readonly sunDirUniform = { value: new THREE.Vector3(0.5, 0.6, 0.35).normalize() };
   readonly sunColorUniform = { value: new THREE.Color(0xfff1d6) };
 
-  readonly dynamicPropsGroup = new THREE.Group();
   readonly inspectableMeshes: THREE.Object3D[] = [];
 
   private readonly wind: WindUniformSet = {
@@ -97,10 +67,12 @@ export class WorldVegetationSystem {
   private readonly resources = new LayerResources(this.group);
   private readonly layers: VegetationLayers;
 
+  private readonly deadfallState = new DeadfallState();
   private readonly chunks: VegetationChunkCache;
+  private readonly deadfall: DeadfallField;
+  private readonly dynamicProps: DynamicFloraProps;
   private readonly grass: GrassCarpet;
   private disposed = false;
-  private readonly dynamicMaterialDisposables: Array<{ dispose: () => void }> = [];
   private lastVisibilitySig = '';
   private lastCullCamX = 999999;
   private lastCullCamZ = 999999;
@@ -108,8 +80,6 @@ export class WorldVegetationSystem {
   private lastCullFwdZ = 0;
   private lastFogCullDist = 225;
   private lastQualitySig = '';
-  private readonly brokenDeadfallIds = new Set<string>();
-  private readonly deadfallKicksRemaining = new Map<string, number>();
   private forceVisRebuild = false;
 
   private cachedTreesCount = 0;
@@ -118,11 +88,7 @@ export class WorldVegetationSystem {
   private cachedCandidateCount = 0;
   private diagVisRebuilds = 0;
 
-  private readonly dynamicPropMaterials = new Map<string, THREE.Material>();
-  private dynamicPropCounter = 0;
-
   private readonly isLowPowerGpu: boolean;
-  private readonly isSoftwareGl: boolean;
 
   constructor(
     textures: WorldTextures,
@@ -131,21 +97,30 @@ export class WorldVegetationSystem {
     private readonly shelters: ShelterGeometry
   ) {
     this.isLowPowerGpu = isLowPowerGpu;
-    this.isSoftwareGl = isSoftwareGl;
     const grassCaps: GrassLayerCaps = {
       blade: isSoftwareGl ? 2200 : isLowPowerGpu ? 9500 : GRASS_BLADE_CAP,
       short: isSoftwareGl ? 3200 : isLowPowerGpu ? 13000 : SHORT_GRASS_CAP,
       moss: isSoftwareGl ? 1800 : isLowPowerGpu ? 7000 : MOSS_CARPET_CAP,
       tall: isSoftwareGl ? 750 : isLowPowerGpu ? 3400 : TALL_UNDERGROWTH_CAP,
     };
-    this.chunks = new VegetationChunkCache(this.isInsideBuilding, {
-      brokenIds: this.brokenDeadfallIds,
-      kicksRemaining: this.deadfallKicksRemaining,
-    });
+    this.chunks = new VegetationChunkCache(this.isInsideBuilding, this.deadfallState);
+    this.deadfall = new DeadfallField(this.chunks, this.deadfallState);
     this.group.userData.debugLayer = 'foliage';
-    this.dynamicPropsGroup.userData.debugLayer = 'foliage';
     this.layers = buildVegetationLayers(this.resources, textures, this.wind, this.fades, grassCaps, isSoftwareGl);
-    this.group.add(this.dynamicPropsGroup);
+    this.dynamicProps = new DynamicFloraProps(
+      {
+        boulder: this.layers.boulder,
+        spruce: { trunk: this.layers.spruce.trunk0, crown: this.layers.spruce.crown0 },
+        lone_spruce: { trunk: this.layers.loneSpruce.trunk0, crown: this.layers.loneSpruce.crown0 },
+        spruce_sapling: { trunk: this.layers.sapling.trunk, crown: this.layers.sapling.foliage },
+        pine: { trunk: this.layers.pine.trunk0, crown: this.layers.pine.crown0 },
+        birch: { trunk: this.layers.birch.trunk0, crown: this.layers.birch.crown0 },
+        bog_pine: { trunk: this.layers.bogPine.trunk, crown: this.layers.bogPine.crown },
+      },
+      isSoftwareGl,
+      (collider) => this.chunks.indexColliders([collider])
+    );
+    this.group.add(this.dynamicProps.group);
     this.tagInspectableLayers();
     this.group.traverse((node) => {
       if (node instanceof THREE.InstancedMesh) node.receiveShadow = true;
@@ -202,38 +177,7 @@ export class WorldVegetationSystem {
     tag(this.layers.reed, 'Bog Reeds (Pilliroog)', 'reed');
     tag(this.layers.boulder, 'Glacial Boulder (Rändrahn)', 'boulder');
     tag(this.layers.boulderOutcrop, 'Granite Outcrop', 'boulder');
-    this.inspectableMeshes.push(this.dynamicPropsGroup);
-  }
-
-  private getOrCloneDynamicMaterial(key: string, src: THREE.Material): THREE.Material {
-    const existing = this.dynamicPropMaterials.get(key);
-    if (existing) return existing;
-    let mat: THREE.Material;
-    if (src instanceof THREE.MeshStandardMaterial) {
-      mat = new THREE.MeshStandardMaterial({
-        map: src.map,
-        normalMap: src.normalMap,
-        normalScale: src.normalScale.clone(),
-        roughness: src.roughness,
-        metalness: src.metalness,
-        envMapIntensity: src.envMapIntensity,
-        vertexColors: src.vertexColors,
-        alphaTest: src.alphaTest,
-        side: src.side,
-      });
-    } else if (src instanceof THREE.MeshLambertMaterial) {
-      mat = new THREE.MeshLambertMaterial({
-        map: src.map,
-        alphaTest: src.alphaTest,
-        vertexColors: src.vertexColors,
-        side: src.side,
-      });
-    } else {
-      mat = src.clone();
-    }
-    this.dynamicPropMaterials.set(key, mat);
-    this.dynamicMaterialDisposables.push(mat);
-    return mat;
+    this.inspectableMeshes.push(this.dynamicProps.group);
   }
 
   spawnDynamicProp(
@@ -242,92 +186,8 @@ export class WorldVegetationSystem {
     z: number,
     scale?: number,
     rotY?: number
-  ): { id: string; kind: DynamicFloraKind; x: number; y: number; z: number; radius: number } {
-    const id = `dyn_${kind}_${++this.dynamicPropCounter}`;
-    const y = getTerrainHeight(x, z) - (kind === 'boulder' ? 0.05 : 0.08);
-    const yaw = rotY ?? Math.random() * Math.PI * 2;
-    const grp = new THREE.Group();
-    grp.position.set(x, y, z);
-    grp.rotation.y = yaw;
-    const shadows = !this.isSoftwareGl;
-
-    let propScale = scale ?? 1;
-    let radius = 0.3;
-    let label: string = kind;
-
-    if (kind === 'boulder') {
-      propScale = scale ?? 0.95;
-      radius = propScale * 0.78;
-      label = 'Glacial Boulder (Spawned)';
-      const mat = this.getOrCloneDynamicMaterial('boulder', this.layers.boulder.material as THREE.Material);
-      const mesh = new THREE.Mesh(this.layers.boulder.geometry, mat);
-      mesh.castShadow = shadows;
-      mesh.receiveShadow = true;
-      grp.add(mesh);
-    } else {
-      let trunkSrc: THREE.InstancedMesh = this.layers.spruce.trunk0;
-      let crownSrc: THREE.InstancedMesh = this.layers.spruce.crown0;
-      if (kind === 'spruce') {
-        propScale = scale ?? 1.0;
-        radius = 0.34 * propScale;
-        label = 'Norway Spruce (Spawned)';
-        trunkSrc = this.layers.spruce.trunk0;
-        crownSrc = this.layers.spruce.crown0;
-      } else if (kind === 'lone_spruce') {
-        propScale = scale ?? 1.0;
-        radius = 0.38 * propScale;
-        label = 'Lone Norway Spruce (Spawned)';
-        trunkSrc = this.layers.loneSpruce.trunk0;
-        crownSrc = this.layers.loneSpruce.crown0;
-      } else if (kind === 'spruce_sapling') {
-        propScale = scale ?? 1.0;
-        radius = 0.25 * propScale;
-        label = 'Spruce Sapling (Spawned)';
-        trunkSrc = this.layers.sapling.trunk;
-        crownSrc = this.layers.sapling.foliage;
-      } else if (kind === 'pine') {
-        propScale = scale ?? 1.0;
-        radius = 0.34 * propScale;
-        label = 'Scots Pine (Spawned)';
-        trunkSrc = this.layers.pine.trunk0;
-        crownSrc = this.layers.pine.crown0;
-      } else if (kind === 'birch') {
-        propScale = scale ?? 1.0;
-        radius = 0.3 * propScale;
-        label = 'Silver Birch (Spawned)';
-        trunkSrc = this.layers.birch.trunk0;
-        crownSrc = this.layers.birch.crown0;
-      } else if (kind === 'bog_pine') {
-        propScale = scale ?? 1.0;
-        radius = 0.24 * propScale;
-        label = 'Bog Pine (Spawned)';
-        trunkSrc = this.layers.bogPine.trunk;
-        crownSrc = this.layers.bogPine.crown;
-      }
-      const trunkMat = this.getOrCloneDynamicMaterial(`${kind}_trunk`, trunkSrc.material as THREE.Material);
-      const crownMat = this.getOrCloneDynamicMaterial(`${kind}_crown`, crownSrc.material as THREE.Material);
-      const trunkMesh = new THREE.Mesh(trunkSrc.geometry, trunkMat);
-      trunkMesh.castShadow = shadows;
-      trunkMesh.receiveShadow = true;
-      const crownMesh = new THREE.Mesh(crownSrc.geometry, crownMat);
-      crownMesh.castShadow = false;
-      crownMesh.receiveShadow = true;
-      grp.add(trunkMesh, crownMesh);
-    }
-
-    grp.scale.setScalar(propScale);
-    const meta = { id, kind, scale: Math.round(propScale * 100) / 100, spawned: true };
-    grp.userData.debugLayer = 'foliage';
-    grp.userData.debugName = label;
-    grp.userData.debugMeta = meta;
-    grp.traverse((child) => {
-      child.userData.debugLayer = 'foliage';
-      child.userData.debugName = label;
-      child.userData.debugMeta = meta;
-    });
-    this.dynamicPropsGroup.add(grp);
-    this.chunks.indexColliders([{ x, z, r: radius }]);
-    return { id, kind, x, y, z, radius };
+  ): SpawnedFlora {
+    return this.dynamicProps.spawn(kind, x, z, scale, rotY);
   }
 
   private readonly isInsideBuilding = (x: number, z: number): boolean =>
@@ -450,17 +310,7 @@ export class WorldVegetationSystem {
       !fogDirty &&
       !qualityDirty
     ) {
-      if (stats) {
-        stats.treesRendered = this.cachedTreesCount;
-        stats.foliageRendered =
-          this.cachedFoliageCount +
-          this.layers.grass.blade.count +
-          this.layers.grass.short.count +
-          this.layers.grass.moss.count +
-          this.layers.grass.tall.count;
-        stats.culledInstances = this.cachedCulledCount;
-        stats.candidateInstances = this.cachedCandidateCount;
-      }
+      this.applyStats(stats);
       return;
     }
 
@@ -490,17 +340,20 @@ export class WorldVegetationSystem {
     this.cachedCandidateCount = uploaded.candidateInstances;
     this.cachedCulledCount = Math.max(0, uploaded.candidateInstances - uploaded.renderedInstances);
 
-    if (stats) {
-      stats.treesRendered = this.cachedTreesCount;
-      stats.foliageRendered =
-        this.cachedFoliageCount +
-        this.layers.grass.blade.count +
-        this.layers.grass.short.count +
-        this.layers.grass.moss.count +
-        this.layers.grass.tall.count;
-      stats.culledInstances = this.cachedCulledCount;
-      stats.candidateInstances = this.cachedCandidateCount;
-    }
+    this.applyStats(stats);
+  }
+
+  private applyStats(stats?: VegetationStats): void {
+    if (!stats) return;
+    stats.treesRendered = this.cachedTreesCount;
+    stats.foliageRendered =
+      this.cachedFoliageCount +
+      this.layers.grass.blade.count +
+      this.layers.grass.short.count +
+      this.layers.grass.moss.count +
+      this.layers.grass.tall.count;
+    stats.culledInstances = this.cachedCulledCount;
+    stats.candidateInstances = this.cachedCandidateCount;
   }
 
   findTargetDeadfall(
@@ -509,129 +362,17 @@ export class WorldVegetationSystem {
     maxDist = 4.8,
     isObstructed?: (hitDist: number) => boolean
   ): DeadfallLogTarget | null {
-    const baseVcx = Math.floor(camPos.x / CHUNK_SIZE);
-    const baseVcz = Math.floor(camPos.z / CHUNK_SIZE);
-    let best: DeadfallLogTarget | null = null;
-    let bestProj = maxDist + 1;
-
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const bucket = this.chunks.peek(`${baseVcx + dx}_${baseVcz + dz}`);
-        if (!bucket || bucket.deadfallLogs.length === 0) continue;
-        const logs = bucket.deadfallLogs;
-        for (let i = 0; i < logs.length; i++) {
-          const log = logs[i];
-          if (log.broken) continue;
-          const approxDx = log.x - camPos.x;
-          const approxDz = log.z - camPos.z;
-          const reach = maxDist + 2.4 * log.scale;
-          if (approxDx * approxDx + approxDz * approxDz > reach * reach) continue;
-
-          const ax = Math.cos(log.rotY) * 2.1 * log.scale;
-          const az = -Math.sin(log.rotY) * 2.1 * log.scale;
-          const ly = log.y + 0.2 * log.scale;
-          const hitRadiusSq = (0.64 * log.scale) * (0.64 * log.scale);
-
-          for (let s = -2; s <= 2; s++) {
-            const frac = s * 0.45;
-            const px = log.x + ax * frac;
-            const pz = log.z + az * frac;
-            const vx = px - camPos.x;
-            const vy = ly - camPos.y;
-            const vz = pz - camPos.z;
-            const proj = vx * camDir.x + vy * camDir.y + vz * camDir.z;
-            if (proj < 0.25 || proj > maxDist || proj >= bestProj) continue;
-            const rx = vx - camDir.x * proj;
-            const ry = vy - camDir.y * proj;
-            const rz = vz - camDir.z * proj;
-            if (rx * rx + ry * ry + rz * rz <= hitRadiusSq) {
-              if (isObstructed && isObstructed(proj)) continue;
-              bestProj = proj;
-              best = log;
-            }
-          }
-        }
-      }
-    }
-    return best;
+    return this.deadfall.findTarget(camPos, camDir, maxDist, isObstructed);
   }
 
   getNearestDeadfall(px: number, pz: number): DeadfallLogTarget | null {
-    const baseVcx = Math.floor(px / CHUNK_SIZE);
-    const baseVcz = Math.floor(pz / CHUNK_SIZE);
-    let best: DeadfallLogTarget | null = null;
-    let bestSq = Infinity;
-    for (let dz = -2; dz <= 2; dz++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const bucket = this.chunks.bake(baseVcx + dx, baseVcz + dz);
-        for (let i = 0; i < bucket.deadfallLogs.length; i++) {
-          const log = bucket.deadfallLogs[i];
-          if (log.broken) continue;
-          const dSq = (log.x - px) * (log.x - px) + (log.z - pz) * (log.z - pz);
-          if (dSq < bestSq) {
-            bestSq = dSq;
-            best = log;
-          }
-        }
-      }
-    }
-    return best;
+    return this.deadfall.nearest(px, pz);
   }
 
-  kickDeadfall(
-    id: string
-  ): { hit: boolean; broken: boolean; x: number; y: number; z: number; rotY: number; scale: number } | null {
-    const parts = id.split('_');
-    if (parts.length < 3) return null;
-    const key = `${parts[0]}_${parts[1]}`;
-    const bucket = this.chunks.peek(key);
-    if (!bucket) return null;
-    const log = bucket.deadfallLogs.find((l) => l.id === id);
-    if (!log || log.broken) return null;
-
-    log.kicksRemaining -= 1;
-    this.deadfallKicksRemaining.set(id, log.kicksRemaining);
-    const slab = bucket.cells[log.cellIdx]?.deadfall;
-
-    if (log.kicksRemaining > 0) {
-      log.rotY += 0.12;
-      if (slab && log.slabIdx < slab.count) {
-        _bakeDummy.position.set(log.x, log.y + 0.03, log.z);
-        _bakeDummy.rotation.set(0.06, log.rotY, 0.1);
-        _bakeDummy.scale.setScalar(log.scale);
-        _bakeDummy.updateMatrix();
-        _bakeDummy.matrix.toArray(slab.matrices, log.slabIdx * 16);
-      }
-      this.forceVisRebuild = true;
-      return {
-        hit: true,
-        broken: false,
-        x: log.x,
-        y: log.y,
-        z: log.z,
-        rotY: log.rotY,
-        scale: log.scale,
-      };
-    }
-
-    log.broken = true;
-    this.brokenDeadfallIds.add(id);
-    this.deadfallKicksRemaining.delete(id);
-    if (slab && log.slabIdx < slab.count) {
-      const mOff = log.slabIdx * 16;
-      for (let k = 0; k < 16; k++) slab.matrices[mOff + k] = 0;
-      slab.bounds[log.slabIdx * 4 + 3] = 0;
-    }
-    this.forceVisRebuild = true;
-    return {
-      hit: true,
-      broken: true,
-      x: log.x,
-      y: log.y,
-      z: log.z,
-      rotY: log.rotY,
-      scale: log.scale,
-    };
+  kickDeadfall(id: string): DeadfallKick | null {
+    const result = this.deadfall.kick(id);
+    if (result) this.forceVisRebuild = true;
+    return result;
   }
 
   get grassCount(): number {
@@ -663,8 +404,7 @@ export class WorldVegetationSystem {
     this.disposed = true;
     this.grass.dispose();
     this.chunks.clear();
+    this.dynamicProps.dispose();
     this.resources.dispose();
-    for (const material of this.dynamicMaterialDisposables) material.dispose();
-    this.dynamicMaterialDisposables.length = 0;
   }
 }

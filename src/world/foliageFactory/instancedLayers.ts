@@ -8,7 +8,6 @@ import {
   buildSpruceGeometries,
   buildSpruceSaplingGeometries,
 } from '../botanicalGeometry';
-import { indexTreeGeometry } from '../indexTreeGeometry';
 import type { WorldTextures } from '../proceduralTextures';
 import type { WindUniformSet } from '../vegetation/foliageShaders';
 import {
