@@ -3,14 +3,15 @@ import type { AcousticEnvironmentManager } from './acoustics';
 import type { AudioBackend } from './audioBackend';
 import type { DisturbanceManager } from './disturbanceManager';
 import type { AudioMixer } from './mixer';
+import { planAdmission, planSpawnVirtualisation, resolveVoicePriority, type VoiceEviction } from './instanceManager/admission';
 import { AssetSelector } from './instanceManager/assetSelection';
+import { VoiceQueue, type QueuedSoundRequest } from './instanceManager/voiceQueue';
 import { distanceBetween, usesContinuousPlayback, type ActiveSoundInstance } from './instanceManager/voiceInstance';
 import { resolveSpawnPosition, resolveVoiceLevels } from './instanceManager/spawnParameters';
 import { buildVoiceSource } from './instanceManager/voiceSource';
 import type {
   ActiveVoiceSnapshot,
   AssetDefinition,
-  ConcurrencyPolicy,
   SoundDefinition,
   SpatialQueryProvider,
   Vector3,
@@ -26,22 +27,10 @@ interface RetainedStoppedVoice {
   stoppedAtRealMs: number;
 }
 
-interface QueuedSoundRequest {
-  sound: SoundDefinition;
-  emitterId: string;
-  position: Vector3 | null;
-  enqueuedAtRealMs: number;
-  maxQueueAgeMs: number;
-  sourceStructureId: string | null;
-  sourceInsideSameStructure: boolean;
-  reason: string;
-  exemptFromDisturbance: boolean;
-}
-
 export class InstanceManager {
   private instances: ActiveSoundInstance[] = [];
   private recentlyStopped: RetainedStoppedVoice[] = [];
-  private queued: QueuedSoundRequest[] = [];
+  private readonly queue = new VoiceQueue();
   private readonly assetSelector = new AssetSelector();
   private lastObservedRealMs = 0;
   private seq = 1;
@@ -51,7 +40,7 @@ export class InstanceManager {
   }
 
   getQueuedCount(): number {
-    return this.queued.length;
+    return this.queue.size;
   }
 
   findActiveForSound(
@@ -114,6 +103,7 @@ export class InstanceManager {
     const resolvedEmitterId = isAudition
       ? `audition:${sound.id}`
       : (emitterId ?? `${sound.id}:default`);
+    const voicePriority = resolveVoicePriority(sound, isAudition);
 
     // Fade-reversal support: if an instance of this sound+emitter is currently stopping (fading out), reverse fade instead of restarting!
     const existingStopping = this.instances.find(
@@ -131,120 +121,37 @@ export class InstanceManager {
       return { started: true, virtualised: false, instance: existingStopping };
     }
 
-    // Check definition/emitter/bus concurrency limits (paused/virtualised voices do not hold active backend voices)
-    // Audition voices isolate concurrency checks from gameplay instances so active ambient/gait loops never block F9 previews.
-    const isAudibleActive = (i: ActiveSoundInstance) =>
-      i.state === 'starting' || i.state === 'playing' || i.state === 'stopping';
-    const sameDef = this.instances.filter(
-      (i) =>
-        i.sound.id === sound.id &&
-        isAudibleActive(i) &&
-        (isAudition ? i.isAudition : !i.isAudition)
-    );
-    const maxDef = sound.playback.maxInstances;
-    const sameBus = this.instances.filter(
-      (i) =>
-        i.sound.bus === sound.bus &&
-        isAudibleActive(i) &&
-        (isAudition ? i.isAudition : !i.isAudition)
-    );
-    const maxBus = mixer.getMaxConcurrency(sound.bus);
-    const activeNonVirtual = this.instances.filter(isAudibleActive);
-
-    const defHit = maxDef !== undefined && sameDef.length >= maxDef;
-    const busHit = maxBus !== undefined && sameBus.length >= maxBus;
-    const globalHit = activeNonVirtual.length >= maxGlobalActiveVoices;
-
-    const policy: ConcurrencyPolicy = sound.playback.concurrencyPolicy ?? 'allow';
-    const basePriority = sound.playback.priority ?? 50;
-    const newPriority = isAudition ? Math.max(basePriority, 85) : basePriority;
-
-    if (defHit || busHit) {
-      const candidates = defHit ? sameDef : sameBus;
-
-      if (policy === 'reject_new') {
-        return { started: false, virtualised: false, rejectedReason: 'concurrency reject_new' };
-      }
-      if (policy === 'queue') {
-        if (!allowRequeue) {
-          return { started: false, virtualised: false, rejectedReason: 'concurrency_busy' };
-        }
-        const maxQueueAgeMs = parseDurationMs(sound.playback.maxQueueAgeMs, 350);
-        const posRes = resolveSpawnPosition(sound, world, rng, spatialQuery, explicitPosition);
-        if (!posRes.ok) return { started: false, virtualised: false, rejectedReason: 'source placement unavailable' };
-        this.queued.push({
-          sound,
-          emitterId: resolvedEmitterId,
-          position: posRes.pos,
-          enqueuedAtRealMs: nowRealMs,
-          maxQueueAgeMs,
-          sourceStructureId,
-          sourceInsideSameStructure,
-          reason,
-          exemptFromDisturbance,
-        });
-        return { started: false, virtualised: false, rejectedReason: 'queued' };
-      }
-      if (policy === 'restart' && candidates.length > 0) {
-        this.disposeInstance(candidates[0], backend);
-      } else if (policy === 'replace_oldest' && candidates.length > 0) {
-        const oldest = [...candidates].sort((a, b) => a.startedAtRealMs - b.startedAtRealMs)[0];
-        this.disposeInstance(oldest, backend);
-      } else if (policy === 'replace_quietest' && candidates.length > 0) {
-        const quietest = [...candidates].sort((a, b) => a.currentEnvelopeGain * a.baseVolume - b.currentEnvelopeGain * b.baseVolume)[0];
-        if (quietest.priority <= newPriority) {
-          this.disposeInstance(quietest, backend);
-        } else {
-          return { started: false, virtualised: false, rejectedReason: 'existing priority higher' };
-        }
-      } else if (policy === 'replace_lowest_priority' && candidates.length > 0) {
-        const lowest = [...candidates].sort((a, b) => a.priority - b.priority)[0];
-        if (lowest.priority < newPriority) {
-          this.disposeInstance(lowest, backend);
-        } else {
-          return { started: false, virtualised: false, rejectedReason: 'no lower priority voice' };
-        }
-      }
+    const admission = planAdmission({
+      instances: this.instances,
+      sound,
+      isAudition,
+      maxGlobalActiveVoices,
+      busMaxInstances: mixer.getMaxConcurrency(sound.bus),
+    });
+    if (admission.action === 'reject') {
+      return { started: false, virtualised: false, rejectedReason: admission.reason };
     }
-
-    // Re-evaluate global active voice budget after any def/bus eviction; preempt lowest priority if needed
-    const activeAfterDef = this.instances.filter(
-      (i) => i.state === 'starting' || i.state === 'playing' || i.state === 'stopping'
-    );
-    if (activeAfterDef.length >= maxGlobalActiveVoices && policy !== 'virtualise') {
-      const lowestGlobal = [...activeAfterDef].sort((a, b) => a.priority - b.priority)[0];
-      if (lowestGlobal && lowestGlobal.priority < newPriority) {
-        if (lowestGlobal.loopCountTarget === 'infinite') {
-          lowestGlobal.state = 'virtualised';
-          if (lowestGlobal.backendHandle) {
-            backend.stopVoice(lowestGlobal.backendHandle, 0.04);
-            lowestGlobal.backendHandle = null;
-          }
-        } else {
-          this.disposeInstance(lowestGlobal, backend);
-        }
-      } else if (policy === 'queue') {
-        if (!allowRequeue) {
-          return { started: false, virtualised: false, rejectedReason: 'concurrency_busy' };
-        }
-        const maxQueueAgeMs = parseDurationMs(sound.playback.maxQueueAgeMs, 350);
-        const posRes = resolveSpawnPosition(sound, world, rng, spatialQuery, explicitPosition);
-        if (!posRes.ok) return { started: false, virtualised: false, rejectedReason: 'source placement unavailable' };
-        this.queued.push({
-          sound,
-          emitterId: resolvedEmitterId,
-          position: posRes.pos,
-          enqueuedAtRealMs: nowRealMs,
-          maxQueueAgeMs,
-          sourceStructureId,
-          sourceInsideSameStructure,
-          reason,
-          exemptFromDisturbance,
-        });
-        return { started: false, virtualised: false, rejectedReason: 'queued_global_budget' };
-      } else {
-        return { started: false, virtualised: false, rejectedReason: 'global_voice_budget_full' };
+    if (admission.action === 'queue') {
+      if (!allowRequeue) {
+        return { started: false, virtualised: false, rejectedReason: 'concurrency_busy' };
       }
+      return this.enqueueRequest({
+        sound,
+        emitterId: resolvedEmitterId,
+        world,
+        rng,
+        nowRealMs,
+        spatialQuery,
+        explicitPosition,
+        sourceStructureId,
+        sourceInsideSameStructure,
+        reason,
+        exemptFromDisturbance,
+        rejectReason: admission.rejectReason,
+      });
+    }
+    for (const eviction of admission.evictions) {
+      this.applyEviction(eviction, backend);
     }
 
     const posRes = isAudition
@@ -267,17 +174,15 @@ export class InstanceManager {
     const loopCountTarget = sound.playback.loop?.count ?? 1;
     const durationSec = asset.durationSec ?? 2.0;
 
-    // Check distance cull -> spawn virtualised if beyond maximumDistanceM or if policy is virtualise on budget hit
-    const maxDistM = parseDistanceM(sound.spatial.maximumDistanceM, 200);
-    const curDistM = posRes.pos ? distanceBetween(posRes.pos, world.listener.position) : 0;
-    const activeCountAfter = this.instances.filter(
-      (i) => i.state === 'starting' || i.state === 'playing' || i.state === 'stopping'
-    ).length;
-    const shouldVirtualise =
-      !isAudition &&
-      policy === 'virtualise' &&
-      (activeCountAfter >= maxGlobalActiveVoices ||
-        (sound.spatial.mode !== 'non_spatial' && curDistM > maxDistM));
+    const shouldVirtualise = planSpawnVirtualisation({
+      instances: this.instances,
+      sound,
+      isAudition,
+      position: posRes.pos,
+      listenerPosition: world.listener.position,
+      maxGlobalActiveVoices,
+      evictedCount: admission.evictions.length,
+    });
 
     const inst: ActiveSoundInstance = {
       instanceId: `voice_${this.seq++}`,
@@ -291,7 +196,7 @@ export class InstanceManager {
       sourceInsideSameStructure,
       baseVolume,
       pitch,
-      priority: newPriority,
+      priority: voicePriority,
       fadeInSec,
       fadeOutSec,
       currentEnvelopeGain: fadeInSec > 0 ? 0 : 1,
@@ -430,6 +335,56 @@ export class InstanceManager {
     inst.state = 'completed';
   }
 
+  private applyEviction(eviction: VoiceEviction, backend: AudioBackend): void {
+    if (eviction.release === 'dispose') {
+      this.disposeInstance(eviction.target, backend);
+      return;
+    }
+    eviction.target.state = 'virtualised';
+    if (eviction.target.backendHandle) {
+      backend.stopVoice(eviction.target.backendHandle, 0.04);
+      eviction.target.backendHandle = null;
+    }
+  }
+
+  private enqueueRequest(params: {
+    sound: SoundDefinition;
+    emitterId: string;
+    world: WorldContext;
+    rng: SeededRng;
+    nowRealMs: number;
+    spatialQuery: SpatialQueryProvider | undefined;
+    explicitPosition: Vector3 | undefined;
+    sourceStructureId: string | null;
+    sourceInsideSameStructure: boolean;
+    reason: string;
+    exemptFromDisturbance: boolean;
+    rejectReason: string;
+  }): { started: boolean; virtualised: boolean; rejectedReason: string } {
+    const posRes = resolveSpawnPosition(
+      params.sound,
+      params.world,
+      params.rng,
+      params.spatialQuery,
+      params.explicitPosition
+    );
+    if (!posRes.ok) {
+      return { started: false, virtualised: false, rejectedReason: 'source placement unavailable' };
+    }
+    this.queue.enqueue({
+      sound: params.sound,
+      emitterId: params.emitterId,
+      position: posRes.pos,
+      enqueuedAtRealMs: params.nowRealMs,
+      maxQueueAgeMs: parseDurationMs(params.sound.playback.maxQueueAgeMs, 350),
+      sourceStructureId: params.sourceStructureId,
+      sourceInsideSameStructure: params.sourceInsideSameStructure,
+      reason: params.reason,
+      exemptFromDisturbance: params.exemptFromDisturbance,
+    });
+    return { started: false, virtualised: false, rejectedReason: params.rejectReason };
+  }
+
   pauseInstanceById(instanceId: string, backend: AudioBackend): boolean {
     const inst = this.instances.find((i) => i.instanceId === instanceId && i.state !== 'completed');
     if (!inst || inst.userPaused) return false;
@@ -520,9 +475,8 @@ export class InstanceManager {
     this.pruneStopped(nowRealMs);
 
     // 1. Drain or expire queued requests safely using a snapshot (prevents infinite synchronous re-enqueue loops!)
-    if (this.queued.length > 0) {
-      const pending = this.queued;
-      this.queued = [];
+    if (this.queue.size > 0) {
+      const pending = this.queue.takePending();
       const nextQueued: QueuedSoundRequest[] = [];
       for (const q of pending) {
         if (nowRealMs - q.enqueuedAtRealMs > q.maxQueueAgeMs) {
@@ -557,9 +511,7 @@ export class InstanceManager {
           nextQueued.push(q);
         }
       }
-      if (nextQueued.length > 0) {
-        this.queued.push(...nextQueued);
-      }
+      this.queue.retain(nextQueued);
     }
 
     const activeByBus = new Map<string, number>();
@@ -915,6 +867,6 @@ export class InstanceManager {
     }
     this.instances = [];
     this.recentlyStopped = [];
-    this.queued = [];
+    this.queue.clear();
   }
 }
