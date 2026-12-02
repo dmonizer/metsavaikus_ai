@@ -1,164 +1,38 @@
-import { MUSHROOM_SPECIES_INFO, MushroomSpecies } from './gameLogic';
+import { MUSHROOM_SPECIES_INFO } from './gameLogic';
+import type { MushroomSpecies } from './gameLogic';
+import type {
+  InventoryState,
+  ItemDefinition,
+  ItemId,
+  NavigationMode,
+  PackingSelection,
+  WaterBottleInstance,
+} from './itemCatalog/types';
 
-export type ItemCategory =
-  | 'navigation'
-  | 'water'
-  | 'food'
-  | 'gear'
-  | 'mushroom'
-  | 'tools'
-  | 'clothing'
-  | 'camp'
-  | 'firearms';
-
-export type WaterQuality = 'clean' | 'bog' | 'stale';
-export type NavigationMode = 'none' | 'compass' | 'map' | 'both';
-export type PoisonKind = 'bitter' | 'fly_agaric' | 'destroying_angel' | 'stale_water' | 'bog_water';
-
-export type ItemId =
-  | 'compass'
-  | 'paper_map'
-  | 'bottle_05l'
-  | 'bottle_1l'
-  | 'bottle_2l'
-  | 'raw_steak'
-  | 'seared_steak'
-  | 'smoked_sausage'
-  | 'rye_bread'
-  | 'chocolate_bar'
-  | 'dried_berries'
-  | 'roasted_mushrooms'
-  | 'flashlight'
-  | 'extra_battery'
-  | 'lighter'
-  | 'matches'
-  | 'firewood'
-  | 'tent'
-  | 'sleeping_bag'
-  | 'rain_jacket'
-  | 'mushroom_kukeseen'
-  | 'mushroom_kivipuravik'
-  | 'mushroom_kasepuravik'
-  | 'mushroom_kuuseriisikas'
-  | 'mushroom_sapipuravik'
-  | 'mushroom_punakarbseseen'
-  | 'mushroom_valgekarbseseen';
-
-export interface FoodTrait {
-  /** Immediate stomach fullness restored (0-100 scale) */
-  fullness: number;
-  /** Relative stomach drain multiplier: <1 stays longer (steak), >1 burns faster (chocolate) */
-  burnRate: number;
-  /** Optional quick energy lift (e.g. chocolate sugar rush) */
-  energyBoost?: number;
-  /** Optional hydration delta */
-  hydrationDelta?: number;
-  /** Optional core body temperature bump in °C (hot cooked meal) */
-  warmthBoostC?: number;
-  /** Short human label for calorie longevity */
-  stayingPower: 'Short' | 'Moderate' | 'Long';
-  /** Optional toxicity profile */
-  poison?: {
-    kind: PoisonKind;
-    severity: number;
-  };
-  mushroomSpecies?: MushroomSpecies;
-  edibleForCooking?: boolean;
-}
-
-export interface WaterContainerTrait {
-  capacityLiters: number;
-  sipLiters: number;
-}
-
-export interface NavigationTrait {
-  kind: 'compass' | 'map';
-}
-
-export interface LightSourceTrait {
-  maxBattery: number;
-  drainPerGameHour: number;
-}
-
-export interface BatteryTrait {
-  rechargeAmount: number;
-}
-
-export interface FireStarterTrait {
-  kind: 'lighter' | 'matches';
-  usesPerItem: number;
-  stormReliability: number;
-}
-
-/** Extensible optional traits ready for future gear additions (extra clothes, sleeping bag, knife, firearm) */
-export interface ClothingTrait {
-  warmthBonusC: number;
-  rainResistance: number;
-}
-
-export interface SleepGearTrait {
-  outdoorWarmthBonusC: number;
-  energyCapBonus: number;
-}
-
-export interface ToolTrait {
-  kind: string;
-}
-
-export interface WeaponTrait {
-  kind: string;
-  caliber?: string;
-}
-
-export interface FuelTrait {
-  burnValue: number;
-}
-
-export interface ItemDefinition {
-  id: ItemId;
-  name: string;
-  estonian?: string;
-  category: ItemCategory;
-  /** Base dry weight in kg (for water bottles, empty bottle weight; water adds 1.0 kg/L) */
-  weightKg: number;
-  packable: boolean;
-  defaultPackQty: number;
-  maxPackQty: number;
-  description: string;
-  navigation?: NavigationTrait;
-  waterContainer?: WaterContainerTrait;
-  food?: FoodTrait;
-  lightSource?: LightSourceTrait;
-  battery?: BatteryTrait;
-  fireStarter?: FireStarterTrait;
-  fuel?: FuelTrait;
-  clothing?: ClothingTrait;
-  sleepGear?: SleepGearTrait;
-  tool?: ToolTrait;
-  weapon?: WeaponTrait;
-}
+export type {
+  BatteryTrait,
+  ClothingTrait,
+  FireStarterTrait,
+  FoodTrait,
+  FuelTrait,
+  InventoryState,
+  ItemCategory,
+  ItemDefinition,
+  ItemId,
+  LightSourceTrait,
+  NavigationMode,
+  NavigationTrait,
+  PackingSelection,
+  PoisonKind,
+  SleepGearTrait,
+  ToolTrait,
+  WaterBottleInstance,
+  WaterContainerTrait,
+  WaterQuality,
+  WeaponTrait,
+} from './itemCatalog/types';
 
 export const CAMPFIRE_WOOD_COST = 3;
-
-export interface WaterBottleInstance {
-  uid: string;
-  itemId: 'bottle_05l' | 'bottle_1l' | 'bottle_2l';
-  capacityLiters: number;
-  waterLiters: number;
-  waterQuality: WaterQuality;
-  waterTempC: number;
-}
-
-export interface InventoryState {
-  stacks: Partial<Record<ItemId, number>>;
-  bottles: WaterBottleInstance[];
-  wornItems: Partial<Record<ItemId, boolean>>;
-  flashlightBattery: number;
-  lighterUses: number;
-  matchStrikes: number;
-  nextBottleUid: number;
-  debugBallastKg?: number;
-}
 
 export const MUSHROOM_TO_ITEM_ID: Record<MushroomSpecies, ItemId> = {
   kukeseen: 'mushroom_kukeseen',
@@ -171,7 +45,6 @@ export const MUSHROOM_TO_ITEM_ID: Record<MushroomSpecies, ItemId> = {
 };
 
 export const ITEM_CATALOG: Record<ItemId, ItemDefinition> = {
-  // Navigation
   compass: {
     id: 'compass',
     name: 'Magnetic Compass',
@@ -197,7 +70,6 @@ export const ITEM_CATALOG: Record<ItemId, ItemDefinition> = {
     navigation: { kind: 'map' },
   },
 
-  // Water Containers (packed full of clean spring water at 12°C)
   bottle_05l: {
     id: 'bottle_05l',
     name: '0.5 L Trail Flask',
@@ -232,7 +104,6 @@ export const ITEM_CATALOG: Record<ItemId, ItemDefinition> = {
     waterContainer: { capacityLiters: 2.0, sipLiters: 0.25 },
   },
 
-  // Food & Rations
   raw_steak: {
     id: 'raw_steak',
     name: 'Raw Venison Steak',
@@ -356,7 +227,6 @@ export const ITEM_CATALOG: Record<ItemId, ItemDefinition> = {
     },
   },
 
-  // Light & Fire Gear
   flashlight: {
     id: 'flashlight',
     name: 'Field Flashlight',
@@ -419,7 +289,6 @@ export const ITEM_CATALOG: Record<ItemId, ItemDefinition> = {
     fuel: { burnValue: 1 },
   },
 
-  // Camp & Shelter
   tent: {
     id: 'tent',
     name: 'Waterproof Field Tent',
@@ -446,7 +315,6 @@ export const ITEM_CATALOG: Record<ItemId, ItemDefinition> = {
     sleepGear: { outdoorWarmthBonusC: 8.5, energyCapBonus: 10 },
   },
 
-  // Clothing & Rain Gear
   rain_jacket: {
     id: 'rain_jacket',
     name: 'Waterproof Rain Jacket',
@@ -461,7 +329,6 @@ export const ITEM_CATALOG: Record<ItemId, ItemDefinition> = {
     clothing: { warmthBonusC: 1.4, rainResistance: 0.88 },
   },
 
-  // Gathered Wild Mushrooms (all 7 Estonian species)
   mushroom_kukeseen: {
     id: 'mushroom_kukeseen',
     name: MUSHROOM_SPECIES_INFO.kukeseen.english,
@@ -598,8 +465,6 @@ export const PACKABLE_ITEMS: ItemDefinition[] = Object.values(ITEM_CATALOG).filt
   (item) => item.packable
 );
 
-export type PackingSelection = Record<string, number>;
-
 export function createDefaultPackingSelection(): PackingSelection {
   const sel: PackingSelection = {};
   for (const item of PACKABLE_ITEMS) {
@@ -615,7 +480,6 @@ export function getBottleWeightKg(bottle: WaterBottleInstance): number {
 
 export function getPackedItemUnitWeightKg(def: ItemDefinition): number {
   if (def.waterContainer) {
-    // Packed bottles start full of clean water (1.0 kg per liter)
     return def.weightKg + def.waterContainer.capacityLiters;
   }
   return def.weightKg;
@@ -809,9 +673,6 @@ export function consumeEdibleMushrooms(inv: InventoryState, count: number): bool
   return remaining === 0;
 }
 
-/**
- * Check whether the player owns a clothing item and is actively wearing it.
- */
 export function isWearingItem(inv: InventoryState, itemId: ItemId): boolean {
   return (inv.stacks[itemId] ?? 0) > 0 && Boolean(inv.wornItems?.[itemId]);
 }
@@ -824,9 +685,6 @@ export function isWearingRainJacket(inv: InventoryState): boolean {
   return isWearingItem(inv, 'rain_jacket');
 }
 
-/**
- * Toggle wearing a clothing item on/off. Returns the new worn state, or null if not owned/wearable.
- */
 export function toggleWearClothing(inv: InventoryState, itemId: ItemId): boolean | null {
   const def = ITEM_CATALOG[itemId];
   if (!def?.clothing || (inv.stacks[itemId] ?? 0) <= 0) return null;
@@ -840,9 +698,6 @@ export function toggleWearClothing(inv: InventoryState, itemId: ItemId): boolean
   return next;
 }
 
-/**
- * Sum clothing insulation / rain resistance across actively WORN clothing items.
- */
 export function computeClothingBonuses(inv: InventoryState): {
   warmthBonusC: number;
   rainResistance: number;
@@ -870,9 +725,6 @@ export function hasSleepingBag(inv: InventoryState): boolean {
   return (inv.stacks.sleeping_bag ?? 0) > 0;
 }
 
-/**
- * Sum sleep insulation & comfort bonuses across any carried sleep gear (e.g. sleeping bag).
- */
 export function computeSleepGearBonuses(inv: InventoryState): {
   warmthBonusC: number;
   energyCapBonus: number;
