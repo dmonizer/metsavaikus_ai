@@ -29,6 +29,8 @@ export class WebAudioHybridBackend implements AudioBackend {
   private limiterEnabled = true;
 
   private recordingsToPreload: readonly AssetDefinition[] = [];
+  private nextPreload = 0;
+  private drainingPreloads = false;
   private proceduralCount = 0;
 
   private noise: NoiseBuffers = { white: null, pink: null };
@@ -62,14 +64,28 @@ export class WebAudioHybridBackend implements AudioBackend {
 
     this.noise = createNoiseBuffers(ctx);
 
-    for (const asset of this.recordingsToPreload) void this.cache.load(ctx, asset);
+    this.nextPreload = 0;
+    void this.decodePreloads();
   }
 
   preloadAssets(assets: readonly AssetDefinition[]): void {
     this.recordingsToPreload = assets.filter(asset => asset.preload && !asset.procedural && !asset.placeholder);
     this.proceduralCount = assets.filter((a) => a.procedural).length;
-    if (!this.ctx) return;
-    for (const asset of this.recordingsToPreload) void this.cache.load(this.ctx, asset);
+    this.nextPreload = 0;
+    void this.decodePreloads();
+  }
+
+  private async decodePreloads(): Promise<void> {
+    if (!this.ctx || this.drainingPreloads) return;
+    this.drainingPreloads = true;
+    try {
+      while (this.nextPreload < this.recordingsToPreload.length) {
+        const asset = this.recordingsToPreload[this.nextPreload++];
+        await this.cache.load(this.ctx, asset);
+      }
+    } finally {
+      this.drainingPreloads = false;
+    }
   }
 
   async preloadRecordings(): Promise<void> {
@@ -161,6 +177,7 @@ export class WebAudioHybridBackend implements AudioBackend {
   }
 
   dispose(): void {
+    this.recordingsToPreload = [];
     this.cache.dispose();
     for (const voice of this.voices.values()) voice.terminate();
     this.voices.clear();

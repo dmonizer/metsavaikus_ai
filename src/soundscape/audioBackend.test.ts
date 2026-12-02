@@ -561,3 +561,36 @@ test('mock backend stays importable from the audio backend entry point', () => {
   assert.equal(handle.durationSec, 2.0);
   assert.equal(backend.records.length, 1);
 });
+
+test('unlock serializes background decoding while a requested voice can load immediately', async () => {
+  const assets = ['first', 'second', 'urgent'].map(file => ({ ...recording, id: file, file }));
+  const fetchStub = stubFetch(new Map(assets.map(({ file }) => [file, () => bytesResponse(file)])));
+  const backend = new WebAudioHybridBackend({ resolveAssetUrl: file => file });
+  const ctx = new FakeContext();
+  const started: string[] = [];
+  let releaseFirst!: () => void;
+  const gate = new Promise<void>(resolve => { releaseFirst = resolve; });
+  ctx.decodeAudioData = async bytes => {
+    const file = new TextDecoder().decode(bytes);
+    started.push(file);
+    if (file === 'first') await gate;
+    return new FakeBuffer(1, 256);
+  };
+  try {
+    backend.preloadAssets(assets);
+    await backend.preloadRecordings();
+    backend.attachAudioContext(asContext(ctx));
+    await flush();
+    assert.deepEqual(started, ['first']);
+    backend.startVoice(voiceParams(assets[2]));
+    await flush();
+    assert.deepEqual(started, ['first', 'urgent']);
+    releaseFirst();
+    await flush();
+    assert.deepEqual(started, ['first', 'urgent', 'second']);
+  } finally {
+    backend.dispose();
+    releaseFirst();
+    fetchStub.restore();
+  }
+});

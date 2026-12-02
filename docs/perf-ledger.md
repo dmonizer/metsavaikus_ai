@@ -246,3 +246,18 @@ The reverse-order pair reduced the first-window difference from 5.4 to 0.4 FPS. 
 The layer extraction in `34101b3` omitted the call to `indexTreeGeometry` for six tree families. The helper and its direct tests survived. Restoring it before layer creation reuses identical vertices across the same triangles. The production-layer regression test fails on the unindexed birch trunk on 899ce4b. The existing per-attribute test checks expansion of every tree geometry against its original bytes.
 
 At a fixed near-spawn road position (−62.72, −277.42), suppressing all wind-animated vegetation draws twice for diagnosis yielded 28.9 and 30.4 FPS. Interleaved full-scene windows ran at 13.0–13.8 FPS. Skipping terrain alone gave 14.0 FPS. Those experiments isolated draw cost and were excluded from the fix. Waiting 12 seconds before walking on the control also left the first six walking seconds around 12 FPS.
+
+## Firefox audio unlock under a shared CPU quota
+
+The submitted Firefox profile for seed 47683 included process CPU counters for the whole browser. Relative to the first gameplay canvas click, they totalled 4.02, 4.03 and 4.02 CPU cores over seconds 0–6, 6–12 and 12–18. The running browser's systemd unit had a 400 ms CPU budget per 100 ms period shared across processes. At seconds 21–23 the total fell to 2.57 cores and the game delivered 39 animation callbacks in two seconds. Media decoder threads appeared in the game and utility processes during the slow window. This profile and the earlier F8 capture came from separate walks. The native profile does not attribute every decoder thread to a specific asset.
+
+Run group `2026-12-02-firefox-cpu-quota` used an isolated Firefox session with the same quota, the current local sound definitions, Ultra at 150%, and forward input from spawn. The window entered fullscreen at gameplay entry and reached 3840×2160. The game captured from the first gameplay frame. An audio probe recorded the start, completion and PCM size of each decode. The two eager preload loops already existed before the split in `709bb40`. The fix serializes background loads and lets active voices bypass the backlog through the same file cache.
+
+| Run | Peak simultaneous decodes | First 2 s FPS | First 6 s FPS | 6–12 s FPS | Worst frame in first 6 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `forest-capped` | 66 | 8.2 | 13.6 | 18.2 | 259 ms |
+| `forest-serial` | 1 | 15.0 | 16.3 | 17.9 | 137 ms |
+| `forest-ondemand` | 6 | 13.9 | 16.1 | 17.7 | 154 ms |
+| `forest-control-repeat` | 66 | 6.4 | 11.2 | 17.8 | 487 ms |
+
+The first and last runs used the original eager loader. The serial experiment queued every decode in the browser harness. The actual change (forest-ondemand) queued only background preloads. All runs decoded 66 recordings, about 341 MiB of PCM each run. These fresh profiles verify the burst reduction and show its largest effect during startup. The original multi-tab session has yet to be retested with the fix.
