@@ -1,6 +1,6 @@
 import { parseDistanceM } from '../clocks';
 import type { StartVoiceParams } from '../audioBackend';
-import type { ActiveSoundInstance } from './voiceInstance';
+import { FULL_BAND_LOWPASS_HZ, WORLD_LOWPASS_HZ, type ActiveSoundInstance } from './voiceInstance';
 
 export type VoiceSourceSpatial = 'sound' | 'audition_aware' | 'detached';
 
@@ -13,8 +13,6 @@ export interface VoiceSourceOptions {
 
 const DETACHED_REFERENCE_DISTANCE_M = 5;
 const DETACHED_MAXIMUM_DISTANCE_M = 200;
-const FULL_BAND_LOWPASS_HZ = 20000;
-const WORLD_LOWPASS_HZ = 18000;
 
 export function buildVoiceSource(
   voice: ActiveSoundInstance,

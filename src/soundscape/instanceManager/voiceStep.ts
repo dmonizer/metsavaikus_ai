@@ -13,6 +13,7 @@ import type {
 import {
   countAudibleActive,
   distanceBetween,
+  FULL_BAND_LOWPASS_HZ,
   usesContinuousPlayback,
   type ActiveSoundInstance,
 } from './voiceInstance';
@@ -48,7 +49,6 @@ export interface AuditionVoiceStepContext extends VoiceStepTiming {
 }
 
 const PENDING_LOAD_TIMEOUT_SEC = 8.0;
-const FULL_BAND_LOWPASS_HZ = 20000;
 
 export function advanceActiveVoice(
   voice: ActiveSoundInstance,

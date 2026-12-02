@@ -2,9 +2,7 @@ import type { AcousticEnvironmentManager } from '../acoustics';
 import type { DisturbanceManager } from '../disturbanceManager';
 import type { AudioMixer } from '../mixer';
 import type { ActiveVoiceSnapshot, Vector3 } from '../types';
-import { distanceBetween, type ActiveSoundInstance } from './voiceInstance';
-
-const FULL_BAND_LOWPASS_HZ = 20000;
+import { distanceBetween, FULL_BAND_LOWPASS_HZ, type ActiveSoundInstance } from './voiceInstance';
 
 export function buildActiveVoiceSnapshots(
   voices: readonly ActiveSoundInstance[],

@@ -1,10 +1,8 @@
 import type { ActiveVoiceSnapshot } from '../types';
-import type { ActiveSoundInstance } from './voiceInstance';
+import { FULL_BAND_LOWPASS_HZ, WORLD_LOWPASS_HZ, type ActiveSoundInstance } from './voiceInstance';
 
 const STOPPED_VOICE_RETENTION_MS = 5000;
 const STOPPED_VOICE_LIMIT = 40;
-const WORLD_LOWPASS_HZ = 18000;
-const FULL_BAND_LOWPASS_HZ = 20000;
 
 interface RetainedStoppedVoice {
   snapshot: ActiveVoiceSnapshot;

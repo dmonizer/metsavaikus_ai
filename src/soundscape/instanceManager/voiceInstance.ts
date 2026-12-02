@@ -40,6 +40,9 @@ export interface ActiveSoundInstance {
   pausedBeforeUserPauseState?: InstanceLifecycleState;
 }
 
+export const WORLD_LOWPASS_HZ = 18000;
+export const FULL_BAND_LOWPASS_HZ = 20000;
+
 export function usesContinuousPlayback(sound: SoundDefinition): boolean {
   const count = sound.playback.loop?.count ?? 1;
   const pause = sound.playback.loop?.pause;
