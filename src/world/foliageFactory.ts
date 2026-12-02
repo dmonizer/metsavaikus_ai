@@ -1,35 +1,38 @@
-import { indexTreeGeometry } from './indexTreeGeometry';
 import * as THREE from 'three';
-import { ShelterGeometry, containsFootprint, excludeShelterVegetation } from './shelterGeometry';
 import {
-  CHUNK_COUNT,
-  CHUNK_SIZE,
-  getTerrainHeight,
-  getActiveBlueprint,
-} from './terrainMath';
-import { ActiveChunkSlot } from './terrainChunkManager';
-import { WorldTextures } from './proceduralTextures';
+  buildConnectedTube,
+  createBogPineSegments,
+  ConnectedTubeSegment,
+  TreeTopologyReport,
+} from './botanicalGeometry';
 import type { CircleCollider } from './architectureAndProps';
+import { computeTreeLodFadeBands } from '../game/qualityGovernor';
 import {
   classifySphereFrustum,
   commitCompactedInstancedMesh,
   FrustumCullStatus,
   sphereIntersectsFrustum,
 } from './forestFrustumCuller';
-import { computeTreeLodFadeBands } from '../game/qualityGovernor';
+import { containsFootprint, excludeShelterVegetation, ShelterGeometry } from './shelterGeometry';
 import {
-  buildBirchGeometries,
-  buildBogPineGeometries,
-  buildConnectedTube,
-  buildErraticBoulderGeo,
-  buildLoneSpruceGeometries,
-  buildPineGeometries,
-  buildSpruceGeometries,
-  buildSpruceSaplingGeometries,
-  ConnectedTubeSegment,
-  createBogPineSegments,
-  TreeTopologyReport,
-} from './botanicalGeometry';
+  CHUNK_COUNT,
+  CHUNK_SIZE,
+  getActiveBlueprint,
+  getTerrainHeight,
+} from './terrainMath';
+import type { ActiveChunkSlot } from './terrainChunkManager';
+import type { WorldTextures } from './proceduralTextures';
+import { FoliageFadeUniforms } from './foliageFactory/fadeUniforms';
+import {
+  buildVegetationLayers,
+  GrassLayerCaps,
+  VegetationLayers,
+} from './foliageFactory/instancedLayers';
+import { LayerResources } from './foliageFactory/layerResources';
+import type { WindUniformSet } from './vegetation/foliageShaders';
+import { GrassTilePrefetch } from './vegetation/grassTilePrefetch';
+import { appendShuffledSlab, bakeGrassTile } from './vegetation/grassTileStreamer';
+import { bakeVegetationChunk } from './vegetation/vegetationChunkBaker';
 import {
   BakedSlab,
   CAP_BOG_PINE,
@@ -61,30 +64,6 @@ import {
   VegetationQualityOptions,
   VegetationStats,
 } from './vegetation/vegetationTypes';
-import {
-  buildBilberrySubShrubGeo,
-  buildFallenLogGeo,
-  buildGrassTuftGeo,
-  buildHazelBushGeometries,
-  buildJuniperBushGeo,
-  buildMossCarpetGeo,
-  buildMossHummockGeo,
-  buildOpaqueReedClumpGeo,
-  buildPhotoFernRosetteGeo,
-  buildShortGrassGeo,
-  buildTallUndergrowthGeo,
-} from './vegetation/understoryGeometry';
-import {
-  addBoulderMossLichenShader,
-  addDistanceFade,
-  addDualBarkBlend,
-  addWindSway,
-  FadeUniformPair,
-  WindUniformSet,
-} from './vegetation/foliageShaders';
-import { bakeVegetationChunk } from './vegetation/vegetationChunkBaker';
-import { GrassTilePrefetch } from './vegetation/grassTilePrefetch';
-import { appendShuffledSlab, bakeGrassTile } from './vegetation/grassTileStreamer';
 
 export { buildConnectedTube, createBogPineSegments };
 export type {
@@ -106,19 +85,20 @@ export class WorldVegetationSystem {
   readonly sunDirUniform = { value: new THREE.Vector3(0.5, 0.6, 0.35).normalize() };
   readonly sunColorUniform = { value: new THREE.Color(0xfff1d6) };
 
-  private readonly lod0InFadeUniforms: FadeUniformPair = { start: { value: 50 }, end: { value: 56 } };
-  private readonly lod0OutFadeUniforms: FadeUniformPair = { start: { value: 56 }, end: { value: 62 } };
-  private readonly lod1InFadeUniforms: FadeUniformPair = { start: { value: 124 }, end: { value: 132 } };
-  private readonly lod1OutFadeUniforms: FadeUniformPair = { start: { value: 132 }, end: { value: 140 } };
-  private readonly treeFadeUniforms: FadeUniformPair = { start: { value: 184 }, end: { value: 226 } };
-  private readonly bogFadeUniforms: FadeUniformPair = { start: { value: 114 }, end: { value: 150 } };
-  private readonly bushFadeUniforms: FadeUniformPair = { start: { value: 88 }, end: { value: 124 } };
-  private readonly underFadeUniforms: FadeUniformPair = { start: { value: 54 }, end: { value: 86 } };
-  private readonly boulderFadeUniforms: FadeUniformPair = { start: { value: 112 }, end: { value: 146 } };
-  private readonly grassFadeUniforms: FadeUniformPair = { start: { value: 18 }, end: { value: 30 } };
-  private readonly shortGrassFadeUniforms: FadeUniformPair = { start: { value: 14 }, end: { value: 26 } };
-  private readonly mossCarpetFadeUniforms: FadeUniformPair = { start: { value: 16 }, end: { value: 28 } };
-  private readonly tallGrassFadeUniforms: FadeUniformPair = { start: { value: 22 }, end: { value: 38 } };
+  readonly dynamicPropsGroup = new THREE.Group();
+  readonly inspectableMeshes: THREE.Object3D[] = [];
+
+  private readonly wind: WindUniformSet = {
+    time: this.windTimeUniform,
+    strength: this.windStrengthUniform,
+    dir: this.windDirUniform,
+    sunDir: this.sunDirUniform,
+    sunColor: this.sunColorUniform,
+  };
+  private readonly fades = new FoliageFadeUniforms();
+  private readonly resources = new LayerResources(this.group);
+  private readonly layers: VegetationLayers;
+  private readonly grassCaps: GrassLayerCaps;
 
   private readonly chunkCache = new Map<string, ChunkBucketBaked>();
   private readonly grassPrefetch: GrassTilePrefetch;
@@ -126,7 +106,7 @@ export class WorldVegetationSystem {
   private readonly grassTileCache = new Map<string, GrassTileBaked>();
   private readonly indexedColliderChunks = new Set<string>();
   private readonly colliderGrid = new Map<string, CircleCollider[]>();
-  private readonly disposables: Array<{ dispose: () => void }> = [];
+  private readonly dynamicMaterialDisposables: Array<{ dispose: () => void }> = [];
   private lastVisibilitySig = '';
   private lastCullCamX = 999999;
   private lastCullCamZ = 999999;
@@ -144,61 +124,6 @@ export class WorldVegetationSystem {
   private readonly deadfallKicksRemaining = new Map<string, number>();
   private forceVisRebuild = false;
 
-  // Tree LOD InstancedMeshes (paired trunk+crown share identical instanceMatrix & instanceColor buffers)
-  private birchTrunk0!: THREE.InstancedMesh;
-  private birchCrown0!: THREE.InstancedMesh;
-  private birchTrunk1!: THREE.InstancedMesh;
-  private birchCrown1!: THREE.InstancedMesh;
-  private birchTrunk2!: THREE.InstancedMesh;
-  private birchCrown2!: THREE.InstancedMesh;
-
-  private pineTrunk0!: THREE.InstancedMesh;
-  private pineCrown0!: THREE.InstancedMesh;
-  private pineTrunk1!: THREE.InstancedMesh;
-  private pineCrown1!: THREE.InstancedMesh;
-  private pineTrunk2!: THREE.InstancedMesh;
-  private pineCrown2!: THREE.InstancedMesh;
-
-  private bogPineTrunk!: THREE.InstancedMesh;
-  private bogPineCrown!: THREE.InstancedMesh;
-
-  private spruceTrunk0!: THREE.InstancedMesh;
-  private spruceCrown0!: THREE.InstancedMesh;
-  private spruceTrunk1!: THREE.InstancedMesh;
-  private spruceCrown1!: THREE.InstancedMesh;
-  private spruceTrunk2!: THREE.InstancedMesh;
-  private spruceCrown2!: THREE.InstancedMesh;
-
-  private loneSpruceTrunk0!: THREE.InstancedMesh;
-  private loneSpruceCrown0!: THREE.InstancedMesh;
-  private loneSpruceTrunk1!: THREE.InstancedMesh;
-  private loneSpruceCrown1!: THREE.InstancedMesh;
-  private loneSpruceTrunk2!: THREE.InstancedMesh;
-  private loneSpruceCrown2!: THREE.InstancedMesh;
-
-  private saplingTrunkMesh!: THREE.InstancedMesh;
-  private saplingLeafMesh!: THREE.InstancedMesh;
-  private deadfallMesh!: THREE.InstancedMesh;
-
-  // Solid Woodland Bushes
-  private hazelStemMesh!: THREE.InstancedMesh;
-  private hazelLeafMesh!: THREE.InstancedMesh;
-  private juniperMesh!: THREE.InstancedMesh;
-
-  // Ground Coverage + Player-Centered Frustum-Culled Grass, Short Turf, Velvety Moss & Tall Undergrowth
-  private grassBladeMesh!: THREE.InstancedMesh;
-  private shortGrassMesh!: THREE.InstancedMesh;
-  private mossCarpetMesh!: THREE.InstancedMesh;
-  private tallUndergrowthMesh!: THREE.InstancedMesh;
-  private fernMesh!: THREE.InstancedMesh;
-  private shrubMesh!: THREE.InstancedMesh;
-  private mossHummockMesh!: THREE.InstancedMesh;
-  private reedMesh!: THREE.InstancedMesh;
-  private boulderMesh!: THREE.InstancedMesh;
-  private boulderOutcropMesh!: THREE.InstancedMesh;
-
-  private primaryChunkMeshes: THREE.InstancedMesh[] = [];
-  private pairedFollowers: Array<{ primary: THREE.InstancedMesh; follower: THREE.InstancedMesh }> = [];
   private cachedTreesCount = 0;
   private cachedFoliageCount = 0;
   private cachedCulledCount = 0;
@@ -209,17 +134,11 @@ export class WorldVegetationSystem {
   private diagGrassRebuilds = 0;
   private grassMetrics = { grassWorkerBakes: 0, grassMainBakes: 0, grassMainBakeMs: 0, grassPackMs: 0, grassDeferredTiles: 0 };
 
-  readonly dynamicPropsGroup = new THREE.Group();
-  readonly inspectableMeshes: THREE.Object3D[] = [];
   private readonly dynamicPropMaterials = new Map<string, THREE.Material>();
   private dynamicPropCounter = 0;
 
   private readonly isLowPowerGpu: boolean;
   private readonly isSoftwareGl: boolean;
-  private readonly grassCap: number;
-  private readonly shortGrassCap: number;
-  private readonly mossCarpetCap: number;
-  private readonly tallCap: number;
   private lastGrassMaxRing = GRASS_TILE_RADIUS;
   private readonly grassRingSortBuf: Array<{ tx: number; tz: number; dSq: number }> = [];
 
@@ -231,32 +150,21 @@ export class WorldVegetationSystem {
   ) {
     this.isLowPowerGpu = isLowPowerGpu;
     this.isSoftwareGl = isSoftwareGl;
-    this.grassCap = isSoftwareGl ? 2200 : isLowPowerGpu ? 9500 : GRASS_BLADE_CAP;
-    this.shortGrassCap = isSoftwareGl ? 3200 : isLowPowerGpu ? 13000 : SHORT_GRASS_CAP;
-    this.mossCarpetCap = isSoftwareGl ? 1800 : isLowPowerGpu ? 7000 : MOSS_CARPET_CAP;
-    this.tallCap = isSoftwareGl ? 750 : isLowPowerGpu ? 3400 : TALL_UNDERGROWTH_CAP;
+    this.grassCaps = {
+      blade: isSoftwareGl ? 2200 : isLowPowerGpu ? 9500 : GRASS_BLADE_CAP,
+      short: isSoftwareGl ? 3200 : isLowPowerGpu ? 13000 : SHORT_GRASS_CAP,
+      moss: isSoftwareGl ? 1800 : isLowPowerGpu ? 7000 : MOSS_CARPET_CAP,
+      tall: isSoftwareGl ? 750 : isLowPowerGpu ? 3400 : TALL_UNDERGROWTH_CAP,
+    };
     this.group.userData.debugLayer = 'foliage';
     this.dynamicPropsGroup.userData.debugLayer = 'foliage';
-    this.buildInstancedLayers(textures, isSoftwareGl);
+    this.layers = buildVegetationLayers(this.resources, textures, this.wind, this.fades, this.grassCaps, isSoftwareGl);
     this.group.add(this.dynamicPropsGroup);
     this.tagInspectableLayers();
     this.group.traverse((node) => {
       if (node instanceof THREE.InstancedMesh) node.receiveShadow = true;
     });
-    const groundLayers = [
-      this.grassBladeMesh,
-      this.shortGrassMesh,
-      this.mossCarpetMesh,
-      this.tallUndergrowthMesh,
-      this.fernMesh,
-      this.shrubMesh,
-      this.mossHummockMesh,
-      this.reedMesh,
-      this.hazelStemMesh,
-      this.hazelLeafMesh,
-      this.juniperMesh,
-    ];
-    for (const mesh of groundLayers) {
+    for (const mesh of this.layers.shelterExcluded) {
       for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
         excludeShelterVegetation(material, shelters);
       }
@@ -275,36 +183,36 @@ export class WorldVegetationSystem {
       mesh.userData.debugMeta = { species };
       this.inspectableMeshes.push(mesh);
     };
-    tag(this.birchTrunk0, 'Silver Birch (Arukask)', 'birch');
-    tag(this.birchCrown0, 'Silver Birch Canopy', 'birch');
-    tag(this.birchTrunk1, 'Silver Birch (LOD1)', 'birch');
-    tag(this.birchCrown1, 'Silver Birch Canopy (LOD1)', 'birch');
-    tag(this.pineTrunk0, 'Scots Pine (Harilik mänd)', 'pine');
-    tag(this.pineCrown0, 'Scots Pine Canopy', 'pine');
-    tag(this.pineTrunk1, 'Scots Pine (LOD1)', 'pine');
-    tag(this.pineCrown1, 'Scots Pine Canopy (LOD1)', 'pine');
-    tag(this.spruceTrunk0, 'Norway Spruce (Kuusk)', 'spruce');
-    tag(this.spruceCrown0, 'Norway Spruce Canopy', 'spruce');
-    tag(this.spruceTrunk1, 'Norway Spruce (LOD1)', 'spruce');
-    tag(this.spruceCrown1, 'Norway Spruce Canopy (LOD1)', 'spruce');
-    tag(this.loneSpruceTrunk0, 'Lone Norway Spruce', 'lone_spruce');
-    tag(this.loneSpruceCrown0, 'Lone Norway Spruce Canopy', 'lone_spruce');
-    tag(this.loneSpruceTrunk1, 'Lone Norway Spruce (LOD1)', 'lone_spruce');
-    tag(this.loneSpruceCrown1, 'Lone Norway Spruce Canopy (LOD1)', 'lone_spruce');
-    tag(this.bogPineTrunk, 'Bog Pine (Rabamänd)', 'bog_pine');
-    tag(this.bogPineCrown, 'Bog Pine Canopy', 'bog_pine');
-    tag(this.saplingTrunkMesh, 'Spruce Sapling', 'spruce_sapling');
-    tag(this.saplingLeafMesh, 'Spruce Sapling Boughs', 'spruce_sapling');
-    tag(this.deadfallMesh, 'Fallen Log (Lamav palk)', 'deadfall');
-    tag(this.hazelStemMesh, 'Hazel Bush (Sarapuu)', 'hazel');
-    tag(this.hazelLeafMesh, 'Hazel Bush Foliage', 'hazel');
-    tag(this.juniperMesh, 'Juniper (Kadakas)', 'juniper');
-    tag(this.fernMesh, 'Forest Fern (Sõnajalg)', 'fern');
-    tag(this.shrubMesh, 'Bilberry Shrub (Mustikas)', 'shrub');
-    tag(this.mossHummockMesh, 'Moss Hummock', 'moss');
-    tag(this.reedMesh, 'Bog Reeds (Pilliroog)', 'reed');
-    tag(this.boulderMesh, 'Glacial Boulder (Rändrahn)', 'boulder');
-    tag(this.boulderOutcropMesh, 'Granite Outcrop', 'boulder');
+    tag(this.layers.birch.trunk0, 'Silver Birch (Arukask)', 'birch');
+    tag(this.layers.birch.crown0, 'Silver Birch Canopy', 'birch');
+    tag(this.layers.birch.trunk1, 'Silver Birch (LOD1)', 'birch');
+    tag(this.layers.birch.crown1, 'Silver Birch Canopy (LOD1)', 'birch');
+    tag(this.layers.pine.trunk0, 'Scots Pine (Harilik mänd)', 'pine');
+    tag(this.layers.pine.crown0, 'Scots Pine Canopy', 'pine');
+    tag(this.layers.pine.trunk1, 'Scots Pine (LOD1)', 'pine');
+    tag(this.layers.pine.crown1, 'Scots Pine Canopy (LOD1)', 'pine');
+    tag(this.layers.spruce.trunk0, 'Norway Spruce (Kuusk)', 'spruce');
+    tag(this.layers.spruce.crown0, 'Norway Spruce Canopy', 'spruce');
+    tag(this.layers.spruce.trunk1, 'Norway Spruce (LOD1)', 'spruce');
+    tag(this.layers.spruce.crown1, 'Norway Spruce Canopy (LOD1)', 'spruce');
+    tag(this.layers.loneSpruce.trunk0, 'Lone Norway Spruce', 'lone_spruce');
+    tag(this.layers.loneSpruce.crown0, 'Lone Norway Spruce Canopy', 'lone_spruce');
+    tag(this.layers.loneSpruce.trunk1, 'Lone Norway Spruce (LOD1)', 'lone_spruce');
+    tag(this.layers.loneSpruce.crown1, 'Lone Norway Spruce Canopy (LOD1)', 'lone_spruce');
+    tag(this.layers.bogPine.trunk, 'Bog Pine (Rabamänd)', 'bog_pine');
+    tag(this.layers.bogPine.crown, 'Bog Pine Canopy', 'bog_pine');
+    tag(this.layers.sapling.trunk, 'Spruce Sapling', 'spruce_sapling');
+    tag(this.layers.sapling.foliage, 'Spruce Sapling Boughs', 'spruce_sapling');
+    tag(this.layers.deadfall, 'Fallen Log (Lamav palk)', 'deadfall');
+    tag(this.layers.hazel.stems, 'Hazel Bush (Sarapuu)', 'hazel');
+    tag(this.layers.hazel.leaves, 'Hazel Bush Foliage', 'hazel');
+    tag(this.layers.juniper, 'Juniper (Kadakas)', 'juniper');
+    tag(this.layers.fern, 'Forest Fern (Sõnajalg)', 'fern');
+    tag(this.layers.shrub, 'Bilberry Shrub (Mustikas)', 'shrub');
+    tag(this.layers.mossHummock, 'Moss Hummock', 'moss');
+    tag(this.layers.reed, 'Bog Reeds (Pilliroog)', 'reed');
+    tag(this.layers.boulder, 'Glacial Boulder (Rändrahn)', 'boulder');
+    tag(this.layers.boulderOutcrop, 'Granite Outcrop', 'boulder');
     this.inspectableMeshes.push(this.dynamicPropsGroup);
   }
 
@@ -335,7 +243,7 @@ export class WorldVegetationSystem {
       mat = src.clone();
     }
     this.dynamicPropMaterials.set(key, mat);
-    this.disposables.push(mat);
+    this.dynamicMaterialDisposables.push(mat);
     return mat;
   }
 
@@ -362,50 +270,50 @@ export class WorldVegetationSystem {
       propScale = scale ?? 0.95;
       radius = propScale * 0.78;
       label = 'Glacial Boulder (Spawned)';
-      const mat = this.getOrCloneDynamicMaterial('boulder', this.boulderMesh.material as THREE.Material);
-      const mesh = new THREE.Mesh(this.boulderMesh.geometry, mat);
+      const mat = this.getOrCloneDynamicMaterial('boulder', this.layers.boulder.material as THREE.Material);
+      const mesh = new THREE.Mesh(this.layers.boulder.geometry, mat);
       mesh.castShadow = shadows;
       mesh.receiveShadow = true;
       grp.add(mesh);
     } else {
-      let trunkSrc: THREE.InstancedMesh = this.spruceTrunk0;
-      let crownSrc: THREE.InstancedMesh = this.spruceCrown0;
+      let trunkSrc: THREE.InstancedMesh = this.layers.spruce.trunk0;
+      let crownSrc: THREE.InstancedMesh = this.layers.spruce.crown0;
       if (kind === 'spruce') {
         propScale = scale ?? 1.0;
         radius = 0.34 * propScale;
         label = 'Norway Spruce (Spawned)';
-        trunkSrc = this.spruceTrunk0;
-        crownSrc = this.spruceCrown0;
+        trunkSrc = this.layers.spruce.trunk0;
+        crownSrc = this.layers.spruce.crown0;
       } else if (kind === 'lone_spruce') {
         propScale = scale ?? 1.0;
         radius = 0.38 * propScale;
         label = 'Lone Norway Spruce (Spawned)';
-        trunkSrc = this.loneSpruceTrunk0;
-        crownSrc = this.loneSpruceCrown0;
+        trunkSrc = this.layers.loneSpruce.trunk0;
+        crownSrc = this.layers.loneSpruce.crown0;
       } else if (kind === 'spruce_sapling') {
         propScale = scale ?? 1.0;
         radius = 0.25 * propScale;
         label = 'Spruce Sapling (Spawned)';
-        trunkSrc = this.saplingTrunkMesh;
-        crownSrc = this.saplingLeafMesh;
+        trunkSrc = this.layers.sapling.trunk;
+        crownSrc = this.layers.sapling.foliage;
       } else if (kind === 'pine') {
         propScale = scale ?? 1.0;
         radius = 0.34 * propScale;
         label = 'Scots Pine (Spawned)';
-        trunkSrc = this.pineTrunk0;
-        crownSrc = this.pineCrown0;
+        trunkSrc = this.layers.pine.trunk0;
+        crownSrc = this.layers.pine.crown0;
       } else if (kind === 'birch') {
         propScale = scale ?? 1.0;
         radius = 0.3 * propScale;
         label = 'Silver Birch (Spawned)';
-        trunkSrc = this.birchTrunk0;
-        crownSrc = this.birchCrown0;
+        trunkSrc = this.layers.birch.trunk0;
+        crownSrc = this.layers.birch.crown0;
       } else if (kind === 'bog_pine') {
         propScale = scale ?? 1.0;
         radius = 0.24 * propScale;
         label = 'Bog Pine (Spawned)';
-        trunkSrc = this.bogPineTrunk;
-        crownSrc = this.bogPineCrown;
+        trunkSrc = this.layers.bogPine.trunk;
+        crownSrc = this.layers.bogPine.crown;
       }
       const trunkMat = this.getOrCloneDynamicMaterial(`${kind}_trunk`, trunkSrc.material as THREE.Material);
       const crownMat = this.getOrCloneDynamicMaterial(`${kind}_crown`, crownSrc.material as THREE.Material);
@@ -502,705 +410,6 @@ export class WorldVegetationSystem {
 
     return baked;
   }
-
-  private createInstanced(
-    geo: THREE.BufferGeometry,
-    mat: THREE.Material,
-    maxCapacity: number,
-    castShadow: boolean,
-    receiveShadow = false,
-    registerInChunkMeshes = true
-  ): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(geo, mat, maxCapacity);
-    mesh.count = 0;
-    mesh.visible = false;
-    mesh.frustumCulled = false;
-    mesh.castShadow = castShadow;
-    mesh.receiveShadow = receiveShadow;
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    const colors = new Float32Array(maxCapacity * 3);
-    colors.fill(1);
-    mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
-    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
-    this.group.add(mesh);
-    if (registerInChunkMeshes) this.primaryChunkMeshes.push(mesh);
-    this.disposables.push(geo, mat);
-    return mesh;
-  }
-
-  private createPairedFollower(
-    primary: THREE.InstancedMesh,
-    geo: THREE.BufferGeometry,
-    mat: THREE.Material,
-    maxCapacity: number,
-    castShadow = false,
-    receiveShadow = false
-  ): THREE.InstancedMesh {
-    const follower = new THREE.InstancedMesh(geo, mat, maxCapacity);
-    follower.count = 0;
-    follower.visible = false;
-    follower.frustumCulled = false;
-    follower.castShadow = castShadow;
-    follower.receiveShadow = receiveShadow;
-    follower.instanceMatrix = primary.instanceMatrix;
-    follower.instanceColor = primary.instanceColor;
-    this.group.add(follower);
-    this.pairedFollowers.push({ primary, follower });
-    this.disposables.push(geo, mat);
-    return follower;
-  }
-
-  private buildInstancedLayers(textures: WorldTextures, isSoftwareGl: boolean): void {
-    const windUniforms: WindUniformSet = {
-      time: this.windTimeUniform,
-      strength: this.windStrengthUniform,
-      dir: this.windDirUniform,
-      sunDir: this.sunDirUniform,
-      sunColor: this.sunColorUniform,
-    };
-
-    const birch = buildBirchGeometries();
-    const pine = buildPineGeometries();
-    const bogPine = buildBogPineGeometries();
-    const spruce = buildSpruceGeometries();
-    const loneSpruce = buildLoneSpruceGeometries();
-    const sapling = buildSpruceSaplingGeometries();
-    for (const tree of [birch, pine, bogPine, spruce, loneSpruce, sapling]) {
-      for (const geometry of Object.values(tree)) indexTreeGeometry(geometry);
-    }
-    const hazel = buildHazelBushGeometries();
-    const juniperGeo = buildJuniperBushGeo();
-    const deadfallGeo = buildFallenLogGeo();
-
-    const birchBark0Mat = new THREE.MeshStandardMaterial({
-      map: textures.birchBark,
-      normalMap: textures.birchNormal,
-      normalScale: new THREE.Vector2(0.95, 0.95),
-      roughness: 0.86,
-      metalness: 0.0,
-      envMapIntensity: 0.45,
-      vertexColors: true,
-    });
-    addWindSway(birchBark0Mat, windUniforms, {
-      bendStart: 0.3,
-      bendSpan: 12.0,
-      bendAmp: 0.28,
-      leafAmp: 0,
-      leafFreq: 0,
-      fade: this.lod0OutFadeUniforms,
-    });
-    addDualBarkBlend(birchBark0Mat, textures.birchBarkBase, {
-      id: 'birch_base',
-      yLow: 0.48,
-      yHigh: 1.72,
-      noiseAmp: 0.48,
-      invert: true,
-      uvScaleX: 1.8,
-      uvScaleY: 1.8,
-    });
-
-    const birchLeaf0Mat = new THREE.MeshLambertMaterial({
-      map: textures.birchLeafCard,
-      alphaTest: 0.44,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(birchLeaf0Mat, windUniforms, {
-      bendStart: 0.3,
-      bendSpan: 12.0,
-      bendAmp: 0.28,
-      leafAmp: 0.13,
-      leafFreq: 3.6,
-      sssStrength: 0.48,
-      fade: this.lod0OutFadeUniforms,
-    });
-
-    const birchLeaf1Mat = new THREE.MeshLambertMaterial({
-      map: textures.birchLeafCard,
-      alphaTest: 0.44,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(birchLeaf1Mat, windUniforms, {
-      bendStart: 0.3,
-      bendSpan: 12.0,
-      bendAmp: 0.28,
-      leafAmp: 0.12,
-      leafFreq: 3.6,
-      sssStrength: 0.48,
-      lodIn: this.lod0InFadeUniforms,
-      fade: this.lod1OutFadeUniforms,
-    });
-
-    const birchLeaf2Mat = new THREE.MeshLambertMaterial({
-      map: textures.birchLeafCard,
-      alphaTest: 0.44,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(birchLeaf2Mat, windUniforms, {
-      bendStart: 0.3,
-      bendSpan: 12.0,
-      bendAmp: 0.28,
-      leafAmp: 0.1,
-      leafFreq: 3.4,
-      sssStrength: 0.48,
-      lodIn: this.lod1InFadeUniforms,
-      fade: this.treeFadeUniforms,
-    });
-
-    const pineBark0Mat = new THREE.MeshStandardMaterial({
-      map: textures.pineBark,
-      normalMap: textures.pineNormal,
-      normalScale: new THREE.Vector2(1.15, 1.15),
-      roughness: 0.93,
-      metalness: 0.0,
-      envMapIntensity: 0.42,
-      vertexColors: true,
-    });
-    addWindSway(pineBark0Mat, windUniforms, {
-      bendStart: 0.4,
-      bendSpan: 15.0,
-      bendAmp: 0.28,
-      leafAmp: 0,
-      leafFreq: 0,
-      fade: this.lod0OutFadeUniforms,
-    });
-    addDualBarkBlend(pineBark0Mat, textures.pineBarkUpper, {
-      id: 'pine_upper',
-      yLow: 4.5,
-      yHigh: 8.6,
-      noiseAmp: 1.55,
-      invert: false,
-      uvScaleX: 1.2,
-      uvScaleY: 1.2,
-    });
-
-    const pineLeaf0Mat = new THREE.MeshLambertMaterial({
-      map: textures.pineNeedleCard,
-      alphaTest: 0.45,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(pineLeaf0Mat, windUniforms, {
-      bendStart: 0.4,
-      bendSpan: 15.0,
-      bendAmp: 0.28,
-      leafAmp: 0.08,
-      leafFreq: 3.0,
-      sssStrength: 0.38,
-      fade: this.lod0OutFadeUniforms,
-    });
-
-    const pineLeaf1Mat = new THREE.MeshLambertMaterial({
-      map: textures.pineNeedleCard,
-      alphaTest: 0.45,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(pineLeaf1Mat, windUniforms, {
-      bendStart: 0.4,
-      bendSpan: 15.0,
-      bendAmp: 0.28,
-      leafAmp: 0.08,
-      leafFreq: 3.0,
-      sssStrength: 0.38,
-      lodIn: this.lod0InFadeUniforms,
-      fade: this.lod1OutFadeUniforms,
-    });
-
-    const pineLeaf2Mat = new THREE.MeshLambertMaterial({
-      map: textures.pineNeedleCard,
-      alphaTest: 0.45,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(pineLeaf2Mat, windUniforms, {
-      bendStart: 0.4,
-      bendSpan: 15.0,
-      bendAmp: 0.28,
-      leafAmp: 0.07,
-      leafFreq: 2.9,
-      sssStrength: 0.38,
-      lodIn: this.lod1InFadeUniforms,
-      fade: this.treeFadeUniforms,
-    });
-
-    const bogPineBarkMat = new THREE.MeshStandardMaterial({
-      map: textures.pineBark,
-      normalMap: textures.pineNormal,
-      normalScale: new THREE.Vector2(0.9, 0.9),
-      roughness: 0.94,
-      metalness: 0.0,
-      envMapIntensity: 0.4,
-    });
-    addWindSway(bogPineBarkMat, windUniforms, {
-      bendStart: 0.2,
-      bendSpan: 2.8,
-      bendAmp: 0.14,
-      leafAmp: 0,
-      leafFreq: 0,
-      fade: this.bogFadeUniforms,
-    });
-    const bogPineLeafMat = new THREE.MeshLambertMaterial({
-      map: textures.pineNeedleCard,
-      alphaTest: 0.44,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(bogPineLeafMat, windUniforms, {
-      bendStart: 0.2,
-      bendSpan: 2.8,
-      bendAmp: 0.14,
-      leafAmp: 0.06,
-      leafFreq: 3.2,
-      sssStrength: 0.42,
-      fade: this.bogFadeUniforms,
-    });
-
-    const spruceBark0Mat = new THREE.MeshStandardMaterial({
-      map: textures.spruceBark,
-      normalMap: textures.spruceNormal,
-      normalScale: new THREE.Vector2(1.05, 1.05),
-      roughness: 0.94,
-      metalness: 0.0,
-      envMapIntensity: 0.4,
-      vertexColors: true,
-    });
-    addWindSway(spruceBark0Mat, windUniforms, {
-      bendStart: 0.4,
-      bendSpan: 13.6,
-      bendAmp: 0.22,
-      leafAmp: 0,
-      leafFreq: 0,
-      fade: this.lod0OutFadeUniforms,
-    });
-
-    const spruceLeaf0Mat = new THREE.MeshLambertMaterial({
-      map: textures.spruceBoughCard,
-      alphaTest: 0.36,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(spruceLeaf0Mat, windUniforms, {
-      bendStart: 0.4,
-      bendSpan: 13.6,
-      bendAmp: 0.22,
-      leafAmp: 0.075,
-      leafFreq: 2.9,
-      sssStrength: 0.36,
-      fade: this.lod0OutFadeUniforms,
-    });
-
-    const spruceLeaf1Mat = new THREE.MeshLambertMaterial({
-      map: textures.spruceBoughCard,
-      alphaTest: 0.35,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(spruceLeaf1Mat, windUniforms, {
-      bendStart: 0.4,
-      bendSpan: 13.6,
-      bendAmp: 0.22,
-      leafAmp: 0.075,
-      leafFreq: 2.9,
-      sssStrength: 0.36,
-      lodIn: this.lod0InFadeUniforms,
-      fade: this.lod1OutFadeUniforms,
-    });
-
-    const spruceLeaf2Mat = new THREE.MeshLambertMaterial({
-      map: textures.spruceBoughCard,
-      alphaTest: 0.34,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(spruceLeaf2Mat, windUniforms, {
-      bendStart: 0.4,
-      bendSpan: 13.6,
-      bendAmp: 0.22,
-      leafAmp: 0.06,
-      leafFreq: 2.8,
-      sssStrength: 0.36,
-      lodIn: this.lod1InFadeUniforms,
-      fade: this.treeFadeUniforms,
-    });
-
-    const saplingTrunkMat = new THREE.MeshStandardMaterial({
-      map: textures.spruceBark,
-      normalMap: textures.spruceNormal,
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      roughness: 0.94,
-      metalness: 0.0,
-      envMapIntensity: 0.36,
-      vertexColors: true,
-    });
-    addWindSway(saplingTrunkMat, windUniforms, {
-      bendStart: 0.12,
-      bendSpan: 2.4,
-      bendAmp: 0.14,
-      leafAmp: 0,
-      leafFreq: 0,
-      fade: this.bushFadeUniforms,
-    });
-    const saplingLeafMat = new THREE.MeshLambertMaterial({
-      map: textures.spruceBoughCard,
-      alphaTest: 0.38,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(saplingLeafMat, windUniforms, {
-      bendStart: 0.12,
-      bendSpan: 2.4,
-      bendAmp: 0.14,
-      leafAmp: 0.055,
-      leafFreq: 3.6,
-      sssStrength: 0.52,
-      fade: this.bushFadeUniforms,
-    });
-
-    const hazelStemMat = new THREE.MeshStandardMaterial({
-      map: textures.spruceBark,
-      normalMap: textures.spruceNormal,
-      normalScale: new THREE.Vector2(0.8, 0.8),
-      roughness: 0.92,
-      metalness: 0.0,
-      envMapIntensity: 0.4,
-    });
-    addWindSway(hazelStemMat, windUniforms, {
-      bendStart: 0.08,
-      bendSpan: 1.5,
-      bendAmp: 0.14,
-      leafAmp: 0,
-      leafFreq: 0,
-      fade: this.bushFadeUniforms,
-    });
-    const hazelLeafMat = new THREE.MeshLambertMaterial({
-      map: textures.bushLeafCard,
-      alphaTest: 0.44,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(hazelLeafMat, windUniforms, {
-      bendStart: 0.08,
-      bendSpan: 1.5,
-      bendAmp: 0.14,
-      leafAmp: 0.08,
-      leafFreq: 4.3,
-      sssStrength: 0.5,
-      fade: this.bushFadeUniforms,
-    });
-
-    const juniperMat = new THREE.MeshLambertMaterial({
-      map: textures.pineNeedleCard,
-      alphaTest: 0.44,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(juniperMat, windUniforms, {
-      bendStart: 0.08,
-      bendSpan: 1.35,
-      bendAmp: 0.11,
-      leafAmp: 0.045,
-      leafFreq: 3.4,
-      sssStrength: 0.36,
-      fade: this.bushFadeUniforms,
-    });
-
-    const shadows = !isSoftwareGl;
-
-    const birchBark1Mat = new THREE.MeshLambertMaterial({ map: textures.birchBark, vertexColors: true });
-    addWindSway(birchBark1Mat, windUniforms, {
-      bendStart: 0.3,
-      bendSpan: 12.0,
-      bendAmp: 0.28,
-      leafAmp: 0,
-      leafFreq: 0,
-      lodIn: this.lod0InFadeUniforms,
-      fade: this.lod1OutFadeUniforms,
-    });
-    addDualBarkBlend(birchBark1Mat, textures.birchBarkBase, {
-      id: 'birch_base_l1',
-      yLow: 0.48,
-      yHigh: 1.72,
-      noiseAmp: 0.48,
-      invert: true,
-      uvScaleX: 1.8,
-      uvScaleY: 1.8,
-    });
-    const birchBark2Mat = new THREE.MeshLambertMaterial({ map: textures.birchBark, vertexColors: true });
-    addWindSway(birchBark2Mat, windUniforms, {
-      bendStart: 0.3,
-      bendSpan: 12.0,
-      bendAmp: 0.28,
-      leafAmp: 0,
-      leafFreq: 0,
-      lodIn: this.lod1InFadeUniforms,
-      fade: this.treeFadeUniforms,
-    });
-    addDualBarkBlend(birchBark2Mat, textures.birchBarkBase, {
-      id: 'birch_base_l2',
-      yLow: 0.48,
-      yHigh: 1.72,
-      noiseAmp: 0.48,
-      invert: true,
-      uvScaleX: 1.8,
-      uvScaleY: 1.8,
-    });
-
-    const pineBark1Mat = new THREE.MeshLambertMaterial({ map: textures.pineBark, vertexColors: true });
-    addWindSway(pineBark1Mat, windUniforms, {
-      bendStart: 0.4,
-      bendSpan: 15.0,
-      bendAmp: 0.28,
-      leafAmp: 0,
-      leafFreq: 0,
-      lodIn: this.lod0InFadeUniforms,
-      fade: this.lod1OutFadeUniforms,
-    });
-    addDualBarkBlend(pineBark1Mat, textures.pineBarkUpper, {
-      id: 'pine_upper_l1',
-      yLow: 4.5,
-      yHigh: 8.6,
-      noiseAmp: 1.55,
-      invert: false,
-      uvScaleX: 1.2,
-      uvScaleY: 1.2,
-    });
-    const pineBark2Mat = new THREE.MeshLambertMaterial({ map: textures.pineBark, vertexColors: true });
-    addWindSway(pineBark2Mat, windUniforms, {
-      bendStart: 0.4,
-      bendSpan: 15.0,
-      bendAmp: 0.28,
-      leafAmp: 0,
-      leafFreq: 0,
-      lodIn: this.lod1InFadeUniforms,
-      fade: this.treeFadeUniforms,
-    });
-    addDualBarkBlend(pineBark2Mat, textures.pineBarkUpper, {
-      id: 'pine_upper_l2',
-      yLow: 4.5,
-      yHigh: 8.6,
-      noiseAmp: 1.55,
-      invert: false,
-      uvScaleX: 1.2,
-      uvScaleY: 1.2,
-    });
-
-    const spruceBark1Mat = new THREE.MeshLambertMaterial({ map: textures.spruceBark, vertexColors: true });
-    addWindSway(spruceBark1Mat, windUniforms, {
-      bendStart: 0.4,
-      bendSpan: 13.6,
-      bendAmp: 0.22,
-      leafAmp: 0,
-      leafFreq: 0,
-      lodIn: this.lod0InFadeUniforms,
-      fade: this.lod1OutFadeUniforms,
-    });
-    const spruceBark2Mat = new THREE.MeshLambertMaterial({ map: textures.spruceBark, vertexColors: true });
-    addWindSway(spruceBark2Mat, windUniforms, {
-      bendStart: 0.4,
-      bendSpan: 13.6,
-      bendAmp: 0.22,
-      leafAmp: 0,
-      leafFreq: 0,
-      lodIn: this.lod1InFadeUniforms,
-      fade: this.treeFadeUniforms,
-    });
-
-    this.birchTrunk0 = this.createInstanced(birch.trunkLod0, birchBark0Mat, CAP_LOD0, shadows, true);
-    this.birchCrown0 = this.createPairedFollower(this.birchTrunk0, birch.crownLod0, birchLeaf0Mat, CAP_LOD0);
-    this.birchTrunk1 = this.createInstanced(birch.trunkLod1, birchBark1Mat, CAP_LOD1, false, false);
-    this.birchCrown1 = this.createPairedFollower(this.birchTrunk1, birch.crownLod1, birchLeaf1Mat, CAP_LOD1);
-    this.birchTrunk2 = this.createInstanced(birch.trunkLod2, birchBark2Mat, CAP_LOD2, false, false);
-    this.birchCrown2 = this.createPairedFollower(this.birchTrunk2, birch.crownLod2, birchLeaf2Mat, CAP_LOD2);
-
-    this.pineTrunk0 = this.createInstanced(pine.trunkLod0, pineBark0Mat, CAP_LOD0, shadows, true);
-    this.pineCrown0 = this.createPairedFollower(this.pineTrunk0, pine.crownLod0, pineLeaf0Mat, CAP_LOD0);
-    this.pineTrunk1 = this.createInstanced(pine.trunkLod1, pineBark1Mat, CAP_LOD1, false, false);
-    this.pineCrown1 = this.createPairedFollower(this.pineTrunk1, pine.crownLod1, pineLeaf1Mat, CAP_LOD1);
-    this.pineTrunk2 = this.createInstanced(pine.trunkLod2, pineBark2Mat, CAP_LOD2, false, false);
-    this.pineCrown2 = this.createPairedFollower(this.pineTrunk2, pine.crownLod2, pineLeaf2Mat, CAP_LOD2);
-
-    this.bogPineTrunk = this.createInstanced(bogPine.trunk, bogPineBarkMat, CAP_BOG_PINE, shadows, true);
-    this.bogPineCrown = this.createPairedFollower(this.bogPineTrunk, bogPine.crown, bogPineLeafMat, CAP_BOG_PINE);
-
-    this.spruceTrunk0 = this.createInstanced(spruce.trunkLod0, spruceBark0Mat, CAP_LOD0, shadows, true);
-    this.spruceCrown0 = this.createPairedFollower(this.spruceTrunk0, spruce.crownLod0, spruceLeaf0Mat, CAP_LOD0);
-    this.spruceTrunk1 = this.createInstanced(spruce.trunkLod1, spruceBark1Mat, CAP_LOD1, false, false);
-    this.spruceCrown1 = this.createPairedFollower(this.spruceTrunk1, spruce.crownLod1, spruceLeaf1Mat, CAP_LOD1);
-    this.spruceTrunk2 = this.createInstanced(spruce.trunkLod2, spruceBark2Mat, CAP_LOD2, false, false);
-    this.spruceCrown2 = this.createPairedFollower(this.spruceTrunk2, spruce.crownLod2, spruceLeaf2Mat, CAP_LOD2);
-
-    this.loneSpruceTrunk0 = this.createInstanced(loneSpruce.trunkLod0, spruceBark0Mat, CAP_LOD0, shadows, true);
-    this.loneSpruceCrown0 = this.createPairedFollower(this.loneSpruceTrunk0, loneSpruce.crownLod0, spruceLeaf0Mat, CAP_LOD0);
-    this.loneSpruceTrunk1 = this.createInstanced(loneSpruce.trunkLod1, spruceBark1Mat, CAP_LOD1, false, false);
-    this.loneSpruceCrown1 = this.createPairedFollower(this.loneSpruceTrunk1, loneSpruce.crownLod1, spruceLeaf1Mat, CAP_LOD1);
-    this.loneSpruceTrunk2 = this.createInstanced(loneSpruce.trunkLod2, spruceBark2Mat, CAP_LOD2, false, false);
-    this.loneSpruceCrown2 = this.createPairedFollower(this.loneSpruceTrunk2, loneSpruce.crownLod2, spruceLeaf2Mat, CAP_LOD2);
-
-    this.saplingTrunkMesh = this.createInstanced(sapling.trunk, saplingTrunkMat, CAP_SAPLING, false, true);
-    this.saplingLeafMesh = this.createPairedFollower(this.saplingTrunkMesh, sapling.foliage, saplingLeafMat, CAP_SAPLING);
-
-    const deadfallMat = new THREE.MeshStandardMaterial({
-      map: textures.spruceBark,
-      normalMap: textures.spruceNormal,
-      normalScale: new THREE.Vector2(0.95, 0.95),
-      roughness: 0.95,
-      metalness: 0.0,
-      envMapIntensity: 0.3,
-    });
-    addDistanceFade(deadfallMat, this.bushFadeUniforms);
-    this.deadfallMesh = this.createInstanced(deadfallGeo, deadfallMat, CAP_DEADFALL, false, true);
-
-    this.hazelStemMesh = this.createInstanced(hazel.stems, hazelStemMat, CAP_HAZEL, false, false);
-    this.hazelLeafMesh = this.createPairedFollower(this.hazelStemMesh, hazel.leaves, hazelLeafMat, CAP_HAZEL);
-    this.juniperMesh = this.createInstanced(juniperGeo, juniperMat, CAP_JUNIPER, false, false);
-
-    const bladeGeo = buildGrassTuftGeo();
-    const bladeMat = new THREE.MeshLambertMaterial({
-      map: textures.grassClumpCard,
-      alphaTest: 0.38,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(bladeMat, windUniforms, {
-      bendStart: 0.02,
-      bendSpan: 0.48,
-      bendAmp: 0.16,
-      leafAmp: 0.05,
-      leafFreq: 5.0,
-      sssStrength: 0.44,
-      fade: this.grassFadeUniforms,
-      heightFadeScale: 0.34,
-    });
-    this.grassBladeMesh = this.createInstanced(bladeGeo, bladeMat, this.grassCap, false, false, false);
-
-    const shortGrassGeo = buildShortGrassGeo();
-    const shortGrassMat = new THREE.MeshLambertMaterial({
-      map: textures.shortGrassCard,
-      alphaTest: 0.36,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(shortGrassMat, windUniforms, {
-      bendStart: 0.015,
-      bendSpan: 0.24,
-      bendAmp: 0.075,
-      leafAmp: 0.028,
-      leafFreq: 5.4,
-      sssStrength: 0.4,
-      fade: this.shortGrassFadeUniforms,
-      heightFadeScale: 0.3,
-    });
-    this.shortGrassMesh = this.createInstanced(shortGrassGeo, shortGrassMat, this.shortGrassCap, false, false, false);
-
-    const mossCarpetGeo = buildMossCarpetGeo();
-    const mossCarpetMat = new THREE.MeshStandardMaterial({
-      map: textures.mossCarpetTex,
-      normalMap: textures.mossNormal,
-      normalScale: new THREE.Vector2(0.95, 0.95),
-      roughness: 0.96,
-      metalness: 0.0,
-      envMapIntensity: 0.32,
-      vertexColors: true,
-    });
-    addDistanceFade(mossCarpetMat, this.mossCarpetFadeUniforms);
-    this.mossCarpetMesh = this.createInstanced(mossCarpetGeo, mossCarpetMat, this.mossCarpetCap, false, true, false);
-
-    const tallGeo = buildTallUndergrowthGeo();
-    const tallMat = new THREE.MeshLambertMaterial({
-      map: textures.tallUndergrowthCard,
-      alphaTest: 0.4,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(tallMat, windUniforms, {
-      bendStart: 0.06,
-      bendSpan: 1.05,
-      bendAmp: 0.24,
-      leafAmp: 0.065,
-      leafFreq: 4.3,
-      sssStrength: 0.46,
-      fade: this.tallGrassFadeUniforms,
-      heightFadeScale: 0.36,
-    });
-    this.tallUndergrowthMesh = this.createInstanced(tallGeo, tallMat, this.tallCap, false, false, false);
-
-    const fernGeo = buildPhotoFernRosetteGeo();
-    const fernMat = new THREE.MeshLambertMaterial({
-      map: textures.fernFrondCard,
-      alphaTest: 0.42,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
-    addWindSway(fernMat, windUniforms, {
-      bendStart: 0.04,
-      bendSpan: 0.56,
-      bendAmp: 0.11,
-      leafAmp: 0.035,
-      leafFreq: 3.9,
-      sssStrength: 0.52,
-      fade: this.underFadeUniforms,
-    });
-    this.fernMesh = this.createInstanced(fernGeo, fernMat, CAP_FERN, false, false);
-
-    const shrubGeo = buildBilberrySubShrubGeo();
-    const shrubMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    addWindSway(shrubMat, windUniforms, {
-      bendStart: 0.05,
-      bendSpan: 0.48,
-      bendAmp: 0.08,
-      leafAmp: 0.025,
-      leafFreq: 4.2,
-      sssStrength: 0.36,
-      fade: this.underFadeUniforms,
-    });
-    this.shrubMesh = this.createInstanced(shrubGeo, shrubMat, CAP_SHRUB, false, false);
-
-    const mossGeo = buildMossHummockGeo();
-    const mossMat = new THREE.MeshStandardMaterial({
-      map: textures.mossCarpetTex,
-      normalMap: textures.mossNormal,
-      normalScale: new THREE.Vector2(0.9, 0.9),
-      roughness: 0.96,
-      metalness: 0.0,
-      envMapIntensity: 0.34,
-      vertexColors: true,
-    });
-    addDistanceFade(mossMat, this.underFadeUniforms);
-    this.mossHummockMesh = this.createInstanced(mossGeo, mossMat, CAP_MOSS, false, true);
-
-    const reedGeo = buildOpaqueReedClumpGeo();
-    const reedMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    addWindSway(reedMat, windUniforms, {
-      bendStart: 0.06,
-      bendSpan: 1.15,
-      bendAmp: 0.22,
-      leafAmp: 0.05,
-      leafFreq: 4.1,
-      sssStrength: 0.4,
-      fade: this.bogFadeUniforms,
-    });
-    this.reedMesh = this.createInstanced(reedGeo, reedMat, CAP_REED, false, false);
-
-    const boulderGeo0 = buildErraticBoulderGeo(0);
-    const boulderGeo1 = buildErraticBoulderGeo(1);
-    const boulderMat = new THREE.MeshStandardMaterial({
-      map: textures.boulderGranite,
-      normalMap: textures.boulderNormal,
-      normalScale: new THREE.Vector2(1.25, 1.25),
-      roughness: 0.86,
-      metalness: 0.02,
-      envMapIntensity: 0.42,
-      vertexColors: true,
-    });
-    addDistanceFade(boulderMat, this.boulderFadeUniforms);
-    addBoulderMossLichenShader(boulderMat, textures.boulderMossCoat, textures.boulderLichenCoat);
-    this.boulderMesh = this.createInstanced(boulderGeo0, boulderMat, CAP_BOULDER, shadows, true);
-    this.boulderOutcropMesh = this.createInstanced(boulderGeo1, boulderMat, CAP_BOULDER, shadows, true);
-  }
-
   private cacheGrassTile(key: string, tile: GrassTileBaked): void {
     this.grassTileCache.set(key, tile);
     if (this.grassTileCache.size > MAX_GRASS_TILE_CACHE) {
@@ -1227,17 +436,17 @@ export class WorldVegetationSystem {
     const ring3Step = qualityOpts?.grassRing3Step ?? 2;
     const ring4Step = qualityOpts?.grassRing4Step ?? 2;
     const grassEnd = Math.max(14, maxRing * GRASS_TILE_SIZE - 2);
-    this.grassFadeUniforms.end.value = grassEnd;
-    this.grassFadeUniforms.start.value = Math.max(6, grassEnd * 0.54);
+    this.fades.grass.end.value = grassEnd;
+    this.fades.grass.start.value = Math.max(6, grassEnd * 0.54);
     const shortEnd = Math.max(12, grassEnd * 0.84);
-    this.shortGrassFadeUniforms.end.value = shortEnd;
-    this.shortGrassFadeUniforms.start.value = Math.max(5, shortEnd * 0.52);
+    this.fades.shortGrass.end.value = shortEnd;
+    this.fades.shortGrass.start.value = Math.max(5, shortEnd * 0.52);
     const mossEnd = Math.max(14, grassEnd * 0.9);
-    this.mossCarpetFadeUniforms.end.value = mossEnd;
-    this.mossCarpetFadeUniforms.start.value = Math.max(6, mossEnd * 0.56);
+    this.fades.mossCarpet.end.value = mossEnd;
+    this.fades.mossCarpet.start.value = Math.max(6, mossEnd * 0.56);
     const tallEnd = grassEnd + 10;
-    this.tallGrassFadeUniforms.end.value = tallEnd;
-    this.tallGrassFadeUniforms.start.value = Math.max(10, tallEnd * 0.56);
+    this.fades.tallGrass.end.value = tallEnd;
+    this.fades.tallGrass.start.value = Math.max(10, tallEnd * 0.56);
     const grassQualitySig = `${maxRing}_${ring1Step}_${ring2Step}_${ring3Step}_${ring4Step}`;
 
     const tileMoved =
@@ -1271,18 +480,18 @@ export class WorldVegetationSystem {
     let bakeMs = 0;
     let bakedThisCall = 0;
     let missingTiles = 0;
-    const matArr = this.grassBladeMesh.instanceMatrix.array as Float32Array;
-    const colArr = this.grassBladeMesh.instanceColor!.array as Float32Array;
-    const shortMatArr = this.shortGrassMesh.instanceMatrix.array as Float32Array;
-    const shortColArr = this.shortGrassMesh.instanceColor!.array as Float32Array;
-    const mossMatArr = this.mossCarpetMesh.instanceMatrix.array as Float32Array;
-    const mossColArr = this.mossCarpetMesh.instanceColor!.array as Float32Array;
-    const tallMatArr = this.tallUndergrowthMesh.instanceMatrix.array as Float32Array;
-    const tallColArr = this.tallUndergrowthMesh.instanceColor!.array as Float32Array;
-    const grassCap = this.grassCap;
-    const shortGrassCap = this.shortGrassCap;
-    const mossCarpetCap = this.mossCarpetCap;
-    const tallCap = this.tallCap;
+    const matArr = this.layers.grass.blade.instanceMatrix.array as Float32Array;
+    const colArr = this.layers.grass.blade.instanceColor!.array as Float32Array;
+    const shortMatArr = this.layers.grass.short.instanceMatrix.array as Float32Array;
+    const shortColArr = this.layers.grass.short.instanceColor!.array as Float32Array;
+    const mossMatArr = this.layers.grass.moss.instanceMatrix.array as Float32Array;
+    const mossColArr = this.layers.grass.moss.instanceColor!.array as Float32Array;
+    const tallMatArr = this.layers.grass.tall.instanceMatrix.array as Float32Array;
+    const tallColArr = this.layers.grass.tall.instanceColor!.array as Float32Array;
+    const grassCap = this.grassCaps.blade;
+    const shortGrassCap = this.grassCaps.short;
+    const mossCarpetCap = this.grassCaps.moss;
+    const tallCap = this.grassCaps.tall;
     const sortBuf = this.grassRingSortBuf;
     let count = 0;
     let shortCount = 0;
@@ -1354,14 +563,14 @@ export class WorldVegetationSystem {
 
     this.grassHasPendingTiles = missingTiles > 0;
     this.diagGrassRebuilds++;
-    this.grassBladeMesh.count = count;
-    commitCompactedInstancedMesh(this.grassBladeMesh);
-    this.shortGrassMesh.count = shortCount;
-    commitCompactedInstancedMesh(this.shortGrassMesh);
-    this.mossCarpetMesh.count = mossCount;
-    commitCompactedInstancedMesh(this.mossCarpetMesh);
-    this.tallUndergrowthMesh.count = tallCount;
-    commitCompactedInstancedMesh(this.tallUndergrowthMesh);
+    this.layers.grass.blade.count = count;
+    commitCompactedInstancedMesh(this.layers.grass.blade);
+    this.layers.grass.short.count = shortCount;
+    commitCompactedInstancedMesh(this.layers.grass.short);
+    this.layers.grass.moss.count = mossCount;
+    commitCompactedInstancedMesh(this.layers.grass.moss);
+    this.layers.grass.tall.count = tallCount;
+    commitCompactedInstancedMesh(this.layers.grass.tall);
     this.grassMetrics.grassMainBakes += bakedThisCall;
     this.grassMetrics.grassMainBakeMs += bakeMs;
     this.grassMetrics.grassPackMs += performance.now() - packStart - bakeMs;
@@ -1453,12 +662,12 @@ export class WorldVegetationSystem {
         mesh.count = Number(mesh.userData._prevCount ?? 0);
       }
     };
-    for (let i = 0; i < this.primaryChunkMeshes.length; i++) apply(this.primaryChunkMeshes[i]);
-    for (let i = 0; i < this.pairedFollowers.length; i++) apply(this.pairedFollowers[i].follower);
-    apply(this.grassBladeMesh);
-    apply(this.shortGrassMesh);
-    apply(this.mossCarpetMesh);
-    apply(this.tallUndergrowthMesh);
+    for (let i = 0; i < this.resources.primaryChunkMeshes.length; i++) apply(this.resources.primaryChunkMeshes[i]);
+    for (let i = 0; i < this.resources.pairedFollowers.length; i++) apply(this.resources.pairedFollowers[i].follower);
+    apply(this.layers.grass.blade);
+    apply(this.layers.grass.short);
+    apply(this.layers.grass.moss);
+    apply(this.layers.grass.tall);
   }
 
   async prewarmAround(x: number, z: number, qualityOpts?: VegetationQualityOptions): Promise<void> {
@@ -1510,33 +719,33 @@ export class WorldVegetationSystem {
     const bogDist = Math.min(qualityOpts?.bogDist ?? 150, fogDist);
 
     const bands = computeTreeLodFadeBands(lod0Dist, lod1Dist, fogDist);
-    this.lod0InFadeUniforms.start.value = bands.lod0InStart;
-    this.lod0InFadeUniforms.end.value = bands.lod0InEnd;
-    this.lod0OutFadeUniforms.start.value = bands.lod0OutStart;
-    this.lod0OutFadeUniforms.end.value = bands.lod0OutEnd;
-    this.lod1InFadeUniforms.start.value = bands.lod1InStart;
-    this.lod1InFadeUniforms.end.value = bands.lod1InEnd;
-    this.lod1OutFadeUniforms.start.value = bands.lod1OutStart;
-    this.lod1OutFadeUniforms.end.value = bands.lod1OutEnd;
-    this.treeFadeUniforms.start.value = bands.treeFadeStart;
-    this.treeFadeUniforms.end.value = bands.treeFadeEnd;
+    this.fades.lod0In.start.value = bands.lod0InStart;
+    this.fades.lod0In.end.value = bands.lod0InEnd;
+    this.fades.lod0Out.start.value = bands.lod0OutStart;
+    this.fades.lod0Out.end.value = bands.lod0OutEnd;
+    this.fades.lod1In.start.value = bands.lod1InStart;
+    this.fades.lod1In.end.value = bands.lod1InEnd;
+    this.fades.lod1Out.start.value = bands.lod1OutStart;
+    this.fades.lod1Out.end.value = bands.lod1OutEnd;
+    this.fades.tree.start.value = bands.treeFadeStart;
+    this.fades.tree.end.value = bands.treeFadeEnd;
 
     const treeFadeEnd = bands.treeFadeEnd;
     const bogFadeEnd = Math.min(bogDist, treeFadeEnd);
-    this.bogFadeUniforms.end.value = bogFadeEnd;
-    this.bogFadeUniforms.start.value = Math.max(24, bogFadeEnd - 36);
+    this.fades.bog.end.value = bogFadeEnd;
+    this.fades.bog.start.value = Math.max(24, bogFadeEnd - 36);
 
     const bushFadeEnd = Math.min(bushDist, treeFadeEnd);
-    this.bushFadeUniforms.end.value = bushFadeEnd;
-    this.bushFadeUniforms.start.value = Math.max(20, bushFadeEnd - 36);
+    this.fades.bush.end.value = bushFadeEnd;
+    this.fades.bush.start.value = Math.max(20, bushFadeEnd - 36);
 
     const underFadeEnd = Math.min(understoryDist, treeFadeEnd);
-    this.underFadeUniforms.end.value = underFadeEnd;
-    this.underFadeUniforms.start.value = Math.max(16, underFadeEnd - 32);
+    this.fades.understory.end.value = underFadeEnd;
+    this.fades.understory.start.value = Math.max(16, underFadeEnd - 32);
 
     const boulderFadeEnd = Math.min(boulderDist, treeFadeEnd);
-    this.boulderFadeUniforms.end.value = boulderFadeEnd;
-    this.boulderFadeUniforms.start.value = Math.max(22, boulderFadeEnd - 34);
+    this.fades.boulder.end.value = boulderFadeEnd;
+    this.fades.boulder.start.value = Math.max(22, boulderFadeEnd - 34);
 
     const qualitySig = `${Math.round(lod0Dist)}_${Math.round(lod1Dist)}_${Math.round(bushDist)}_${Math.round(understoryDist)}_${Math.round(boulderDist)}_${Math.round(bogDist)}`;
 
@@ -1579,10 +788,10 @@ export class WorldVegetationSystem {
         stats.treesRendered = this.cachedTreesCount;
         stats.foliageRendered =
           this.cachedFoliageCount +
-          this.grassBladeMesh.count +
-          this.shortGrassMesh.count +
-          this.mossCarpetMesh.count +
-          this.tallUndergrowthMesh.count;
+          this.layers.grass.blade.count +
+          this.layers.grass.short.count +
+          this.layers.grass.moss.count +
+          this.layers.grass.tall.count;
         stats.culledInstances = this.cachedCulledCount;
         stats.candidateInstances = this.cachedCandidateCount;
       }
@@ -1599,8 +808,8 @@ export class WorldVegetationSystem {
     this.lastQualitySig = qualitySig;
     this.diagVisRebuilds++;
 
-    for (let i = 0; i < this.primaryChunkMeshes.length; i++) {
-      this.primaryChunkMeshes[i].count = 0;
+    for (let i = 0; i < this.resources.primaryChunkMeshes.length; i++) {
+      this.resources.primaryChunkMeshes[i].count = 0;
     }
 
     const lod0MaxDist = bands.lod0OutEnd + 22;
@@ -1668,81 +877,81 @@ export class WorldVegetationSystem {
         }
 
         if (dSq <= lod0MaxSq) {
-          renderedInstances += this.appendSlabSmart(cell.birch, this.birchTrunk0, CAP_LOD0, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.pine, this.pineTrunk0, CAP_LOD0, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.spruce, this.spruceTrunk0, CAP_LOD0, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.loneSpruce, this.loneSpruceTrunk0, CAP_LOD0, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.birch, this.layers.birch.trunk0, CAP_LOD0, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.pine, this.layers.pine.trunk0, CAP_LOD0, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.spruce, this.layers.spruce.trunk0, CAP_LOD0, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.loneSpruce, this.layers.loneSpruce.trunk0, CAP_LOD0, cellStatus, frustumPlanes);
         }
         if (dSq >= lod1MinSq && dSq <= lod1MaxSq) {
-          renderedInstances += this.appendSlabSmart(cell.birch, this.birchTrunk1, CAP_LOD1, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.pine, this.pineTrunk1, CAP_LOD1, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.spruce, this.spruceTrunk1, CAP_LOD1, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.loneSpruce, this.loneSpruceTrunk1, CAP_LOD1, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.birch, this.layers.birch.trunk1, CAP_LOD1, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.pine, this.layers.pine.trunk1, CAP_LOD1, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.spruce, this.layers.spruce.trunk1, CAP_LOD1, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.loneSpruce, this.layers.loneSpruce.trunk1, CAP_LOD1, cellStatus, frustumPlanes);
         }
         if (dSq >= lod2MinSq) {
-          renderedInstances += this.appendSlabSmart(cell.birch, this.birchTrunk2, CAP_LOD2, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.pine, this.pineTrunk2, CAP_LOD2, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.spruce, this.spruceTrunk2, CAP_LOD2, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.loneSpruce, this.loneSpruceTrunk2, CAP_LOD2, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.birch, this.layers.birch.trunk2, CAP_LOD2, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.pine, this.layers.pine.trunk2, CAP_LOD2, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.spruce, this.layers.spruce.trunk2, CAP_LOD2, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.loneSpruce, this.layers.loneSpruce.trunk2, CAP_LOD2, cellStatus, frustumPlanes);
         }
 
         if (dSq < bogDistSq) {
-          renderedInstances += this.appendSlabSmart(cell.bogPine, this.bogPineTrunk, CAP_BOG_PINE, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.reed, this.reedMesh, CAP_REED, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.bogPine, this.layers.bogPine.trunk, CAP_BOG_PINE, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.reed, this.layers.reed, CAP_REED, cellStatus, frustumPlanes);
         }
         if (dSq < bushDistSq) {
-          renderedInstances += this.appendSlabSmart(cell.hazelBush, this.hazelStemMesh, CAP_HAZEL, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.juniperBush, this.juniperMesh, CAP_JUNIPER, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.sapling, this.saplingTrunkMesh, CAP_SAPLING, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.deadfall, this.deadfallMesh, CAP_DEADFALL, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.hazelBush, this.layers.hazel.stems, CAP_HAZEL, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.juniperBush, this.layers.juniper, CAP_JUNIPER, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.sapling, this.layers.sapling.trunk, CAP_SAPLING, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.deadfall, this.layers.deadfall, CAP_DEADFALL, cellStatus, frustumPlanes);
         }
         if (dSq < underDistSq) {
-          renderedInstances += this.appendSlabSmart(cell.mossHummock, this.mossHummockMesh, CAP_MOSS, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.fern, this.fernMesh, CAP_FERN, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.shrub, this.shrubMesh, CAP_SHRUB, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.mossHummock, this.layers.mossHummock, CAP_MOSS, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.fern, this.layers.fern, CAP_FERN, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.shrub, this.layers.shrub, CAP_SHRUB, cellStatus, frustumPlanes);
         }
         if (dSq < boulderDistSq) {
-          renderedInstances += this.appendSlabSmart(cell.boulder, this.boulderMesh, CAP_BOULDER, cellStatus, frustumPlanes);
-          renderedInstances += this.appendSlabSmart(cell.boulderOutcrop, this.boulderOutcropMesh, CAP_BOULDER, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.boulder, this.layers.boulder, CAP_BOULDER, cellStatus, frustumPlanes);
+          renderedInstances += this.appendSlabSmart(cell.boulderOutcrop, this.layers.boulderOutcrop, CAP_BOULDER, cellStatus, frustumPlanes);
         }
       }
     }
 
-    for (let i = 0; i < this.primaryChunkMeshes.length; i++) {
-      commitCompactedInstancedMesh(this.primaryChunkMeshes[i], false);
+    for (let i = 0; i < this.resources.primaryChunkMeshes.length; i++) {
+      commitCompactedInstancedMesh(this.resources.primaryChunkMeshes[i], false);
     }
-    for (let i = 0; i < this.pairedFollowers.length; i++) {
-      const pair = this.pairedFollowers[i];
+    for (let i = 0; i < this.resources.pairedFollowers.length; i++) {
+      const pair = this.resources.pairedFollowers[i];
       pair.follower.count = pair.primary.count;
       pair.follower.visible = pair.primary.count > 0;
     }
 
     this.cachedTreesCount =
-      this.birchTrunk0.count +
-      this.birchTrunk1.count +
-      this.birchTrunk2.count +
-      this.pineTrunk0.count +
-      this.pineTrunk1.count +
-      this.pineTrunk2.count +
-      this.bogPineTrunk.count +
-      this.spruceTrunk0.count +
-      this.spruceTrunk1.count +
-      this.spruceTrunk2.count +
-      this.loneSpruceTrunk0.count +
-      this.loneSpruceTrunk1.count +
-      this.loneSpruceTrunk2.count +
-      this.saplingTrunkMesh.count +
-      this.hazelStemMesh.count +
-      this.juniperMesh.count;
+      this.layers.birch.trunk0.count +
+      this.layers.birch.trunk1.count +
+      this.layers.birch.trunk2.count +
+      this.layers.pine.trunk0.count +
+      this.layers.pine.trunk1.count +
+      this.layers.pine.trunk2.count +
+      this.layers.bogPine.trunk.count +
+      this.layers.spruce.trunk0.count +
+      this.layers.spruce.trunk1.count +
+      this.layers.spruce.trunk2.count +
+      this.layers.loneSpruce.trunk0.count +
+      this.layers.loneSpruce.trunk1.count +
+      this.layers.loneSpruce.trunk2.count +
+      this.layers.sapling.trunk.count +
+      this.layers.hazel.stems.count +
+      this.layers.juniper.count;
 
     this.cachedFoliageCount =
-      this.fernMesh.count +
-      this.shrubMesh.count +
-      this.mossHummockMesh.count +
-      this.reedMesh.count +
-      this.boulderMesh.count +
-      this.boulderOutcropMesh.count +
-      this.deadfallMesh.count;
+      this.layers.fern.count +
+      this.layers.shrub.count +
+      this.layers.mossHummock.count +
+      this.layers.reed.count +
+      this.layers.boulder.count +
+      this.layers.boulderOutcrop.count +
+      this.layers.deadfall.count;
 
     this.cachedCandidateCount = candidateInstances;
     this.cachedCulledCount = Math.max(0, candidateInstances - renderedInstances);
@@ -1751,10 +960,10 @@ export class WorldVegetationSystem {
       stats.treesRendered = this.cachedTreesCount;
       stats.foliageRendered =
         this.cachedFoliageCount +
-        this.grassBladeMesh.count +
-        this.shortGrassMesh.count +
-        this.mossCarpetMesh.count +
-        this.tallUndergrowthMesh.count;
+        this.layers.grass.blade.count +
+        this.layers.grass.short.count +
+        this.layers.grass.moss.count +
+        this.layers.grass.tall.count;
       stats.culledInstances = this.cachedCulledCount;
       stats.candidateInstances = this.cachedCandidateCount;
     }
@@ -1892,8 +1101,8 @@ export class WorldVegetationSystem {
   }
 
   get grassCount(): number {
-    return this.grassBladeMesh.count + this.shortGrassMesh.count +
-      this.mossCarpetMesh.count + this.tallUndergrowthMesh.count;
+    return this.layers.grass.blade.count + this.layers.grass.short.count +
+      this.layers.grass.moss.count + this.layers.grass.tall.count;
   }
 
   consumeDiagnostics() {
@@ -1925,6 +1134,8 @@ export class WorldVegetationSystem {
     this.chunkCache.clear();
     this.grassTileCache.clear();
     this.colliderGrid.clear();
-    for (const d of this.disposables) d.dispose();
+    this.resources.dispose();
+    for (const material of this.dynamicMaterialDisposables) material.dispose();
+    this.dynamicMaterialDisposables.length = 0;
   }
 }
