@@ -11,6 +11,12 @@ import {
 import { LOD_SEGS, SHORE_LOD0_SEGS } from './terrainChunkGeometry';
 import { layoutChunkWindow, planPrefetchJobs } from './terrainChunkManager/windowPlanning';
 import { CHUNK_COUNT, CHUNK_SIZE, setActiveWorldSeed, WORLD_HALF } from './terrainMath';
+import { TerrainRoadField } from './terrainChunkManager/roadField';
+import {
+  ROAD_FIELD_RESOLUTION,
+  ROAD_FIELD_SNAP_METERS,
+  ROAD_FIELD_SPAN_METERS,
+} from './roadStyles';
 
 function checksum(values: ArrayLike<number>): number {
   let hash = 2166136261;
@@ -270,4 +276,41 @@ test('planPrefetchJobs skips cached chunks and clips the plan at the map edge', 
     const cz = (job.vcz + 0.5) * CHUNK_SIZE;
     assert.ok(Math.max(Math.abs(cx), Math.abs(cz)) <= WORLD_HALF + CHUNK_SIZE, `${job.key} outside the map`);
   }
+});
+
+test('road field snaps to the grid, skips nearby syncs and rebakes on far moves or seed changes', () => {
+  setActiveWorldSeed(2026);
+  const field = new TerrainRoadField();
+  assert.equal(field.map.image.width, ROAD_FIELD_RESOLUTION);
+  assert.equal(field.map.image.height, ROAD_FIELD_RESOLUTION);
+  assert.deepEqual(field.bounds.value.toArray(), [
+    -ROAD_FIELD_SPAN_METERS * 0.5,
+    -ROAD_FIELD_SPAN_METERS * 0.5,
+    ROAD_FIELD_SPAN_METERS,
+  ]);
+
+  field.sync(0.4, -0.4);
+  const bakedAtOrigin = field.map.version;
+  assert.deepEqual(field.bounds.value.toArray(), [
+    -ROAD_FIELD_SPAN_METERS * 0.5,
+    -ROAD_FIELD_SPAN_METERS * 0.5,
+    ROAD_FIELD_SPAN_METERS,
+  ]);
+  field.sync(0.9, -0.9);
+  assert.equal(field.map.version, bakedAtOrigin, 'a nearby camera must not rebake the field');
+
+  field.sync(ROAD_FIELD_SNAP_METERS * 10, 0);
+  assert.equal(field.map.version, bakedAtOrigin + 1);
+  assert.equal(field.bounds.value.x, ROAD_FIELD_SNAP_METERS * 10 - ROAD_FIELD_SPAN_METERS * 0.5);
+
+  setActiveWorldSeed(7013);
+  field.sync(ROAD_FIELD_SNAP_METERS * 10, 0);
+  assert.equal(field.map.version, bakedAtOrigin + 2, 'a new seed must rebake at the same position');
+
+  let disposals = 0;
+  field.map.addEventListener('dispose', () => {
+    disposals++;
+  });
+  field.dispose();
+  assert.equal(disposals, 1, 'the road field disposes the texture it created');
 });

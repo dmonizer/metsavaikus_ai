@@ -4,13 +4,6 @@ import {
   getActiveBlueprint,
   worldToVirtualChunk,
 } from './terrainMath';
-import {
-  ROAD_FIELD_RECENTER_THRESHOLD,
-  ROAD_FIELD_RESOLUTION,
-  ROAD_FIELD_SNAP_METERS,
-  ROAD_FIELD_SPAN_METERS,
-  bakeRoadFieldBuffer,
-} from './roadStyles';
 import { ComputeEngine } from './wasmCompute';
 import { buildTerrainChunk } from './terrainChunkGeometry';
 import { TerrainChunkPrefetch, type PrefetchJob } from './terrainChunkPrefetch';
@@ -22,6 +15,7 @@ import {
   type ActiveChunkSlot,
   type TerrainWindowLayout,
 } from './terrainChunkManager/windowPlanning';
+import { TerrainRoadField } from './terrainChunkManager/roadField';
 
 export type { ActiveChunkSlot };
 
@@ -58,14 +52,7 @@ export class TerrainChunkManager {
   private readonly skyHorizonUniform = { value: new THREE.Color(0xb9d1df) };
   private readonly fallbackShoreDepthTex: THREE.DataTexture;
   private readonly shoreDepthUniform: { value: THREE.DataTexture };
-  private readonly roadFieldBytes: Uint8Array;
-  private readonly roadFieldTex: THREE.DataTexture;
-  private readonly roadFieldBoundsUniform = {
-    value: new THREE.Vector3(-ROAD_FIELD_SPAN_METERS * 0.5, -ROAD_FIELD_SPAN_METERS * 0.5, ROAD_FIELD_SPAN_METERS),
-  };
-  private roadFieldCenterX = Infinity;
-  private roadFieldCenterZ = Infinity;
-  private roadFieldSeed = -1;
+  private readonly roadField: TerrainRoadField;
   private readonly bogBoundsUniform = { value: new THREE.Vector3(0, 0, 120) };
   private readonly terrainFadeStartUniform = { value: 196.0 };
   private readonly terrainFadeEndUniform = { value: 236.0 };
@@ -109,24 +96,11 @@ export class TerrainChunkManager {
     this.fallbackShoreDepthTex.needsUpdate = true;
     this.shoreDepthUniform = { value: this.fallbackShoreDepthTex };
 
-    this.roadFieldBytes = new Uint8Array(ROAD_FIELD_RESOLUTION * ROAD_FIELD_RESOLUTION * 4);
-    this.roadFieldBytes.fill(255);
-    this.roadFieldTex = new THREE.DataTexture(
-      this.roadFieldBytes,
-      ROAD_FIELD_RESOLUTION,
-      ROAD_FIELD_RESOLUTION,
-      THREE.RGBAFormat
-    );
-    this.roadFieldTex.minFilter = THREE.LinearFilter;
-    this.roadFieldTex.magFilter = THREE.LinearFilter;
-    this.roadFieldTex.wrapS = THREE.ClampToEdgeWrapping;
-    this.roadFieldTex.wrapT = THREE.ClampToEdgeWrapping;
-    this.roadFieldTex.generateMipmaps = false;
-    this.roadFieldTex.needsUpdate = true;
+    this.roadField = new TerrainRoadField();
 
     const initBp = getActiveBlueprint();
     this.bogBoundsUniform.value.set(initBp.bogCenterX, initBp.bogCenterZ, initBp.bogRadius + 28);
-    this.syncRoadField(initBp.spawnX, initBp.spawnZ);
+    this.roadField.sync(initBp.spawnX, initBp.spawnZ);
 
     const forestTex = splatTextures?.forestTex ?? groundDetailTex;
     const meadowTex = splatTextures?.meadowTex ?? groundDetailTex;
@@ -149,8 +123,8 @@ export class TerrainChunkManager {
       shader.uniforms.uRoadTex = { value: roadTex };
       shader.uniforms.uTrackTex = { value: trackTex };
       shader.uniforms.uMossTex = { value: mossTex };
-      shader.uniforms.uRoadFieldMap = { value: this.roadFieldTex };
-      shader.uniforms.uRoadFieldBounds = this.roadFieldBoundsUniform;
+      shader.uniforms.uRoadFieldMap = { value: this.roadField.map };
+      shader.uniforms.uRoadFieldBounds = this.roadField.bounds;
       shader.uniforms.uSunDay = this.sunDayUniform;
       shader.uniforms.uTime = this.timeUniform;
       shader.uniforms.uWindStrength = this.windUniform;
@@ -440,28 +414,8 @@ export class TerrainChunkManager {
     );
   }
 
-  private syncRoadField(x: number, z: number): void {
-    const bp = getActiveBlueprint();
-    if (
-      this.roadFieldSeed === bp.seed &&
-      Math.hypot(x - this.roadFieldCenterX, z - this.roadFieldCenterZ) < ROAD_FIELD_RECENTER_THRESHOLD
-    ) {
-      return;
-    }
-    const snappedX = Math.round(x / ROAD_FIELD_SNAP_METERS) * ROAD_FIELD_SNAP_METERS;
-    const snappedZ = Math.round(z / ROAD_FIELD_SNAP_METERS) * ROAD_FIELD_SNAP_METERS;
-    this.roadFieldCenterX = snappedX;
-    this.roadFieldCenterZ = snappedZ;
-    this.roadFieldSeed = bp.seed;
-    const originX = snappedX - ROAD_FIELD_SPAN_METERS * 0.5;
-    const originZ = snappedZ - ROAD_FIELD_SPAN_METERS * 0.5;
-    this.roadFieldBoundsUniform.value.set(originX, originZ, ROAD_FIELD_SPAN_METERS);
-    bakeRoadFieldBuffer(bp.roadSegments, originX, originZ, this.roadFieldBytes);
-    this.roadFieldTex.needsUpdate = true;
-  }
-
   async prewarmAround(x: number, z: number, range = 225, lod0 = 58, lod1 = 118): Promise<void> {
-    this.syncRoadField(x, z);
+    this.roadField.sync(x, z);
     this.prefetch ??= new TerrainChunkPrefetch(
       getActiveBlueprint().seed, this.compute.isWasmActive,
       key => this.geometryCache.has(key),
@@ -514,7 +468,7 @@ export class TerrainChunkManager {
     lod0Dist = 58,
     lod1Dist = 118
   ): void {
-    this.syncRoadField(camera.position.x, camera.position.z);
+    this.roadField.sync(camera.position.x, camera.position.z);
     const { vcx, vcz } = worldToVirtualChunk(camera.position.x, camera.position.z);
     this.recenterWindow(vcx, vcz);
 
@@ -631,7 +585,7 @@ export class TerrainChunkManager {
     this.prefetch?.dispose();
     this.prefetch = null;
     this.fallbackShoreDepthTex.dispose();
-    this.roadFieldTex.dispose();
+    this.roadField.dispose();
     this.material.dispose();
     this.geometryCache.disposeAll();
   }
