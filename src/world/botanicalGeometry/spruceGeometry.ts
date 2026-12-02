@@ -6,7 +6,6 @@ import { buildButtressedTrunk, buildConnectedTube } from './tubePrimitives';
 import { makeArchedSprigCard } from './sprigCard';
 import type { AtlasQuad } from './sprigCard';
 
-
 export type SpruceGrowthForm = 'lone' | 'woodland';
 
 export function classifySpruceGrowthForm(

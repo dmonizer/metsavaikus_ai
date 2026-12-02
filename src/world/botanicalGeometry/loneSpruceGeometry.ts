@@ -6,7 +6,6 @@ import { buildButtressedTrunk, buildConnectedTube } from './tubePrimitives';
 import { makeArchedSprigCard } from './sprigCard';
 import type { AtlasQuad } from './sprigCard';
 
-
 export function buildLoneSpruceGeometries() {
   const spine = [
     new THREE.Vector3(0, -0.44, 0),

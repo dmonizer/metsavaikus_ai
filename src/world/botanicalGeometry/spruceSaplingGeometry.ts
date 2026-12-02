@@ -6,7 +6,6 @@ import { buildConnectedTube } from './tubePrimitives';
 import { makeArchedSprigCard } from './sprigCard';
 import type { AtlasQuad } from './sprigCard';
 
-
 export function buildSpruceSaplingGeometries() {
   const trunkParts: THREE.BufferGeometry[] = [
     buildConnectedTube({
