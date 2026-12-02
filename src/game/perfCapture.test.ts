@@ -21,6 +21,7 @@ const context: PerfCaptureContext = {
   grass: 5000,
 };
 const timings: PerfCaptureTimings = {
+  player: 1, props: 0, minimap: 0, sky: 0,
   tick: 12,
   mainRender: 6,
   reflection: 4,
@@ -95,4 +96,26 @@ test('replay diagnostics belong to the tick being timed and draining releases th
   assert.deepEqual(frames[0].diagnostics, { terrainBuilds: 3 });
   assert.equal(capture.getStatus().frames, 0);
   assert.deepEqual(capture.takeFrames(), []);
+});
+
+test('timeline pairs delayed GPU results and streaming deltas with the original gameplay second', () => {
+  const capture = new PerfCapture(47683, 'GPU');
+  capture.start();
+  capture.record(10, timings, false, context);
+  capture.attachDiagnostics({ frameStartMs: 2, terrainDelta: { geoBuilds: 3 } });
+  capture.record(1010, timings, true, context);
+  capture.attachDiagnostics({ frameStartMs: 1002, foliageDelta: { chunkBakes: 2 } });
+  capture.record(1110, timings, false, context);
+  capture.stop();
+  const text = capture.dumpText({
+    gpuTimerSupported: true, shaderEvents: [], events: [],
+    gpu: [{ elapsedMs: 1002, mainGpuMs: 14, reflectionGpuMs: 8 }],
+  });
+  const { timeline } = JSON.parse(text.slice(text.indexOf(' ') + 1));
+  assert.equal(timeline[0].terrainBuilds, 3);
+  assert.equal(timeline[0].mainGpuMs, null);
+  assert.equal(timeline[1].fps, 10);
+  assert.equal(timeline[1].foliageBakes, 2);
+  assert.equal(timeline[1].mainGpuMs, 14);
+  assert.equal(timeline[1].reflectionGpuMs, 8);
 });

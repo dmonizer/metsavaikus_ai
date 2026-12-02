@@ -33,6 +33,8 @@ When replacing procedural sound assets with recordings, follow the asset ID and 
 
 Performance investigations and implementation measurements are tracked in [docs/perf_findings.md](docs/perf_findings.md) and [docs/perf-ledger.md](docs/perf-ledger.md).
 
+Append `perfCapture=1` to a game URL for a 30-second F8 Perf capture from the first gameplay frame. The browser console prints `[METSAVAIKUS_PERF:CAPTURE]` at completion.
+
 Run `npm run perf:run` for the [production walking replay](docs/perf-replay.md). The runner handles both entry screens with the default loadout. Leave Chrome in the foreground. To measure an optimization, use `npm run --silent perf:compare -- BASE_DIR CANDIDATE_DIR SECTION SCENE`. The command reads only the requested summaries under `perf-runs/`. For startup comparisons, use `titleReadyMs` in each run manifest. Record the run IDs and relevant deltas in the performance ledger.
 
 Terrain compute kernel changes use the [Rust build and benchmark guide](wasm/README.md).

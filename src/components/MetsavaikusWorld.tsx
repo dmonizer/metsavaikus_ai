@@ -658,6 +658,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
       getActions: () => actionsRef.current,
     });
     const { perfCapture } = debugCtrl;
+    let captureOnPlay = new URLSearchParams(window.location.search).get('perfCapture') === '1';
 
     const unsubscribeSoundEvents = soundscape.engine.subscribeEvents((ev) => {
       const p = (ev.payload ?? {}) as Record<string, unknown>;
@@ -1121,8 +1122,14 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
 
       const curPhase = phaseRef.current;
       const isSimFrozen = curPhase === 'playing' && debugCtrl.debugSimPaused;
-      const captureFrame = perfCapture.active && curPhase === 'playing' && !isSimFrozen &&
+      const eligibleForCapture = curPhase === 'playing' && !isSimFrozen &&
         !uiModalOpen && !debugPanelOpen && !diagnosticsOpen && !document.hidden;
+      if (captureOnPlay && eligibleForCapture) {
+        captureOnPlay = false;
+        perfCapture.start();
+      }
+      const captureFrame = perfCapture.active && eligibleForCapture;
+      const probe = captureFrame ? debugCtrl.getCaptureProbe() : null;
       if (!captureFrame && perfCapture.active) perfCapture.breakInterval();
       if (!isSimFrozen && curPhase !== 'paused' && curPhase !== 'collapsed') {
         simElapsed += dt;
@@ -1843,8 +1850,8 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
         soundscape.engine.stepAuditionVoices(dt);
       }
 
-      const probe = captureFrame ? debugCtrl.replayProbe : null;
       probe?.beginRender(now);
+      const shadowUpdateRequested = captureFrame && renderer.shadowMap.needsUpdate;
       const tr0 = performance.now();
       const reflected = propsCtx?.renderWaterReflection(renderer, scene, camera, debugCtrl.perfReflectionsEnabled) ?? false;
       const reflectionEnd = captureFrame ? performance.now() : 0;
@@ -1871,10 +1878,13 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
           reflection: reflectionEnd - tr0,
           terrain: terrainMs,
           vegetation: vegMs,
+          player: playerMs, sky: skyMs, props: propsMs, minimap: minimapMs,
           soundscape: soundscapeMs,
           soundscapeSave: soundscapeSaveMs,
         }, reflected, {
           backbufferPx: [renderer.domElement.width, renderer.domElement.height],
+          viewportPx: [window.innerWidth, window.innerHeight],
+          requestedScale: resolutionScaleRef.current,
           pixelRatio: qualityCtrl.currentDpr,
           quality: qualityCtrl.governor.getProfile().name,
           position: [player.pos.x, player.pos.y, player.pos.z],
@@ -1891,6 +1901,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
           trees: vegStats.treesRendered,
           grass: vegetation?.grassCount ?? 0,
         });
+        if (!perfCapture.active) debugCtrl.finishInteractiveCapture();
       }
 
       const qualityTransition = qualityCtrl.governor.observe({
@@ -2021,7 +2032,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
               ...perfSample, pos: [...perfSample.pos], chunk: [...perfSample.chunk],
               lodCounts: [...perfSample.lodCounts], backbufferPx: [...perfSample.backbufferPx!],
               terrainDelta: tDiag, foliageDelta: vDiag, ...probe.drawStats(),
-              frameStartMs: now - probe.startMs,
+              frameStartMs: now - probe.startMs, shadowUpdateRequested,
             });
           }
           hasLivePerfSample = true;
@@ -2163,6 +2174,7 @@ export const MetsavaikusWorld: React.FC<MetsavaikusWorldProps> = ({
         saveSoundscapeSnapshotToStorage(worldSeed, soundscape.engine);
       }
       sound.dispose();
+      debugCtrl.interactiveProbe?.finish();
       debugCtrl.replayProbe?.finish();
       debugCtrl.replayProbe = null;
       renderer.dispose();

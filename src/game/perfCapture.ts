@@ -1,3 +1,5 @@
+import { captureTimeline, type CaptureMeasurements } from './perfCaptureTimeline';
+
 export const PERF_CAPTURE_SECONDS = 30;
 const MAX_CAPTURE_FRAMES = 12_000;
 const STALL_MS = 50;
@@ -5,6 +7,8 @@ const SLOW_FRAME_COUNT = 5;
 
 export interface PerfCaptureContext {
   backbufferPx: [number, number];
+  viewportPx?: [number, number];
+  requestedScale?: number | null;
   pixelRatio: number;
   quality: string;
   position: [number, number, number];
@@ -30,6 +34,10 @@ export interface PerfCaptureTimings {
   vegetation: number;
   soundscape: number;
   soundscapeSave: number;
+  player: number;
+  sky: number;
+  props: number;
+  minimap: number;
 }
 
 export interface PerfCaptureStatus {
@@ -132,7 +140,7 @@ export class PerfCapture {
     return frames;
   }
 
-  dumpText(): string {
+  dumpText(measurements?: CaptureMeasurements, browser?: string): string {
     const first = this.frames[0];
     if (!first) return '';
 
@@ -150,11 +158,18 @@ export class PerfCapture {
         timingsMs: Object.fromEntries(Object.entries(frame.timingsMs).map(([key, ms]) => [key, round(ms)])),
         reflected: frame.reflected,
         context: frame.context,
+        diagnostics: frame.diagnostics,
       }));
 
     return `[METSAVAIKUS_PERF:CAPTURE] ${JSON.stringify({
       seed: this.seed,
       gpu: this.gpu,
+      browser,
+      gpuTimerSupported: measurements?.gpuTimerSupported ?? null,
+      shaderEvents: measurements?.shaderEvents,
+      events: measurements?.events,
+      timeline: captureTimeline(this.frames, measurements),
+
       seconds: round(this.elapsedMs / 1000),
       frames: frameMs.length,
       averageFps: round(frameMs.length * 1000 / this.elapsedMs),

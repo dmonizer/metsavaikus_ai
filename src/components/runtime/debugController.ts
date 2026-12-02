@@ -285,6 +285,8 @@ export class DebugController {
   readonly debugEvents: DebugEventEntry[] = [];
   readonly perfHistory: DebugPerfPoint[] = [];
   replayProbe: ReplayProbe | null = null;
+  interactiveProbe: ReplayProbe | null = null;
+  private completedCapture = '';
   readonly perfCapture: PerfCapture;
   perfReflectionsEnabled = true;
   waterDebugMode: WaterDebugMode = 'off';
@@ -298,6 +300,29 @@ export class DebugController {
     this.selectedSpawnId = this.spawnCatalog[0]?.id ?? 'mushroom:kukeseen';
     this.inspectRaycaster.far = 140;
     this.actions = this.buildDebugActions();
+  }
+
+  private createCaptureProbe() {
+    const { renderer, scene, camera, perfLogger } = this.deps;
+    const terrain = this.deps.getTerrainMgr();
+    const vegetation = this.deps.getVegetation();
+    if (!terrain || !vegetation) return null;
+    terrain.consumeDiagnostics();
+    vegetation.consumeDiagnostics();
+    return new ReplayProbe(renderer, scene, camera, vegetation.group, terrain, perfLogger);
+  }
+
+  getCaptureProbe() {
+    return this.replayProbe ?? (this.interactiveProbe ??= this.createCaptureProbe());
+  }
+
+  finishInteractiveCapture() {
+    if (this.replayProbe) return;
+    this.perfCapture.stop();
+    const measured = this.interactiveProbe?.finish();
+    this.interactiveProbe = null;
+    this.completedCapture = this.perfCapture.dumpText(measured, navigator.userAgent);
+    if (this.completedCapture) console.log(this.completedCapture);
   }
 
   pushDebugEvent(
@@ -1051,8 +1076,8 @@ export class DebugController {
         );
       },
       startPerfCapture: () => this.perfCapture.start(),
-      stopPerfCapture: () => this.perfCapture.stop(),
-      dumpPerfCaptureText: () => this.perfCapture.dumpText(),
+      stopPerfCapture: () => this.finishInteractiveCapture(),
+      dumpPerfCaptureText: () => this.perfCapture.active ? this.perfCapture.dumpText() : this.completedCapture,
       setPerfReflectionsEnabled: (enabled) => {
         if (!this.perfCapture.active) this.perfReflectionsEnabled = enabled;
       },
@@ -1113,14 +1138,11 @@ export class DebugController {
         player.pitch = pitch;
       },
       startReplayCapture: (input) => {
-        const terrain = this.deps.getTerrainMgr();
-        const vegetation = this.deps.getVegetation();
-        if (!terrain || !vegetation || this.perfCapture.active || this.replayProbe) {
-          throw new Error('The world must be ready and the recorder idle.');
+        if (this.perfCapture.active || this.replayProbe || this.interactiveProbe) {
+          throw new Error('The recorder must be idle.');
         }
-        terrain.consumeDiagnostics();
-        vegetation.consumeDiagnostics();
-        this.replayProbe = new ReplayProbe(this.deps.renderer, this.deps.scene, this.deps.camera, vegetation.group, terrain, this.deps.perfLogger);
+        this.replayProbe = this.createCaptureProbe();
+        if (!this.replayProbe) throw new Error('The world must be ready.');
         this.deps.player.replayWalkingInput = input;
         this.perfCapture.start();
       },
