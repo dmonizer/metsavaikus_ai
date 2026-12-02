@@ -1,60 +1,22 @@
 import { parseDistanceM, parseDurationMs, SeededRng } from './clocks';
 import type { AcousticEnvironmentManager } from './acoustics';
-import type { AudioBackend, BackendVoiceHandle } from './audioBackend';
+import type { AudioBackend } from './audioBackend';
 import type { DisturbanceManager } from './disturbanceManager';
 import type { AudioMixer } from './mixer';
+import { AssetSelector } from './instanceManager/assetSelection';
+import { distanceBetween, usesContinuousPlayback, type ActiveSoundInstance } from './instanceManager/voiceInstance';
+import { resolveSpawnPosition, resolveVoiceLevels } from './instanceManager/spawnParameters';
 import type {
   ActiveVoiceSnapshot,
   AssetDefinition,
   ConcurrencyPolicy,
-  InstanceLifecycleState,
   SoundDefinition,
   SpatialQueryProvider,
   Vector3,
   WorldContext,
 } from './types';
 
-// Gapless repeats share one native source, including finite repeat counts.
-// The instance timer still releases finite voices after their final clip.
-function usesContinuousPlayback(sound: SoundDefinition): boolean {
-  const count = sound.playback.loop?.count ?? 1;
-  const pause = sound.playback.loop?.pause;
-  const hasPause = pause?.some((duration) => parseDurationMs(duration, 0) > 0) ?? false;
-  return (count === 'infinite' || count > 1) && !hasPause;
-}
-
-export interface ActiveSoundInstance {
-  instanceId: string;
-  sound: SoundDefinition;
-  asset: AssetDefinition;
-  emitterId: string;
-  state: InstanceLifecycleState;
-  backendHandle: BackendVoiceHandle | null;
-  position: Vector3 | null;
-  sourceStructureId: string | null;
-  sourceInsideSameStructure: boolean;
-  baseVolume: number;
-  pitch: number;
-  priority: number;
-  fadeInSec: number;
-  fadeOutSec: number;
-  currentEnvelopeGain: number;
-  targetEnvelopeGain: number;
-  startedAtRealMs: number;
-  stoppingStartedAtRealMs: number | null;
-  loopCountTarget: number | 'infinite';
-  loopsCompleted: number;
-  elapsedSec: number;
-  durationSec: number;
-  pendingWaitSec: number;
-  pauseBetweenLoopsUntilRealMs: number | null;
-  resumeOffsetSec: number;
-  reason: string;
-  exemptFromDisturbance: boolean;
-  isAudition: boolean;
-  userPaused: boolean;
-  pausedBeforeUserPauseState?: InstanceLifecycleState;
-}
+export type { ActiveSoundInstance } from './instanceManager/voiceInstance';
 
 const STOPPED_VOICE_RETENTION_MS = 5000;
 
@@ -75,23 +37,11 @@ interface QueuedSoundRequest {
   exemptFromDisturbance: boolean;
 }
 
-function resolveRange(val: number | [number, number] | undefined, fallback: number, rng: SeededRng): number {
-  if (val === undefined) return fallback;
-  if (typeof val === 'number') return val;
-  return rng.range(val[0], val[1]);
-}
-
-function dist3(a: Vector3, b: Vector3): number {
-  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-}
-
 export class InstanceManager {
   private instances: ActiveSoundInstance[] = [];
   private recentlyStopped: RetainedStoppedVoice[] = [];
   private queued: QueuedSoundRequest[] = [];
-  private lastAssetBySound = new Map<string, string>();
-  private shuffleBags = new Map<string, number[]>();
-  private sequentialIdx = new Map<string, number>();
+  private readonly assetSelector = new AssetSelector();
   private lastObservedRealMs = 0;
   private seq = 1;
 
@@ -115,111 +65,6 @@ export class InstanceManager {
         (includeAudition || !i.isAudition) &&
         (emitterId === undefined || i.emitterId === emitterId)
     );
-  }
-
-  private selectAsset(
-    sound: SoundDefinition,
-    assetsMap: ReadonlyMap<string, AssetDefinition>,
-    rng: SeededRng
-  ): AssetDefinition | null {
-    const valid = sound.assets
-      .map((ref) => ({ asset: assetsMap.get(ref.assetId), weight: ref.weight ?? 1 }))
-      .filter((x): x is { asset: AssetDefinition; weight: number } => Boolean(x.asset));
-    if (valid.length === 0) return null;
-    if (valid.length === 1) {
-      this.lastAssetBySound.set(sound.id, valid[0].asset.id);
-      return valid[0].asset;
-    }
-
-    const mode = sound.playback.selection ?? 'weighted';
-    const avoidRepeat = sound.playback.avoidConsecutiveRepetition ?? true;
-    const prevId = this.lastAssetBySound.get(sound.id);
-
-    let chosen: AssetDefinition;
-    if (mode === 'sequential') {
-      const idx = (this.sequentialIdx.get(sound.id) ?? 0) % valid.length;
-      this.sequentialIdx.set(sound.id, idx + 1);
-      chosen = valid[idx].asset;
-    } else if (mode === 'shuffle_bag') {
-      let bag = this.shuffleBags.get(sound.id);
-      if (!bag || bag.length === 0) {
-        bag = valid.map((_, i) => i);
-        for (let i = bag.length - 1; i > 0; i--) {
-          const j = rng.int(0, i);
-          const tmp = bag[i];
-          bag[i] = bag[j];
-          bag[j] = tmp;
-        }
-        if (avoidRepeat && valid[bag[bag.length - 1]].asset.id === prevId && bag.length > 1) {
-          const tmp = bag[bag.length - 1];
-          bag[bag.length - 1] = bag[0];
-          bag[0] = tmp;
-        }
-        this.shuffleBags.set(sound.id, bag);
-      }
-      const nextIdx = bag.pop()!;
-      chosen = valid[nextIdx].asset;
-    } else {
-      const pool = avoidRepeat ? valid.filter((v) => v.asset.id !== prevId) : valid;
-      const picked = rng.pickWeighted(pool.length > 0 ? pool : valid);
-      chosen = picked!.asset;
-    }
-
-    this.lastAssetBySound.set(sound.id, chosen.id);
-    return chosen;
-  }
-
-  private resolveSpawnPosition(
-    sound: SoundDefinition,
-    world: WorldContext,
-    rng: SeededRng,
-    spatialQuery?: SpatialQueryProvider,
-    explicitPos?: Vector3
-  ): { ok: boolean; pos: Vector3 | null } {
-    if (explicitPos) {
-      return { ok: true, pos: { ...explicitPos } };
-    }
-    const mode = sound.spatial.mode;
-    if (mode === 'non_spatial' || mode === 'player_attached') {
-      return { ok: true, pos: mode === 'player_attached' ? { ...world.listener.position } : null };
-    }
-    if (sound.spatial.onFeature && spatialQuery) {
-      const minD = sound.spatial.spawnDistanceM ? parseDistanceM(sound.spatial.spawnDistanceM[0], 10) : 10;
-      const maxD = sound.spatial.spawnDistanceM ? parseDistanceM(sound.spatial.spawnDistanceM[1], 100) : 100;
-      const res = spatialQuery.findPointOnFeature(
-        sound.spatial.onFeature,
-        world.listener.position,
-        minD,
-        maxD,
-        () => rng.next()
-      );
-      if (!res || !res.featureFound) {
-        return { ok: false, pos: null };
-      }
-      return { ok: true, pos: res.position };
-    }
-
-    const [minD, maxD] = sound.spatial.spawnDistanceM
-      ? [
-          parseDistanceM(sound.spatial.spawnDistanceM[0], 8),
-          parseDistanceM(sound.spatial.spawnDistanceM[1], 30),
-        ]
-      : [0, 0];
-    if (maxD > 0) {
-      const angle = rng.range(0, Math.PI * 2);
-      const dist = rng.range(minD, maxD);
-      const elev = resolveRange(sound.spatial.elevationOffsetM, 0, rng);
-      return {
-        ok: true,
-        pos: {
-          x: world.listener.position.x + Math.cos(angle) * dist,
-          y: world.listener.position.y + elev,
-          z: world.listener.position.z + Math.sin(angle) * dist,
-        },
-      };
-    }
-
-    return { ok: true, pos: { ...world.listener.position } };
   }
 
   spawnOrResume(params: {
@@ -324,7 +169,7 @@ export class InstanceManager {
           return { started: false, virtualised: false, rejectedReason: 'concurrency_busy' };
         }
         const maxQueueAgeMs = parseDurationMs(sound.playback.maxQueueAgeMs, 350);
-        const posRes = this.resolveSpawnPosition(sound, world, rng, spatialQuery, explicitPosition);
+        const posRes = resolveSpawnPosition(sound, world, rng, spatialQuery, explicitPosition);
         if (!posRes.ok) return { started: false, virtualised: false, rejectedReason: 'source placement unavailable' };
         this.queued.push({
           sound,
@@ -382,7 +227,7 @@ export class InstanceManager {
           return { started: false, virtualised: false, rejectedReason: 'concurrency_busy' };
         }
         const maxQueueAgeMs = parseDurationMs(sound.playback.maxQueueAgeMs, 350);
-        const posRes = this.resolveSpawnPosition(sound, world, rng, spatialQuery, explicitPosition);
+        const posRes = resolveSpawnPosition(sound, world, rng, spatialQuery, explicitPosition);
         if (!posRes.ok) return { started: false, virtualised: false, rejectedReason: 'source placement unavailable' };
         this.queued.push({
           sound,
@@ -403,28 +248,27 @@ export class InstanceManager {
 
     const posRes = isAudition
       ? { ok: true, pos: null }
-      : this.resolveSpawnPosition(sound, world, rng, spatialQuery, explicitPosition);
+      : resolveSpawnPosition(sound, world, rng, spatialQuery, explicitPosition);
     if (!posRes.ok) {
       return { started: false, virtualised: false, rejectedReason: 'feature placement failed' };
     }
 
-    const asset = this.selectAsset(sound, assetsMap, rng);
+    const asset = this.assetSelector.select(sound, assetsMap, rng);
     if (!asset) {
       return { started: false, virtualised: false, rejectedReason: 'no valid asset' };
     }
 
-    const assetGainScale = asset.gainScale ?? 1;
-    const rawBaseVolume = Math.max(0, resolveRange(sound.playback.volume, 0.7, rng) * volumeScale * assetGainScale);
-    const baseVolume = isAudition ? Math.max(0.58 * assetGainScale, rawBaseVolume) : rawBaseVolume;
-    const pitch = Math.max(0.25, resolveRange(sound.playback.pitch, 1.0, rng) * pitchScale);
-    const fadeInSec = isAudition ? 0 : Math.max(0, parseDurationMs(sound.playback.fadeInMs, 0) / 1000);
-    const fadeOutSec = Math.max(0.02, parseDurationMs(sound.playback.fadeOutMs, 200) / 1000);
+    const { baseVolume, pitch, fadeInSec, fadeOutSec } = resolveVoiceLevels(sound, asset, rng, {
+      volumeScale,
+      pitchScale,
+      audition: isAudition,
+    });
     const loopCountTarget = sound.playback.loop?.count ?? 1;
     const durationSec = asset.durationSec ?? 2.0;
 
     // Check distance cull -> spawn virtualised if beyond maximumDistanceM or if policy is virtualise on budget hit
     const maxDistM = parseDistanceM(sound.spatial.maximumDistanceM, 200);
-    const curDistM = posRes.pos ? dist3(posRes.pos, world.listener.position) : 0;
+    const curDistM = posRes.pos ? distanceBetween(posRes.pos, world.listener.position) : 0;
     const activeCountAfter = this.instances.filter(
       (i) => i.state === 'starting' || i.state === 'playing' || i.state === 'stopping'
     ).length;
@@ -762,7 +606,7 @@ export class InstanceManager {
           inst.pauseBetweenLoopsUntilRealMs = null;
           inst.elapsedSec = 0;
           if (inst.state !== 'virtualised' && !inst.backendHandle) {
-            const nextAsset = this.selectAsset(inst.sound, assetsMap, rng) ?? inst.asset;
+            const nextAsset = this.assetSelector.select(inst.sound, assetsMap, rng) ?? inst.asset;
             inst.asset = nextAsset;
             inst.durationSec = nextAsset.durationSec ?? inst.durationSec;
             inst.backendHandle = backend.startVoice({
@@ -841,7 +685,7 @@ export class InstanceManager {
 
       // Check virtualisation transitions for spatial sounds
       const maxDistM = parseDistanceM(inst.sound.spatial.maximumDistanceM, 200);
-      const distM = inst.position ? dist3(inst.position, world.listener.position) : 0;
+      const distM = inst.position ? distanceBetween(inst.position, world.listener.position) : 0;
       if (inst.state === 'virtualised') {
         const activeNow = this.instances.filter(
           (i) => i.state === 'starting' || i.state === 'playing' || i.state === 'stopping'
@@ -962,7 +806,7 @@ export class InstanceManager {
           inst.pauseBetweenLoopsUntilRealMs = null;
           inst.elapsedSec = 0;
           if (!inst.backendHandle) {
-            const nextAsset = this.selectAsset(inst.sound, assetsMap, rng) ?? inst.asset;
+            const nextAsset = this.assetSelector.select(inst.sound, assetsMap, rng) ?? inst.asset;
             inst.asset = nextAsset;
             inst.durationSec = nextAsset.durationSec ?? inst.durationSec;
             inst.backendHandle = backend.startVoice({
@@ -1060,7 +904,7 @@ export class InstanceManager {
         };
       }
 
-      const distM = inst.position ? Math.round(dist3(inst.position, listenerPos) * 10) / 10 : null;
+      const distM = inst.position ? Math.round(distanceBetween(inst.position, listenerPos) * 10) / 10 : null;
       const prop = acoustics.evaluatePropagation({
         busId: inst.sound.bus,
         spatialMode: inst.sound.spatial.mode,
