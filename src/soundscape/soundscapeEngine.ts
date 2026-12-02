@@ -20,6 +20,10 @@ import {
   resetRuleRowsAfterQuotaReset,
   type RuleEligibilityContext,
 } from './soundscapeEngine/diagnostics';
+import {
+  buildPersistedState,
+  restorePersistedState,
+} from './soundscapeEngine/persistence';
 import type { PlaySoundRequest } from './soundscapeEngine/playSoundRequest';
 import { prepareWorldContext } from './soundscapeEngine/contextPreparation';
 import { WeatherHistoryTracker } from './soundscapeEngine/weatherHistory';
@@ -850,49 +854,39 @@ export class SoundscapeEngine {
   }
 
   exportSnapshot(): PersistedSoundscapeState {
-    const sched = this.scheduler.exportState();
-    const prefs = this.mixer.exportPreferences();
-    return {
-      version: 1,
+    return buildPersistedState({
       simulationTimeMs: this.lastSimMs ?? 0,
-      rngState: this.rng.exportState(),
-      weatherHistory: this.weatherHistory.exportState(),
-      windowStates: sched.windowStates,
-      cooldowns: sched.cooldowns,
-      pendingReactions: sched.pendingReactions,
-      disturbances: this.disturbances.exportState(),
-      preferences: {
-        ...prefs,
-        musicEnabled: this.musicEnabled,
-        musicVolume: this.musicVolume,
-      },
+      rng: this.rng,
+      weatherHistory: this.weatherHistory,
+      scheduler: this.scheduler,
+      disturbances: this.disturbances,
+      mixer: this.mixer,
       music: {
+        enabled: this.musicEnabled,
+        volume: this.musicVolume,
         activeProfileId: this.activeMusicProfileId,
-        shuffleBagIndices: {},
         nextAllowedPlayRealMs: this.nextMusicAllowedRealMs,
       },
-    };
+    });
   }
 
   importSnapshot(snapshot: PersistedSoundscapeState): void {
-    this.lastSimMs = snapshot.simulationTimeMs;
-    this.rng.importState(snapshot.rngState);
-    this.weatherHistory.importState(snapshot.weatherHistory);
-    this.scheduler.importState(
+    const restored = restorePersistedState(
       {
-        windowStates: snapshot.windowStates,
-        cooldowns: snapshot.cooldowns,
-        pendingReactions: snapshot.pendingReactions,
+        rng: this.rng,
+        weatherHistory: this.weatherHistory,
+        scheduler: this.scheduler,
+        disturbances: this.disturbances,
+        mixer: this.mixer,
+        realClock: this.realClock,
+        reactions: this.normalized.resolved.reactions,
       },
-      this.normalized.resolved.reactions,
-      snapshot.simulationTimeMs,
-      this.realClock
+      snapshot
     );
-    this.disturbances.importState(snapshot.disturbances);
-    this.mixer.importPreferences(snapshot.preferences);
-    this.musicEnabled = snapshot.preferences.musicEnabled;
-    this.musicVolume = snapshot.preferences.musicVolume;
-    this.activeMusicProfileId = snapshot.music.activeProfileId;
+    this.lastSimMs = snapshot.simulationTimeMs;
+    this.musicEnabled = restored.musicEnabled;
+    this.musicVolume = restored.musicVolume;
+    this.activeMusicProfileId = restored.activeMusicProfileId;
   }
 
   dispose(): void {
