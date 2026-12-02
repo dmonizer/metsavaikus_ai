@@ -1,32 +1,27 @@
-import {
-  Clock,
-  parseDistanceM,
-  parseDurationMs,
-  resolvePeriodKey,
-  SeededRng,
-} from './clocks';
+import { Clock, parseDistanceM, parseDurationMs, type SeededRng } from './clocks';
 import type { ConditionEvaluator, EntityContext } from './conditionEvaluator';
 import type { DisturbanceManager } from './disturbanceManager';
 import type { AudioMixer } from './mixer';
+import {
+  clampWindowCountersAfterBackwardJump,
+  composeQuotaKey,
+  effectiveWindowLimit,
+  ensureWindowCounter,
+  resolveQuotaGroupKey,
+  resolveQuotaScopeId,
+  resolveQuotaWindow,
+  resolveSoundMinIntervalMs,
+  windowCounterUsage,
+  type WindowCounterState,
+} from './scheduler/quotaWindow';
 import type {
-  ConditionNode,
   EventReactionDefinition,
   PersistedSoundscapeState,
-  QuotaPeriod,
-  QuotaScope,
   RuleDiagnosticsRow,
   SimulationEvent,
   SoundDefinition,
-  TimeWindowDef,
   WorldContext,
 } from './types';
-
-interface WindowCounterState {
-  sampledTarget: number | null;
-  count: number;
-  reserved: number;
-  lastTriggeredSimMs: number | null;
-}
 
 interface PendingReactionEntry {
   id: string;
@@ -46,39 +41,6 @@ export interface TriggerRequest {
   skipQuotaRecord?: boolean;
 }
 
-function collectTimeWindowsFromNode(
-  node: ConditionNode | undefined,
-  out: TimeWindowDef[]
-): void {
-  if (!node) return;
-  const t = node.time;
-  if (t) {
-    if (t.from && t.to) out.push({ from: t.from, to: t.to });
-    if (t.windows) {
-      for (const w of t.windows) {
-        if (Array.isArray(w)) out.push({ from: w[0], to: w[1] });
-        else out.push(w);
-      }
-    }
-  }
-  if (node.all) {
-    for (const child of node.all) {
-      collectTimeWindowsFromNode(child, out);
-    }
-  }
-  if (node.any) {
-    for (const child of node.any) {
-      collectTimeWindowsFromNode(child, out);
-    }
-  }
-}
-
-function extractTimeWindows(def: SoundDefinition): TimeWindowDef[] {
-  const out: TimeWindowDef[] = [];
-  collectTimeWindowsFromNode(def.conditions, out);
-  return out;
-}
-
 export class RuleScheduler {
   private windowStates = new Map<string, WindowCounterState>();
   private cooldownUntilSimMs = new Map<string, number>();
@@ -89,60 +51,6 @@ export class RuleScheduler {
   private chainEventCounts = new Map<string, number>();
   private prevSimMs: number | null = null;
   private reactionSeq = 1;
-
-  private buildScopeId(
-    scope: QuotaScope | undefined,
-    world: WorldContext,
-    event?: SimulationEvent | null,
-    sourceEntity?: EntityContext
-  ): string {
-    switch (scope) {
-      case 'global':
-        return 'global';
-      case 'player':
-        return world.listener.id || 'player';
-      case 'region':
-        return world.geography.regionId || 'region_default';
-      case 'biome':
-        return sourceEntity?.biome ?? world.listener.biome;
-      case 'emitter':
-        return sourceEntity?.id ?? event?.sourceEntityId ?? 'emitter_default';
-      case 'entity':
-        return event?.targetEntityId ?? event?.sourceEntityId ?? 'entity_default';
-      default:
-        return world.listener.id || 'player';
-    }
-  }
-
-  private getWindowKey(
-    groupKey: string,
-    period: QuotaPeriod,
-    scopeId: string,
-    simTimeMs: number,
-    windows: readonly TimeWindowDef[],
-    isNight: boolean
-  ): string {
-    const pKey = resolvePeriodKey(simTimeMs, period, windows, isNight);
-    return `${groupKey}|${scopeId}|${pKey}`;
-  }
-
-  private getOrCreateWindowState(
-    key: string,
-    range: [number, number] | undefined,
-    rng: SeededRng
-  ): WindowCounterState {
-    let st = this.windowStates.get(key);
-    if (!st) {
-      st = {
-        sampledTarget: range ? rng.int(range[0], range[1]) : null,
-        count: 0,
-        reserved: 0,
-        lastTriggeredSimMs: null,
-      };
-      this.windowStates.set(key, st);
-    }
-    return st;
-  }
 
   reconcileClockJump(nowSimMs: number, nowRealMs: number): void {
     if (this.prevSimMs !== null && nowSimMs < this.prevSimMs) {
@@ -168,11 +76,7 @@ export class RuleScheduler {
           pr.executeAtSimMs = Math.max(nowSimMs, pr.executeAtSimMs - backDelta);
         }
       }
-      for (const st of this.windowStates.values()) {
-        if (st.lastTriggeredSimMs !== null && st.lastTriggeredSimMs > nowSimMs) {
-          st.lastTriggeredSimMs = nowSimMs;
-        }
-      }
+      clampWindowCountersAfterBackwardJump(this.windowStates, nowSimMs);
     }
     this.prevSimMs = nowSimMs;
     void nowRealMs;
@@ -245,40 +149,22 @@ export class RuleScheduler {
     }
 
     // 3. Quota & interval check
-    const windows = extractTimeWindows(sound);
-    const period: QuotaPeriod =
-      sound.limits?.quotaPeriod ??
-      sound.schedule?.quotaPeriod ??
-      (windows.length > 0 ? 'window' : 'all_time');
-    const scope = sound.limits?.scope ?? sound.schedule?.quotaScope ?? 'player';
-    const scopeId = this.buildScopeId(scope, world, event, sourceEntity);
-    const groupKey = sound.limits?.quotaGroup ?? sound.schedule?.quotaGroup ?? sound.id;
-    const quotaKey = this.getWindowKey(groupKey, period, scopeId, nowSimMs, windows, world.astronomy.isNight);
-
-    const st = this.getOrCreateWindowState(quotaKey, sound.schedule?.occurrencesPerWindow, rng);
-    const maxCap = sound.limits?.maxOccurrences ?? sound.schedule?.maxOccurrences ?? null;
-    const effectiveLimit =
-      st.sampledTarget !== null && maxCap !== null
-        ? Math.min(st.sampledTarget, maxCap)
-        : st.sampledTarget ?? maxCap;
-
-    const used = st.count + st.reserved;
+    const window = resolveQuotaWindow({ sound, world, simTimeMs: nowSimMs, event, sourceEntity });
+    const st = ensureWindowCounter(this.windowStates, window.key, window.occurrencesPerWindow, rng);
+    const effectiveLimit = effectiveWindowLimit(st, window.maxOccurrences);
+    const used = windowCounterUsage(st);
     if (effectiveLimit !== null && used >= effectiveLimit) {
-      reasons.push(`quota reached (${used}/${effectiveLimit} in ${quotaKey})`);
+      reasons.push(`quota reached (${used}/${effectiveLimit} in ${window.key})`);
     }
 
-    const minIntMs = Math.max(
-      parseDurationMs(sound.limits?.minInterval, 0),
-      parseDurationMs(sound.schedule?.minInterval, 0),
-      parseDurationMs(sound.limits?.cooldown, 0)
-    );
+    const minIntMs = resolveSoundMinIntervalMs(sound);
     if (minIntMs > 0) {
-      const last = this.lastTriggerSimMs.get(groupKey) ?? st.lastTriggeredSimMs;
+      const last = this.lastTriggerSimMs.get(window.groupKey) ?? st.lastTriggeredSimMs;
       if (last !== null && nowSimMs - last < minIntMs) {
         const remSec = Math.ceil((minIntMs - (nowSimMs - last)) / 1000);
         reasons.push(`cooldown active (${remSec}s sim remaining)`);
       }
-      const cdUntil = this.cooldownUntilSimMs.get(`${groupKey}|${scopeId}`);
+      const cdUntil = this.cooldownUntilSimMs.get(`${window.groupKey}|${window.scopeId}`);
       if (cdUntil !== undefined && nowSimMs < cdUntil) {
         reasons.push(`scoped cooldown active`);
       }
@@ -287,8 +173,8 @@ export class RuleScheduler {
     return {
       eligible: reasons.length === 0,
       reasons,
-      quotaKey,
-      maxAllowed: maxCap,
+      quotaKey: window.key,
+      maxAllowed: window.maxOccurrences,
       sampledTarget: st.sampledTarget,
       currentUsed: used,
     };
@@ -302,28 +188,15 @@ export class RuleScheduler {
     event?: SimulationEvent | null,
     sourceEntity?: EntityContext
   ): void {
-    const windows = extractTimeWindows(sound);
-    const period: QuotaPeriod =
-      sound.limits?.quotaPeriod ??
-      sound.schedule?.quotaPeriod ??
-      (windows.length > 0 ? 'window' : 'all_time');
-    const scope = sound.limits?.scope ?? sound.schedule?.quotaScope ?? 'player';
-    const scopeId = this.buildScopeId(scope, world, event, sourceEntity);
-    const groupKey = sound.limits?.quotaGroup ?? sound.schedule?.quotaGroup ?? sound.id;
-    const quotaKey = this.getWindowKey(groupKey, period, scopeId, nowSimMs, windows, world.astronomy.isNight);
-
-    const st = this.getOrCreateWindowState(quotaKey, sound.schedule?.occurrencesPerWindow, rng);
+    const window = resolveQuotaWindow({ sound, world, simTimeMs: nowSimMs, event, sourceEntity });
+    const st = ensureWindowCounter(this.windowStates, window.key, window.occurrencesPerWindow, rng);
     st.count += 1;
     st.lastTriggeredSimMs = nowSimMs;
-    this.lastTriggerSimMs.set(groupKey, nowSimMs);
+    this.lastTriggerSimMs.set(window.groupKey, nowSimMs);
 
-    const minIntMs = Math.max(
-      parseDurationMs(sound.limits?.minInterval, 0),
-      parseDurationMs(sound.schedule?.minInterval, 0),
-      parseDurationMs(sound.limits?.cooldown, 0)
-    );
+    const minIntMs = resolveSoundMinIntervalMs(sound);
     if (minIntMs > 0) {
-      this.cooldownUntilSimMs.set(`${groupKey}|${scopeId}`, nowSimMs + minIntMs);
+      this.cooldownUntilSimMs.set(`${window.groupKey}|${window.scopeId}`, nowSimMs + minIntMs);
     }
   }
 
@@ -431,7 +304,7 @@ export class RuleScheduler {
         }
       }
 
-      const groupKey = sound.limits?.quotaGroup ?? sound.schedule?.quotaGroup ?? sound.id;
+      const groupKey = resolveQuotaGroupKey(sound);
       const lastTrig = this.lastTriggerSimMs.get(groupKey);
       const cdRem =
         minIntMs > 0 && lastTrig !== undefined
@@ -511,11 +384,16 @@ export class RuleScheduler {
       }
 
       // Check reaction cooldown & quota
-      const rxScope = this.buildScopeId(rx.scope ?? 'player', world, event);
-      const rxPeriod = rx.quotaPeriod ?? 'all_time';
       const groupKey = rx.quotaGroup ?? rx.id;
-      const quotaKey = this.getWindowKey(groupKey, rxPeriod, rxScope, nowSimMs, [], world.astronomy.isNight);
-      const st = this.getOrCreateWindowState(quotaKey, undefined, rng);
+      const quotaKey = composeQuotaKey({
+        groupKey,
+        scopeId: resolveQuotaScopeId(rx.scope ?? 'player', world, event),
+        period: rx.quotaPeriod ?? 'all_time',
+        simTimeMs: nowSimMs,
+        windows: [],
+        isNight: world.astronomy.isNight,
+      });
+      const st = ensureWindowCounter(this.windowStates, quotaKey, undefined, rng);
 
       if (rx.maxOccurrences !== undefined && st.count + st.reserved >= rx.maxOccurrences) {
         continue;
