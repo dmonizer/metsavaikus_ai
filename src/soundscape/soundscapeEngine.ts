@@ -14,6 +14,12 @@ import { InstanceManager } from './instanceManager';
 import { AudioMixer } from './mixer';
 import { RuleScheduler } from './scheduler';
 import { dispatchEventReactions, executeReaction, type EventProcessingContext } from './soundscapeEngine/eventDispatch';
+import {
+  buildDiagnosticsSnapshot,
+  refreshRuleDiagnosticsRows,
+  resetRuleRowsAfterQuotaReset,
+  type RuleEligibilityContext,
+} from './soundscapeEngine/diagnostics';
 import type { PlaySoundRequest } from './soundscapeEngine/playSoundRequest';
 import { prepareWorldContext } from './soundscapeEngine/contextPreparation';
 import { WeatherHistoryTracker } from './soundscapeEngine/weatherHistory';
@@ -59,6 +65,7 @@ export class SoundscapeEngine {
   readonly weatherHistory = new WeatherHistoryTracker();
 
   private readonly eventProcessing: EventProcessingContext;
+  private readonly ruleEligibility: RuleEligibilityContext;
 
   private lastSimMs: number | null = null;
   private lastWorld: WorldContext | null = null;
@@ -104,6 +111,15 @@ export class SoundscapeEngine {
     this.backend.preloadAssets(this.normalized.resolved.assets);
     this.backend.setMasterLimiter(this.normalized.resolved.engine.masterLimiterEnabled);
 
+    this.ruleEligibility = {
+      config: () => this.normalized,
+      scheduler: this.scheduler,
+      evaluator: this.evaluator,
+      disturbances: this.disturbances,
+      mixer: this.mixer,
+      rng: this.rng,
+    };
+
     this.eventProcessing = {
       config: () => this.normalized,
       world: () => this.lastWorld,
@@ -116,8 +132,15 @@ export class SoundscapeEngine {
       observers: this.eventObservers,
       play: (sound, request) => this.playSoundDefinition(sound, request),
       emit: (input) => this.emitEvent(input),
-      refreshRuleDiagnostics: (world, nowSimMs, nowRealMs) =>
-        this.refreshRuleDiagnosticsSnapshot(world, nowSimMs, nowRealMs),
+      refreshRuleDiagnostics: (world, nowSimMs, nowRealMs) => {
+        this.lastRuleRows = refreshRuleDiagnosticsRows(
+          this.ruleEligibility,
+          this.lastRuleRows,
+          world,
+          nowSimMs,
+          nowRealMs
+        );
+      },
     };
 
     this.eventBus.on('*', (event) => {
@@ -179,52 +202,6 @@ export class SoundscapeEngine {
   emitEvent<T = Record<string, unknown>>(input: EmitEventInput<T>): SimulationEvent<T> | null {
     const res = this.eventBus.emit(input);
     return res.event;
-  }
-
-  private refreshRuleDiagnosticsSnapshot(
-    world: WorldContext,
-    nowSimMs: number,
-    nowRealMs: number
-  ): void {
-    if (this.lastRuleRows.length === 0) return;
-    this.lastRuleRows = this.lastRuleRows.map((row) => {
-      const sound = this.normalized.soundMap.get(row.soundId);
-      if (!sound || sound.trigger.type === 'continuous' || sound.trigger.type === 'state_driven') {
-        return row;
-      }
-      const elig = this.scheduler.canTriggerSound({
-        sound,
-        world,
-        evaluator: this.evaluator,
-        disturbances: this.disturbances,
-        mixer: this.mixer,
-        rng: this.rng,
-        nowSimMs,
-        nowRealMs,
-      });
-      const minIntMs = Math.max(
-        parseDurationMs(sound.limits?.minInterval, 0),
-        parseDurationMs(sound.schedule?.minInterval, 0),
-        parseDurationMs(sound.limits?.cooldown, 0)
-      );
-      const cdMatch = elig.reasons.find((r) => r.startsWith('cooldown active ('));
-      let cdSec = 0;
-      if (cdMatch) {
-        const parsed = Number.parseFloat(cdMatch.replace(/[^0-9.]/g, ''));
-        if (Number.isFinite(parsed)) cdSec = parsed;
-      } else if (minIntMs > 0 && elig.reasons.some((r) => r.includes('cooldown'))) {
-        cdSec = Math.round(minIntMs / 1000);
-      }
-      return {
-        ...row,
-        eligible: elig.eligible,
-        reasons: elig.reasons,
-        quotaUsed: elig.currentUsed,
-        quotaTarget: elig.sampledTarget,
-        quotaMax: elig.maxAllowed,
-        cooldownRemainingSimSec: cdSec,
-      };
-    });
   }
 
   private playSoundDefinition(sound: SoundDefinition, opts: PlaySoundRequest): ActiveSoundInstance | null {
@@ -842,48 +819,34 @@ export class SoundscapeEngine {
   resetQuotasAndCooldowns(): void {
     this.scheduler.resetQuotasAndCooldowns();
     const world = this.lastWorld;
-    if (world) {
-      const nowSimMs = world.simulationTimeMs;
-      const nowRealMs = this.realClock.nowMs();
-      this.lastRuleRows = this.lastRuleRows.map((row) => {
-        const sound = this.normalized.soundMap.get(row.soundId);
-        if (!sound) {
-          return {
-            ...row,
-            quotaUsed: 0,
-            cooldownRemainingSimSec: 0,
-            nextScheduledSimSec: null,
-          };
-        }
-        if (sound.trigger.type === 'continuous' || sound.trigger.type === 'state_driven') {
-          return {
-            ...row,
-            cooldownRemainingSimSec: 0,
-            nextScheduledSimSec: null,
-          };
-        }
-        const elig = this.scheduler.canTriggerSound({
-          sound,
-          world,
-          evaluator: this.evaluator,
-          disturbances: this.disturbances,
-          mixer: this.mixer,
-          rng: this.rng,
-          nowSimMs,
-          nowRealMs,
-        });
-        return {
-          ...row,
-          eligible: elig.eligible,
-          reasons: elig.reasons,
-          quotaUsed: elig.currentUsed,
-          quotaTarget: elig.sampledTarget,
-          quotaMax: elig.maxAllowed,
-          cooldownRemainingSimSec: 0,
-          nextScheduledSimSec: null,
-        };
-      });
-    }
+    if (!world) return;
+    this.lastRuleRows = resetRuleRowsAfterQuotaReset(
+      this.ruleEligibility,
+      this.lastRuleRows,
+      world,
+      this.realClock.nowMs()
+    );
+  }
+
+  getDiagnosticsSnapshot(): DiagnosticsSnapshot {
+    return buildDiagnosticsSnapshot({
+      world: this.lastWorld,
+      realClock: this.realClock,
+      backend: this.backend,
+      instances: this.instances,
+      mixer: this.mixer,
+      acoustics: this.acoustics,
+      disturbances: this.disturbances,
+      eventBus: this.eventBus,
+      rules: this.lastRuleRows,
+      validationIssues: this.lastValidationIssues,
+      music: {
+        enabled: this.musicEnabled,
+        volume: this.musicVolume,
+        activeProfileId: this.activeMusicProfileId,
+        activeSoundDef: this.activeMusicSoundDef,
+      },
+    });
   }
 
   exportSnapshot(): PersistedSoundscapeState {
@@ -930,73 +893,6 @@ export class SoundscapeEngine {
     this.musicEnabled = snapshot.preferences.musicEnabled;
     this.musicVolume = snapshot.preferences.musicVolume;
     this.activeMusicProfileId = snapshot.music.activeProfileId;
-  }
-
-  getDiagnosticsSnapshot(): DiagnosticsSnapshot {
-    const world = this.lastWorld;
-    const listenerPos = world?.listener.position ?? { x: 0, y: 0, z: 0 };
-    const nowSimMs = world?.simulationTimeMs ?? 0;
-
-    const nowRealMs = this.realClock.nowMs();
-    const voices = this.instances.getSnapshots(
-      listenerPos,
-      this.mixer,
-      this.acoustics,
-      this.disturbances,
-      nowSimMs
-    );
-    const stoppedVoices = this.instances.getStoppedSnapshots(nowRealMs);
-    const virtualCount = voices.filter((v) => v.state === 'virtualised').length;
-    const activeCount = voices.filter(
-      (v) => v.state === 'starting' || v.state === 'playing' || v.state === 'stopping'
-    ).length;
-
-    const biomeMix = world
-      ? (Object.entries(world.geography.biomeComposition) as Array<[BiomeId, number]>)
-          .filter(([, w]) => w > 0.01)
-          .map(([biome, weight]) => ({ biome, weight: Math.round(weight * 100) / 100 }))
-      : [];
-
-    const activeMusic = this.activeMusicSoundDef
-      ? this.instances.findActiveForSound(this.activeMusicSoundDef.id)
-      : undefined;
-
-    return {
-      simulationTimeMs: nowSimMs,
-      timeOfDayHours: world?.timeOfDayHours ?? 0,
-      realTimeMs: nowRealMs,
-      timeAcceleration: world?.timeAcceleration ?? 1,
-      backendKind: this.backend.kind,
-      unsupportedBackendFeatures: [...this.backend.unsupportedFeatures],
-      acoustics: this.acoustics.getEvaluation(),
-      biomeMix,
-      voices,
-      stoppedVoices,
-      virtualCount,
-      activeCount,
-      queuedCount: this.instances.getQueuedCount(),
-      rules: this.lastRuleRows,
-      disturbances: this.disturbances.getDiagnostics(listenerPos, nowSimMs),
-      recentEvents: this.eventBus.getTraceHistory().slice(-20).map((e) => ({
-        id: e.id,
-        type: e.type,
-        origin: e.origin,
-        timestampSimMs: e.simulationTimestamp,
-        correlationId: e.correlationId,
-        causationId: e.causationId,
-        chainDepth: e.chainDepth,
-      })),
-      music: {
-        enabled: this.musicEnabled,
-        volume: this.musicVolume,
-        activeProfileId: this.activeMusicProfileId,
-        activeTrackId: activeMusic?.asset.id ?? null,
-        state: activeMusic?.state ?? 'silent',
-      },
-      buses: this.mixer.getDiagnostics(),
-      assetStatus: this.backend.getAssetStatus(),
-      validationIssues: this.lastValidationIssues,
-    };
   }
 
   dispose(): void {
