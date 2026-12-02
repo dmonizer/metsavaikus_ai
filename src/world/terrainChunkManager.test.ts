@@ -12,6 +12,7 @@ import { LOD_SEGS, SHORE_LOD0_SEGS } from './terrainChunkGeometry';
 import { layoutChunkWindow, planPrefetchJobs } from './terrainChunkManager/windowPlanning';
 import { CHUNK_COUNT, CHUNK_SIZE, setActiveWorldSeed, WORLD_HALF } from './terrainMath';
 import { TerrainRoadField } from './terrainChunkManager/roadField';
+import { TerrainChunkMaterial } from './terrainChunkManager/terrainMaterial';
 import {
   ROAD_FIELD_RESOLUTION,
   ROAD_FIELD_SNAP_METERS,
@@ -313,4 +314,64 @@ test('road field snaps to the grid, skips nearby syncs and rebakes on far moves 
   });
   field.dispose();
   assert.equal(disposals, 1, 'the road field disposes the texture it created');
+});
+
+test('terrain material patches the chunk shader with live fade, bog and road field uniforms', () => {
+  setActiveWorldSeed(2026);
+  const roadField = new TerrainRoadField();
+  const chunkMaterial = new TerrainChunkMaterial({
+    groundDetailTex: new THREE.Texture(),
+    roadField,
+    bogMask: { centerX: 10, centerZ: -20, maskRadius: 148 },
+  });
+  const shader = {
+    uniforms: {} as Record<string, { value: unknown }>,
+    vertexShader: '#include <worldpos_vertex>',
+    fragmentShader: [
+      '#include <color_fragment>',
+      '#include <map_fragment>',
+      '#include <roughnessmap_fragment>',
+      '#include <fog_fragment>',
+    ].join('\n'),
+  };
+  chunkMaterial.material.onBeforeCompile(shader as never, null as never);
+  const fallbackShoreDepth = shader.uniforms.uShoreDepthMap.value as THREE.DataTexture;
+  assert.equal(shader.uniforms.uRoadFieldMap.value, roadField.map);
+  assert.equal(shader.uniforms.uRoadFieldBounds, roadField.bounds);
+  assert.deepEqual((shader.uniforms.uBogCenterRadius.value as THREE.Vector3).toArray(), [10, -20, 148]);
+  assert.match(shader.vertexShader, /vTerrainWorldPos/);
+  assert.match(shader.fragmentShader, /terrainHorizonFade/);
+  assert.match(shader.fragmentShader, /roughnessFactor = mix\(roughnessFactor, 0\.06, swashWaterMask\)/);
+
+  chunkMaterial.setHorizonFade(238);
+  assert.equal(shader.uniforms.uTerrainFadeEnd.value, 236);
+  assert.equal(shader.uniforms.uTerrainFadeStart.value, 200);
+
+  const shoreDepth = new THREE.DataTexture(new Uint8Array([42, 0, 0, 255]), 1, 1);
+  chunkMaterial.setBogShoreDepth(shoreDepth, 1, 2, 3);
+  assert.equal(shader.uniforms.uShoreDepthMap.value, shoreDepth);
+  assert.deepEqual((shader.uniforms.uBogCenterRadius.value as THREE.Vector3).toArray(), [1, 2, 3]);
+
+  chunkMaterial.setLighting(0.5, 7, 1.25, new THREE.Color(0x102030));
+  assert.equal(shader.uniforms.uSunDay.value, 0.5);
+  assert.equal(shader.uniforms.uTime.value, 7);
+  assert.equal(shader.uniforms.uWindStrength.value, 1.25);
+  assert.equal((shader.uniforms.uSkyHorizon.value as THREE.Color).getHex(), 0x102030);
+  chunkMaterial.setLighting(1, 0);
+  assert.equal((shader.uniforms.uSkyHorizon.value as THREE.Color).getHex(), 0x102030, 'omitting the sky colour keeps the previous one');
+  assert.equal(shader.uniforms.uWindStrength.value, 0.25);
+
+  let textureDisposals = 0;
+  fallbackShoreDepth.addEventListener('dispose', () => {
+    textureDisposals++;
+  });
+  let materialDisposals = 0;
+  chunkMaterial.material.addEventListener('dispose', () => {
+    materialDisposals++;
+  });
+  chunkMaterial.dispose();
+  assert.equal(textureDisposals, 1, 'the fallback shore depth texture is disposed by its creator');
+  assert.equal(materialDisposals, 1);
+  shoreDepth.dispose();
+  roadField.dispose();
 });
