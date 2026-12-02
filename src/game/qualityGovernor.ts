@@ -83,6 +83,10 @@ interface DipSample {
   isDip: boolean;
 }
 
+function isPlausibleFrameTime(rawDtMs: number): boolean {
+  return Number.isFinite(rawDtMs) && rawDtMs > 0 && rawDtMs <= 250;
+}
+
 export class AdaptiveQualityGovernor {
   private mode: QualityMode;
   private tier: QualityTier;
@@ -216,11 +220,7 @@ export class AdaptiveQualityGovernor {
       this.healthyHoldMs = Math.max(0, this.healthyHoldMs - 250);
       return null;
     }
-
-    // Ignore extreme hitch frames caused by tab switch or OS sleep
-    if (!Number.isFinite(sample.rawDtMs) || sample.rawDtMs <= 0 || sample.rawDtMs > 250) {
-      return null;
-    }
+    if (!isPlausibleFrameTime(sample.rawDtMs)) return null;
 
     const dtMs = sample.rawDtMs;
     this.activePlayingMs += dtMs;
@@ -236,125 +236,145 @@ export class AdaptiveQualityGovernor {
     }
 
     const nowMs = sample.nowMs;
+    const sampledNow = this.trySampleDipWindow(sample, nowMs);
 
-    // Sample sliding window at fixed cadence so high/low refresh rates count consistently
-    let sampledNow = false;
-    if (nowMs - this.lastSampleWindowTs >= this.sampleIntervalMs) {
-      this.lastSampleWindowTs = nowMs;
-      sampledNow = true;
-      const isDip =
-        sample.fpsInstant < this.oftenDipFps || sample.fpsEma < this.oftenDipFps;
-      this.dipSamples.push({ ts: nowMs, isDip });
-      const cutoff = nowMs - this.dipWindowMs;
-      while (this.dipSamples.length > 0 && this.dipSamples[0].ts < cutoff) {
-        this.dipSamples.shift();
-      }
+    return (
+      this.checkProbationRollback(sample, nowMs, sampledNow) ??
+      this.checkDegradeTriggers(sample, nowMs, dtMs) ??
+      this.checkUpgradeTrigger(sample, nowMs, dtMs)
+    );
+  }
+
+  private trySampleDipWindow(sample: QualitySample, nowMs: number): boolean {
+    if (nowMs - this.lastSampleWindowTs < this.sampleIntervalMs) return false;
+    this.lastSampleWindowTs = nowMs;
+    const isDip = sample.fpsInstant < this.oftenDipFps || sample.fpsEma < this.oftenDipFps;
+    this.dipSamples.push({ ts: nowMs, isDip });
+    const cutoff = nowMs - this.dipWindowMs;
+    while (this.dipSamples.length > 0 && this.dipSamples[0].ts < cutoff) {
+      this.dipSamples.shift();
     }
+    return true;
+  }
 
-    // 1. Probation check shortly after stepping UP: rollback immediately on regression
+  private checkProbationRollback(
+    sample: QualitySample,
+    nowMs: number,
+    sampledNow: boolean
+  ): QualityTransition | null {
     const inProbation =
       this.lastUpgradeMs > -Infinity &&
       nowMs - this.lastUpgradeMs <= this.probationWindowMs;
-    if (inProbation && this.tier > this.minTier) {
-      if (sampledNow && sample.fpsInstant < this.oftenDipFps) {
-        this.probationDips++;
-      }
-      if (sample.fpsEma < this.probationRollbackFps || this.probationDips >= 2) {
-        const prev = this.tier;
-        const next = (prev - 1) as QualityTier;
-        this.tier = next;
-        this.tierLockoutUntil.set(prev, nowMs + this.lockoutMs);
-        this.lastUpgradeMs = -Infinity;
-        this.lastDowngradeMs = nowMs;
-        this.upgradeCooldownUntilMs = nowMs + this.downgradeToUpgradeCooldownMs;
-        this.resetAdaptiveTimers();
-        return { fromTier: prev, toTier: next, reason: 'probation_rollback' };
-      }
+    if (!inProbation || this.tier <= this.minTier) return null;
+    if (sampledNow && sample.fpsInstant < this.oftenDipFps) {
+      this.probationDips++;
+    }
+    if (sample.fpsEma >= this.probationRollbackFps && this.probationDips < 2) return null;
+
+    const prev = this.tier;
+    const next = (prev - 1) as QualityTier;
+    this.tier = next;
+    this.tierLockoutUntil.set(prev, nowMs + this.lockoutMs);
+    this.lastUpgradeMs = -Infinity;
+    this.lastDowngradeMs = nowMs;
+    this.upgradeCooldownUntilMs = nowMs + this.downgradeToUpgradeCooldownMs;
+    this.resetAdaptiveTimers();
+    return { fromTier: prev, toTier: next, reason: 'probation_rollback' };
+  }
+
+  private checkDegradeTriggers(
+    sample: QualitySample,
+    nowMs: number,
+    dtMs: number
+  ): QualityTransition | null {
+    if (this.tier <= this.minTier) return null;
+
+    if (sample.fpsEma < this.severeLowFps) {
+      this.severeLowMs += dtMs;
+    } else {
+      this.severeLowMs = Math.max(0, this.severeLowMs - dtMs * 0.5);
     }
 
-    // 2. Degrade triggers ("below 35-40 constantly or often")
-    if (this.tier > this.minTier) {
-      if (sample.fpsEma < this.severeLowFps) {
-        this.severeLowMs += dtMs;
-      } else {
-        this.severeLowMs = Math.max(0, this.severeLowMs - dtMs * 0.5);
-      }
-
-      if (sample.fpsEma < this.constantLowFps) {
-        this.constantLowMs += dtMs;
-      } else {
-        this.constantLowMs = Math.max(0, this.constantLowMs - dtMs * 0.5);
-      }
-
-      const settledFromPrevDowngrade =
-        nowMs - this.lastDowngradeMs >= this.downgradeSettleMs;
-
-      if (this.severeLowMs >= this.severeLowHoldMs && nowMs - this.lastDowngradeMs >= 900) {
-        return this.stepDown(nowMs, 'severe_low_fps');
-      }
-
-      if (settledFromPrevDowngrade && this.constantLowMs >= this.constantLowHoldMs) {
-        return this.stepDown(nowMs, 'constant_low_fps');
-      }
-
-      if (settledFromPrevDowngrade && this.dipSamples.length >= this.oftenMinSamples) {
-        let dipCount = 0;
-        for (let i = 0; i < this.dipSamples.length; i++) {
-          if (this.dipSamples[i].isDip) dipCount++;
-        }
-        const ratio = dipCount / this.dipSamples.length;
-        if (dipCount >= this.oftenMinDips && ratio >= this.oftenDipRatio) {
-          return this.stepDown(nowMs, 'frequent_low_fps');
-        }
-      }
+    if (sample.fpsEma < this.constantLowFps) {
+      this.constantLowMs += dtMs;
+    } else {
+      this.constantLowMs = Math.max(0, this.constantLowMs - dtMs * 0.5);
     }
 
-    // 3. Upgrade trigger ("if hw allows, increase detail and/or render distance")
-    if (this.tier < this.maxTier) {
-      const nextTier = (this.tier + 1) as QualityTier;
-      const lockedUntil = this.tierLockoutUntil.get(nextTier) ?? -Infinity;
-      const canConsiderUpgrade =
-        nowMs >= this.upgradeCooldownUntilMs &&
-        nowMs >= lockedUntil &&
-        nowMs - this.lastDowngradeMs >= this.downgradeToUpgradeCooldownMs;
+    const settledFromPrevDowngrade =
+      nowMs - this.lastDowngradeMs >= this.downgradeSettleMs;
 
-      if (!canConsiderUpgrade) {
-        this.healthyHoldMs = 0;
-        return null;
-      }
+    if (this.severeLowMs >= this.severeLowHoldMs && nowMs - this.lastDowngradeMs >= 900) {
+      return this.stepDown(nowMs, 'severe_low_fps');
+    }
 
-      let recentDips = 0;
+    if (settledFromPrevDowngrade && this.constantLowMs >= this.constantLowHoldMs) {
+      return this.stepDown(nowMs, 'constant_low_fps');
+    }
+
+    if (settledFromPrevDowngrade && this.dipSamples.length >= this.oftenMinSamples) {
+      let dipCount = 0;
       for (let i = 0; i < this.dipSamples.length; i++) {
-        if (this.dipSamples[i].isDip) recentDips++;
+        if (this.dipSamples[i].isDip) dipCount++;
       }
-      const recentDipRatio =
-        this.dipSamples.length > 0 ? recentDips / this.dipSamples.length : 0;
-
-      const cpuHealthy =
-        !this.hasCpuSample || this.cpuMsEma <= this.upgradeMaxCpuMs;
-      const frameHealthy =
-        sample.fpsEma >= this.upgradeMinFpsEma &&
-        sample.fpsInstant >= this.upgradeMinFpsInstant &&
-        cpuHealthy &&
-        recentDipRatio < 0.05;
-
-      if (frameHealthy) {
-        this.healthyHoldMs += dtMs;
-        const requiredHoldMs =
-          this.tier <= 2 ? this.upgradeHoldBaseMs : this.upgradeHoldUpperMs;
-        if (this.healthyHoldMs >= requiredHoldMs) {
-          const prev = this.tier;
-          this.tier = nextTier;
-          this.lastUpgradeMs = nowMs;
-          this.resetAdaptiveTimers();
-          return { fromTier: prev, toTier: nextTier, reason: 'headroom_upgrade' };
-        }
-      } else {
-        this.healthyHoldMs = Math.max(0, this.healthyHoldMs - dtMs * 0.5);
+      const ratio = dipCount / this.dipSamples.length;
+      if (dipCount >= this.oftenMinDips && ratio >= this.oftenDipRatio) {
+        return this.stepDown(nowMs, 'frequent_low_fps');
       }
     }
 
     return null;
+  }
+
+  private checkUpgradeTrigger(
+    sample: QualitySample,
+    nowMs: number,
+    dtMs: number
+  ): QualityTransition | null {
+    if (this.tier >= this.maxTier) return null;
+
+    const nextTier = (this.tier + 1) as QualityTier;
+    const lockedUntil = this.tierLockoutUntil.get(nextTier) ?? -Infinity;
+    const canConsiderUpgrade =
+      nowMs >= this.upgradeCooldownUntilMs &&
+      nowMs >= lockedUntil &&
+      nowMs - this.lastDowngradeMs >= this.downgradeToUpgradeCooldownMs;
+
+    if (!canConsiderUpgrade) {
+      this.healthyHoldMs = 0;
+      return null;
+    }
+
+    let recentDips = 0;
+    for (let i = 0; i < this.dipSamples.length; i++) {
+      if (this.dipSamples[i].isDip) recentDips++;
+    }
+    const recentDipRatio =
+      this.dipSamples.length > 0 ? recentDips / this.dipSamples.length : 0;
+
+    const cpuHealthy =
+      !this.hasCpuSample || this.cpuMsEma <= this.upgradeMaxCpuMs;
+    const frameHealthy =
+      sample.fpsEma >= this.upgradeMinFpsEma &&
+      sample.fpsInstant >= this.upgradeMinFpsInstant &&
+      cpuHealthy &&
+      recentDipRatio < 0.05;
+
+    if (!frameHealthy) {
+      this.healthyHoldMs = Math.max(0, this.healthyHoldMs - dtMs * 0.5);
+      return null;
+    }
+
+    this.healthyHoldMs += dtMs;
+    const requiredHoldMs =
+      this.tier <= 2 ? this.upgradeHoldBaseMs : this.upgradeHoldUpperMs;
+    if (this.healthyHoldMs < requiredHoldMs) return null;
+
+    const prev = this.tier;
+    this.tier = nextTier;
+    this.lastUpgradeMs = nowMs;
+    this.resetAdaptiveTimers();
+    return { fromTier: prev, toTier: nextTier, reason: 'headroom_upgrade' };
   }
 
   private stepDown(
