@@ -105,7 +105,6 @@ test('ComputeEngine initializes WebAssembly module cleanly and matches JS noise'
   }
 });
 
-
 test('WASM cullChunks classifies frustum visibility and tight LOD cutoffs accurately', async () => {
   const engine = await ComputeEngine.create();
 
@@ -143,7 +142,6 @@ test('WASM cullChunks classifies frustum visibility and tight LOD cutoffs accura
   assert.equal(visCount, 3);
   assert.deepEqual(Array.from(outLods), [0, 1, 2, -1, -1]);
 });
-
 
 test('TerrainChunkManager keeps active geometries valid and avoids eviction thrashing at map edge', async () => {
   const engine = await ComputeEngine.create();
@@ -303,7 +301,6 @@ test('FogOfWarMap gradually reveals explored terrain as player moves and resets 
   assert.equal(fog.getAlphaAt(0, 0), 0);
   assert.equal(fog.isExploredAt(240, -140), false);
 });
-
 
 test('forestFrustumCuller classifies spheres accurately, tightens fog horizon, and uses partial InstancedMesh upload ranges', () => {
   const cam = new THREE.PerspectiveCamera(70, 16 / 9, 0.5, 220);
