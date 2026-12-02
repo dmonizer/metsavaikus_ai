@@ -5,6 +5,7 @@ import type { DisturbanceManager } from './disturbanceManager';
 import type { AudioMixer } from './mixer';
 import { planAdmission, planSpawnVirtualisation, resolveVoicePriority, type VoiceEviction } from './instanceManager/admission';
 import { AssetSelector } from './instanceManager/assetSelection';
+import { StoppedVoiceRegister } from './instanceManager/stoppedVoices';
 import { VoiceQueue, type QueuedSoundRequest } from './instanceManager/voiceQueue';
 import { distanceBetween, usesContinuousPlayback, type ActiveSoundInstance } from './instanceManager/voiceInstance';
 import { resolveSpawnPosition, resolveVoiceLevels } from './instanceManager/spawnParameters';
@@ -28,16 +29,9 @@ import type {
 
 export type { ActiveSoundInstance } from './instanceManager/voiceInstance';
 
-const STOPPED_VOICE_RETENTION_MS = 5000;
-
-interface RetainedStoppedVoice {
-  snapshot: ActiveVoiceSnapshot;
-  stoppedAtRealMs: number;
-}
-
 export class InstanceManager {
   private instances: ActiveSoundInstance[] = [];
-  private recentlyStopped: RetainedStoppedVoice[] = [];
+  private readonly stoppedVoices = new StoppedVoiceRegister();
   private readonly queue = new VoiceQueue();
   private readonly assetSelector = new AssetSelector();
   private lastObservedRealMs = 0;
@@ -294,46 +288,9 @@ export class InstanceManager {
     );
   }
 
-  private pruneStopped(nowRealMs: number): void {
-    if (this.recentlyStopped.length === 0) return;
-    this.recentlyStopped = this.recentlyStopped.filter(
-      (entry) => nowRealMs >= entry.stoppedAtRealMs && nowRealMs - entry.stoppedAtRealMs < STOPPED_VOICE_RETENTION_MS
-    );
-  }
-
-  private recordStoppedVoice(inst: ActiveSoundInstance, nowRealMs: number): void {
-    const snap: ActiveVoiceSnapshot = {
-      instanceId: inst.instanceId,
-      soundId: inst.sound.id,
-      assetId: inst.asset.id,
-      bus: inst.sound.bus,
-      state: 'stopped',
-      spatialMode: inst.isAudition ? 'non_spatial' : inst.sound.spatial.mode,
-      position: inst.isAudition ? null : inst.position ? { ...inst.position } : null,
-      distanceM: null,
-      effectiveGain: 0,
-      lowpassHz: inst.isAudition ? 20000 : 18000,
-      pitch: Math.round(inst.pitch * 100) / 100,
-      loopCountTarget: inst.loopCountTarget,
-      loopsCompleted: inst.loopsCompleted,
-      elapsedSec: Math.round(inst.elapsedSec * 10) / 10,
-      durationSec: Math.round(inst.durationSec * 10) / 10,
-      reason: inst.reason,
-      isAudition: inst.isAudition,
-      userPaused: false,
-      stoppedAtRealMs: nowRealMs,
-    };
-    this.recentlyStopped = this.recentlyStopped.filter((e) => e.snapshot.instanceId !== inst.instanceId);
-    this.recentlyStopped.unshift({ snapshot: snap, stoppedAtRealMs: nowRealMs });
-    if (this.recentlyStopped.length > 40) {
-      this.recentlyStopped.length = 40;
-    }
-    this.pruneStopped(nowRealMs);
-  }
-
   disposeInstance(inst: ActiveSoundInstance, backend: AudioBackend, nowRealMs = this.lastObservedRealMs): void {
     if (inst.state !== 'completed') {
-      this.recordStoppedVoice(inst, nowRealMs);
+      this.stoppedVoices.record(inst, nowRealMs);
     }
     if (inst.backendHandle) {
       backend.stopVoice(inst.backendHandle, 0.02);
@@ -444,11 +401,7 @@ export class InstanceManager {
   }
 
   getStoppedSnapshots(nowRealMs = this.lastObservedRealMs): ActiveVoiceSnapshot[] {
-    this.pruneStopped(nowRealMs);
-    return this.recentlyStopped.map((entry) => ({
-      ...entry.snapshot,
-      stoppedAtRealMs: entry.stoppedAtRealMs,
-    }));
+    return this.stoppedVoices.snapshots(nowRealMs);
   }
 
   step(params: {
@@ -480,7 +433,7 @@ export class InstanceManager {
       spatialQuery,
     } = params;
     this.lastObservedRealMs = nowRealMs;
-    this.pruneStopped(nowRealMs);
+    this.stoppedVoices.prune(nowRealMs);
 
     // 1. Drain or expire queued requests safely using a snapshot (prevents infinite synchronous re-enqueue loops!)
     if (this.queue.size > 0) {
@@ -559,7 +512,7 @@ export class InstanceManager {
   }): void {
     const { dtRealSec, nowRealMs, backend, mixer, assetsMap, rng } = params;
     this.lastObservedRealMs = nowRealMs;
-    this.pruneStopped(nowRealMs);
+    this.stoppedVoices.prune(nowRealMs);
     const transport = this.createVoiceTransport(backend, assetsMap, rng, nowRealMs);
     const context: AuditionVoiceStepContext = { dtRealSec, nowRealMs, mixer };
     for (const inst of this.instances) {
@@ -629,7 +582,7 @@ export class InstanceManager {
       inst.state = 'completed';
     }
     this.instances = [];
-    this.recentlyStopped = [];
+    this.stoppedVoices.clear();
     this.queue.clear();
   }
 }
