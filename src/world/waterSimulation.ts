@@ -10,14 +10,24 @@ import {
   computeSimScrollStep,
   createPackedImpulseBuffer,
   createPackedObstacleBuffer,
-  packNearestObstacles,
   resolveWaterSimTierConfig,
   snapSimOrigin,
   type WaterImpulse,
   type WaterObstacle,
   type WaterSimTierConfig,
 } from './waterSimulationMath';
+import {
+  writeImpulseUniformVectors,
+  writeObstacleUniformVectors,
+} from './waterSimulation/passUniformVectors';
 import { WATER_SIM_FIELD_SHADER, WATER_SIM_HEIGHT_SHADER } from './waterSimulation/shaderSources';
+import type {
+  CreateWaterSimulationOptions,
+  WaterSimSharedUniforms,
+  WaterSimStatus,
+  WaterSimWindowPreview,
+  WaterSimulationController,
+} from './waterSimulation/types';
 import {
   DEFAULT_WATER_SIM_SPAN,
   createFieldPassUniforms,
@@ -25,54 +35,15 @@ import {
   createNeutralWaterSimTexture,
   createWaterSimSharedUniforms,
   type WaterSimPassUniformArrays,
-  type WaterSimSharedUniforms,
 } from './waterSimulation/uniformSetup';
-import {
-  writeImpulseUniformVectors,
-  writeObstacleUniformVectors,
-} from './waterSimulation/passUniformVectors';
 
-export type { WaterSimSharedUniforms } from './waterSimulation/uniformSetup';
-
-export interface WaterSimStatus {
-  enabled: boolean;
-  gpuSupported: boolean;
-  resolution: number;
-  span: number;
-  cellSize: number;
-  originX: number;
-  originZ: number;
-  activeImpulses: number;
-  activeObstacles: number;
-  hasStreamFlow: boolean;
-  substepsLastFrame: number;
-}
-
-export interface WaterSimWindowPreview {
-  enabled: boolean;
-  originX: number;
-  originZ: number;
-  span: number;
-  resolution: number;
-  cellSize: number;
-}
-
-export interface WaterSimulationController {
-  readonly uniforms: WaterSimSharedUniforms;
-  previewWindow: (focusX: number, focusZ: number) => WaterSimWindowPreview;
-  pushImpulse: (impulse: WaterImpulse) => boolean;
-  setDynamicObstacles: (obstacles: readonly WaterObstacle[]) => void;
-  setTestObstacle: (obstacle: WaterObstacle | null) => void;
-  getTestObstacle: () => WaterObstacle | null;
-  setBaseFlowTexture: (texture: THREE.Texture | null, hasStreamInBubble: boolean) => void;
-  setQualityTier: (tier: QualityTier) => void;
-  setEnabled: (enabled: boolean) => void;
-  isEnabled: () => boolean;
-  step: (focusX: number, focusZ: number, dt: number) => void;
-  reset: () => void;
-  getStatus: () => WaterSimStatus;
-  dispose: () => void;
-}
+export type {
+  CreateWaterSimulationOptions,
+  WaterSimSharedUniforms,
+  WaterSimStatus,
+  WaterSimWindowPreview,
+  WaterSimulationController,
+} from './waterSimulation/types';
 
 /**
  * Pure CPU-safe neutral uniforms for callers/tests without a WebGLRenderer.
@@ -98,15 +69,6 @@ function detectRenderableFloatType(renderer: THREE.WebGLRenderer): THREE.Texture
     return THREE.HalfFloatType;
   }
   return null;
-}
-
-export interface CreateWaterSimulationOptions {
-  renderer: THREE.WebGLRenderer;
-  initialTier: QualityTier;
-  isSoftwareGl: boolean;
-  isLowPowerGpu?: boolean;
-  /** Allows headless GPU tests to run even on SwiftShader / software GL. */
-  allowSoftwareGl?: boolean;
 }
 
 export function createWaterSimulation(

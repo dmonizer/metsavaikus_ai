@@ -1,14 +1,6 @@
 import * as THREE from 'three';
 import { WATER_SIM_FIXED_DT } from '../waterSimulationMath';
-
-export interface WaterSimSharedUniforms {
-  uWaterSimHeight: { value: THREE.Texture };
-  uWaterSimField: { value: THREE.Texture };
-  uWaterSimOrigin: { value: THREE.Vector2 };
-  uWaterSimSpan: { value: number };
-  uWaterSimEnabled: { value: number };
-  uWaterSimHasFlow: { value: number };
-}
+import type { WaterSimSharedUniforms } from './types';
 
 export interface WaterSimPassUniformArrays {
   impulses: THREE.Vector4[];
