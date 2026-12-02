@@ -1,8 +1,8 @@
 # Localization
 
-`i18n.ts` provides the English/Estonian language registry, persisted/query-selected language, typed UI translations and interpolation, item/mushroom copy, localized labels, and React/external subscriptions. `i18n.test.ts` checks localization behavior.
+`i18n.ts` is the localization entry point: the English/Estonian language registry, persisted and query-selected language, `TRANSLATIONS`, `t` with interpolation and English fallback, localized labels, item/mushroom copy getters with their fallback, and React/external subscriptions. UI copy lives in `locales/` (`titleScreen`, `packing`, `hud`, `backpack`, `overlays`, `messages`, `world`), each module exporting an `en` and an `et` section whose `et` record is typed `Record<keyof typeof en, string>`; `locales/en.ts` and `locales/et.ts` compose those sections into the per-language dictionaries along with `TranslationKey`/`TranslationDict`. `itemCopy.ts` and `mushroomCopy.ts` hold the canonical item and mushroom copy records (`ITEM_COPY_EN`/`ITEM_COPY_ET`, `MUSHROOM_COPY_EN`/`MUSHROOM_COPY_ET`). `i18n.test.ts` checks dictionary parity and language switching, `catalogCopy.test.ts` checks item/mushroom copy completeness, and `localeModules.test.ts` checks that every key lives in exactly one locale section.
 
-Add matching translations for every supported language. Preserve typed key parity and interpolation parameters. Keep gameplay rules and canonical item/species IDs independent of translated text.
+Add matching translations for every supported language. Put a UI key in exactly one section module, chosen by its key prefix, as an `en` + `et` pair; the `et` section is typed against the `en` section, so TypeScript enforces key parity and rejects duplicates within that section, and `localeModules.test.ts` rejects a key appearing in two sections. Adding a language means adding one record per section module plus a composing `locales/<code>.ts`. Preserve interpolation parameters. Keep gameplay rules and canonical item/species IDs independent of translated text.
 
 The F8 capture controls use localized labels. Keep exported performance log keys stable across languages.
 
