@@ -1,11 +1,7 @@
 import * as THREE from 'three';
 import {
-  ACTIVE_GRID,
   CHUNK_COUNT,
-  CHUNK_SIZE,
   getActiveBlueprint,
-  getTerrainHeight,
-  WORLD_HALF,
   worldToVirtualChunk,
 } from './terrainMath';
 import {
@@ -20,8 +16,14 @@ import { buildTerrainChunk } from './terrainChunkGeometry';
 import { TerrainChunkPrefetch, type PrefetchJob } from './terrainChunkPrefetch';
 import { TerrainChunkIndices } from './terrainChunkManager/gridIndices';
 import { TerrainChunkGeometryCache } from './terrainChunkManager/geometryCache';
+import {
+  layoutChunkWindow,
+  planPrefetchJobs,
+  type ActiveChunkSlot,
+  type TerrainWindowLayout,
+} from './terrainChunkManager/windowPlanning';
 
-const TERRAIN_LODS = [0, 1, 2] as const;
+export type { ActiveChunkSlot };
 
 export interface ChunkVisibilityStats {
   visibleChunks: number;
@@ -30,19 +32,16 @@ export interface ChunkVisibilityStats {
   lod2: number;
 }
 
-export interface ActiveChunkSlot {
-  slotIdx: number;
-  vcx: number;
-  vcz: number;
-  centerX: number;
-  centerZ: number;
-}
-
 export class TerrainChunkManager {
   readonly group = new THREE.Group();
   readonly chunkSpheres = new Float32Array(CHUNK_COUNT * 4);
   readonly chunkLods = new Int32Array(CHUNK_COUNT);
   readonly activeSlots: ActiveChunkSlot[] = [];
+  private readonly windowLayout: TerrainWindowLayout = {
+    slots: this.activeSlots,
+    spheres: this.chunkSpheres,
+    lods: this.chunkLods,
+  };
 
   private readonly meshes: THREE.Mesh[] = [];
   private readonly indices: TerrainChunkIndices;
@@ -422,64 +421,9 @@ export class TerrainChunkManager {
     this.centerVcx = pcx;
     this.centerVcz = pcz;
     this.diagRecenters++;
-
-    const half = Math.floor(ACTIVE_GRID / 2);
-    let idx = 0;
-    for (let dz = -half; dz <= half; dz++) {
-      for (let dx = -half; dx <= half; dx++) {
-        const vcx = pcx + dx;
-        const vcz = pcz + dz;
-        const minX = vcx * CHUNK_SIZE;
-        const minZ = vcz * CHUNK_SIZE;
-        const centerX = minX + CHUNK_SIZE * 0.5;
-        const centerZ = minZ + CHUNK_SIZE * 0.5;
-
-        const outOfWorld =
-          centerX < -WORLD_HALF - CHUNK_SIZE ||
-          centerX > WORLD_HALF + CHUNK_SIZE ||
-          centerZ < -WORLD_HALF - CHUNK_SIZE ||
-          centerZ > WORLD_HALF + CHUNK_SIZE;
-
-        const slot = this.activeSlots[idx];
-        slot.vcx = vcx;
-        slot.vcz = vcz;
-        slot.centerX = centerX;
-        slot.centerZ = centerZ;
-
-        const sb = idx * 4;
-        if (outOfWorld) {
-          this.chunkSpheres[sb] = centerX;
-          this.chunkSpheres[sb + 1] = 99999;
-          this.chunkSpheres[sb + 2] = centerZ;
-          this.chunkSpheres[sb + 3] = 0.01;
-        } else {
-          let minH = Infinity;
-          let maxH = -Infinity;
-          for (let sz = 0; sz <= 2; sz++) {
-            for (let sx = 0; sx <= 2; sx++) {
-              const h = getTerrainHeight(
-                minX + (sx / 2) * CHUNK_SIZE,
-                minZ + (sz / 2) * CHUNK_SIZE
-              );
-              if (h < minH) minH = h;
-              if (h > maxH) maxH = h;
-            }
-          }
-          const centerY = (minH + maxH) * 0.5;
-          const halfY = (maxH - minH) * 0.5 + 1.8;
-          const halfXZ = CHUNK_SIZE * 0.5;
-          this.chunkSpheres[sb] = centerX;
-          this.chunkSpheres[sb + 1] = centerY;
-          this.chunkSpheres[sb + 2] = centerZ;
-          this.chunkSpheres[sb + 3] = Math.hypot(halfXZ, halfY, halfXZ);
-        }
-        this.chunkLods[idx] = -1;
-        idx++;
-      }
-    }
+    layoutChunkWindow(pcx, pcz, this.windowLayout);
   }
 
-  // Refresh before the camera can exhaust the lead distance in any direction.
   private planTerrain(x: number, z: number, range: number, lod0: number, lod1: number): void {
     if (!this.prefetch?.available) return;
     if (Math.hypot(x - this.plannedX, z - this.plannedZ) < 8 &&
@@ -491,32 +435,9 @@ export class TerrainChunkManager {
     this.plannedLod0 = lod0;
     this.plannedLod1 = lod1;
 
-    // Overlap adjacent detail bands so a turn or LOD transition is already cached.
-    const lead = CHUNK_SIZE / 2;
-    const radius = range + lead;
-    const jobs: PrefetchJob[] = [];
-    const minChunk = worldToVirtualChunk(x - radius, z - radius);
-    const maxChunk = worldToVirtualChunk(x + radius, z + radius);
-    for (let vcz = minChunk.vcz; vcz <= maxChunk.vcz; vcz++) {
-      for (let vcx = minChunk.vcx; vcx <= maxChunk.vcx; vcx++) {
-        const cx = (vcx + 0.5) * CHUNK_SIZE;
-        const cz = (vcz + 0.5) * CHUNK_SIZE;
-        if (Math.max(Math.abs(cx), Math.abs(cz)) > WORLD_HALF + CHUNK_SIZE) continue;
-        const distance = Math.hypot(cx - x, cz - z);
-        if (distance > radius) continue;
-        const nearestLod = distance < lod0 ? 0 : distance < lod1 ? 1 : 2;
-        for (const lod of TERRAIN_LODS) {
-          if (lod === 0 && distance > lod0 + lead) continue;
-          if (lod === 1 && (distance < lod0 - lead || distance > lod1 + lead)) continue;
-          if (lod === 2 && distance < lod1 - lead) continue;
-          const key = `${vcx}_${vcz}_${lod}`;
-          if (!this.geometryCache.has(key)) {
-            jobs.push({ vcx, vcz, lod, key, priority: distance + (lod === nearestLod ? 0 : lead) });
-          }
-        }
-      }
-    }
-    this.prefetch.schedule(jobs);
+    this.prefetch.schedule(
+      planPrefetchJobs(x, z, range, lod0, lod1, (key) => this.geometryCache.has(key))
+    );
   }
 
   private syncRoadField(x: number, z: number): void {

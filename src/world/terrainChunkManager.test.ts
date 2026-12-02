@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { buildGridIndices, TerrainChunkIndices } from './terrainChunkManager/gridIndices';
 import {
@@ -8,6 +9,8 @@ import {
   type TerrainGeometryCacheOptions,
 } from './terrainChunkManager/geometryCache';
 import { LOD_SEGS, SHORE_LOD0_SEGS } from './terrainChunkGeometry';
+import { layoutChunkWindow, planPrefetchJobs } from './terrainChunkManager/windowPlanning';
+import { CHUNK_COUNT, CHUNK_SIZE, setActiveWorldSeed, WORLD_HALF } from './terrainMath';
 
 function checksum(values: ArrayLike<number>): number {
   let hash = 2166136261;
@@ -158,4 +161,113 @@ test('geometry cache disposes every cached geometry exactly once and is idempote
   assert.equal(cache.has('a'), false);
   cache.disposeAll();
   assert.deepEqual(disposed, ['0', '1', '2'], 'disposeAll must not dispose twice');
+});
+
+test('layoutChunkWindow fills the sliding window slots, spheres and LOD resets deterministically', () => {
+  setActiveWorldSeed(2026);
+  const slots = Array.from({ length: CHUNK_COUNT }, (_, slotIdx) => ({
+    slotIdx,
+    vcx: 0,
+    vcz: 0,
+    centerX: 0,
+    centerZ: 0,
+  }));
+  const spheres = new Float32Array(CHUNK_COUNT * 4);
+  const lods = new Int32Array(CHUNK_COUNT).fill(3);
+  layoutChunkWindow(2, -3, { slots, spheres, lods });
+
+  assert.deepEqual(slots[0], { slotIdx: 0, vcx: -3, vcz: -8, centerX: -120, centerZ: -360 });
+  assert.deepEqual(slots[CHUNK_COUNT - 1], { slotIdx: 120, vcx: 7, vcz: 2, centerX: 360, centerZ: 120 });
+  assert.deepEqual(Array.from(lods), new Array(CHUNK_COUNT).fill(-1));
+  assert.equal(Array.from({ length: CHUNK_COUNT }, (_, i) => spheres[i * 4 + 1] > 9000).filter(Boolean).length, 0);
+  assert.equal(
+    createHash('sha256').update(JSON.stringify(slots)).digest('hex'),
+    'eba108d5719ae4e7483a68be5ef5154c9e5a724e76820ad39357b21145d274a0'
+  );
+  assert.equal(
+    createHash('sha256')
+      .update(JSON.stringify(Array.from(spheres).map((value) => Number(value.toFixed(6)))))
+      .digest('hex'),
+    '76938c070db78d48039ceba28a8b843468dc68ff8d8fdb5c6f53991afabc6b0b'
+  );
+});
+
+test('layoutChunkWindow parks slots beyond the map edge at an unreachable sphere height', () => {
+  setActiveWorldSeed(2026);
+  const edgeCenter = Math.floor((WORLD_HALF + CHUNK_SIZE * 4) / CHUNK_SIZE);
+  const slots = Array.from({ length: CHUNK_COUNT }, (_, slotIdx) => ({
+    slotIdx,
+    vcx: 0,
+    vcz: 0,
+    centerX: 0,
+    centerZ: 0,
+  }));
+  const spheres = new Float32Array(CHUNK_COUNT * 4);
+  const lods = new Int32Array(CHUNK_COUNT).fill(3);
+  layoutChunkWindow(edgeCenter, edgeCenter, { slots, spheres, lods });
+
+  let parked = 0;
+  for (let i = 0; i < CHUNK_COUNT; i++) {
+    const centerX = slots[i].centerX;
+    const centerZ = slots[i].centerZ;
+    const outOfWorld =
+      centerX < -WORLD_HALF - CHUNK_SIZE || centerX > WORLD_HALF + CHUNK_SIZE ||
+      centerZ < -WORLD_HALF - CHUNK_SIZE || centerZ > WORLD_HALF + CHUNK_SIZE;
+    if (!outOfWorld) continue;
+    parked++;
+    assert.equal(spheres[i * 4], centerX);
+    assert.equal(spheres[i * 4 + 1], 99999);
+    assert.equal(spheres[i * 4 + 2], centerZ);
+    assert.equal(spheres[i * 4 + 3], Math.fround(0.01));
+    assert.equal(lods[i], -1);
+  }
+  assert.equal(parked, 112, 'only the nine slots over the map stay inside the world');
+  assert.equal(lods.filter((lod) => lod !== -1).length, 0);
+});
+
+test('planPrefetchJobs schedules overlapping LOD bands inside the prefetch radius', () => {
+  setActiveWorldSeed(2026);
+  const range = 118;
+  const lod0 = 40;
+  const lod1 = 80;
+  const jobs = planPrefetchJobs(12.5, -33.25, range, lod0, lod1, () => false);
+  assert.equal(
+    createHash('sha256')
+      .update(JSON.stringify(jobs.map((job) => [job.key, Number(job.priority.toFixed(6))])))
+      .digest('hex'),
+    'c224a8dca536fe2f82f87badd55a2bb523029a4483a1ed5d84eaba295f460dd2'
+  );
+  assert.equal(new Set(jobs.map((job) => job.key)).size, jobs.length, 'no chunk is planned twice');
+  const lead = CHUNK_SIZE / 2;
+  for (const job of jobs) {
+    assert.equal(job.key, `${job.vcx}_${job.vcz}_${job.lod}`);
+    const distance = Math.hypot((job.vcx + 0.5) * CHUNK_SIZE - 12.5, (job.vcz + 0.5) * CHUNK_SIZE + 33.25);
+    assert.ok(distance <= range + lead, `${job.key} planned beyond the prefetch radius`);
+    if (job.lod === 0) assert.ok(distance <= lod0 + lead, `${job.key} lod0 outside its band`);
+    if (job.lod === 1) assert.ok(distance >= lod0 - lead && distance <= lod1 + lead, `${job.key} lod1 outside its band`);
+    if (job.lod === 2) assert.ok(distance >= lod1 - lead, `${job.key} lod2 outside its band`);
+  }
+  const nearest = jobs.filter((job) => job.priority === Math.min(...jobs.map((other) => other.priority)));
+  assert.ok(nearest.every((job) => job.lod === 0), 'the nearest chunk is planned at the highest detail');
+});
+
+test('planPrefetchJobs skips cached chunks and clips the plan at the map edge', () => {
+  setActiveWorldSeed(2026);
+  const uncached = planPrefetchJobs(0, 0, 118, 40, 80, () => false);
+  const hidden = uncached[0].key;
+  const filtered = planPrefetchJobs(0, 0, 118, 40, 80, (key) => key === hidden);
+  assert.equal(filtered.length, uncached.length - 1);
+  assert.equal(filtered.some((job) => job.key === hidden), false);
+  assert.deepEqual(
+    filtered.map((job) => job.key),
+    uncached.slice(1).map((job) => job.key)
+  );
+
+  const edge = planPrefetchJobs(WORLD_HALF, WORLD_HALF, 225, 58, 118, () => false);
+  assert.ok(edge.length > 0);
+  for (const job of edge) {
+    const cx = (job.vcx + 0.5) * CHUNK_SIZE;
+    const cz = (job.vcz + 0.5) * CHUNK_SIZE;
+    assert.ok(Math.max(Math.abs(cx), Math.abs(cz)) <= WORLD_HALF + CHUNK_SIZE, `${job.key} outside the map`);
+  }
 });
