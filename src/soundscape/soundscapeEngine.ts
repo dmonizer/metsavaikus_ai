@@ -13,6 +13,8 @@ import { SimulationEventBus, type EmitEventInput } from './eventBus';
 import { InstanceManager } from './instanceManager';
 import { AudioMixer } from './mixer';
 import { RuleScheduler } from './scheduler';
+import { prepareWorldContext } from './soundscapeEngine/contextPreparation';
+import { WeatherHistoryTracker } from './soundscapeEngine/weatherHistory';
 import type { ActiveSoundInstance } from './instanceManager';
 import type {
   BiomeId,
@@ -32,79 +34,14 @@ import type {
   WorldContext,
 } from './types';
 
+export { WeatherHistoryTracker } from './soundscapeEngine/weatherHistory';
+
 export interface SoundscapeEngineOptions {
   config: SoundscapeConfig;
   backend: AudioBackend;
   realClock?: Clock;
   rng?: SeededRng;
   spatialQuery?: SpatialQueryProvider;
-}
-
-export class WeatherHistoryTracker {
-  private lastRainEndSimMs: number | null = null;
-  private accumulatedRainMm = 0;
-  private rainDurationMs = 0;
-  private wasRaining = false;
-
-  update(
-    dtSimMs: number,
-    nowSimMs: number,
-    isRaining: boolean,
-    intensity: number,
-    authoritative?: Partial<WeatherHistoryState>
-  ): WeatherHistoryState {
-    if (dtSimMs > 0) {
-      if (isRaining) {
-        this.wasRaining = true;
-        this.rainDurationMs += dtSimMs;
-        // ~12 mm/hr at intensity 1.0
-        const hours = dtSimMs / 3_600_000;
-        this.accumulatedRainMm += hours * 12.0 * Math.max(0.2, intensity);
-      } else {
-        if (this.wasRaining) {
-          this.lastRainEndSimMs = nowSimMs;
-          this.wasRaining = false;
-        }
-        // Gradual evaporation over hours after rain stops
-        const hoursDry = dtSimMs / 3_600_000;
-        this.accumulatedRainMm = Math.max(0, this.accumulatedRainMm - hoursDry * 0.45);
-      }
-    }
-
-    const hasAuth =
-      Boolean(authoritative) &&
-      (authoritative!.lastRainEndSimMs !== null ||
-        (authoritative!.accumulatedRainMm ?? 0) > 0 ||
-        (authoritative!.rainDurationMs ?? 0) > 0);
-    const lastEnd = hasAuth ? (authoritative!.lastRainEndSimMs ?? this.lastRainEndSimMs) : this.lastRainEndSimMs;
-    const accMm = hasAuth ? (authoritative!.accumulatedRainMm ?? this.accumulatedRainMm) : this.accumulatedRainMm;
-    const durMs = hasAuth ? (authoritative!.rainDurationMs ?? this.rainDurationMs) : this.rainDurationMs;
-    const timeSinceLast =
-      isRaining ? 0 : lastEnd !== null && nowSimMs >= lastEnd ? nowSimMs - lastEnd : Infinity;
-
-    return {
-      lastRainEndSimMs: lastEnd,
-      accumulatedRainMm: Math.round(accMm * 100) / 100,
-      rainDurationMs: durMs,
-      timeSinceLastRainMs: timeSinceLast,
-    };
-  }
-
-  exportState(): WeatherHistoryState {
-    return {
-      lastRainEndSimMs: this.lastRainEndSimMs,
-      accumulatedRainMm: this.accumulatedRainMm,
-      rainDurationMs: this.rainDurationMs,
-      timeSinceLastRainMs: 0,
-    };
-  }
-
-  importState(saved: WeatherHistoryState): void {
-    this.lastRainEndSimMs = saved.lastRainEndSimMs;
-    this.accumulatedRainMm = saved.accumulatedRainMm;
-    this.rainDurationMs = saved.rainDurationMs;
-    this.wasRaining = false;
-  }
 }
 
 export class SoundscapeEngine {
@@ -715,24 +652,12 @@ export class SoundscapeEngine {
     const dtSimMs = this.lastSimMs !== null ? nowSimMs - this.lastSimMs : clampedRealDt * 1000;
     this.lastSimMs = nowSimMs;
 
-    // Sync weather history cleanly
-    const isRaining = worldInput.weather.precipitation === 'rain';
-    const history = this.weatherHistory.update(
-      Math.max(0, dtSimMs),
-      nowSimMs,
-      isRaining,
-      worldInput.weather.intensity,
-      worldInput.weatherHistory
-    );
-    const world: WorldContext = {
-      ...worldInput,
-      weatherHistory: history,
-      settings: {
-        ...worldInput.settings,
-        musicEnabled: this.musicEnabled,
-        musicVolume: this.musicVolume,
-      },
-    };
+    const world = prepareWorldContext({
+      worldInput,
+      weatherHistory: this.weatherHistory,
+      dtSimMs,
+      music: { enabled: this.musicEnabled, volume: this.musicVolume },
+    });
     this.lastWorld = world;
 
     this.mixer.setMasterMuted(world.settings.muted);
