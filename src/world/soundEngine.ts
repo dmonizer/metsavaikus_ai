@@ -1,7 +1,9 @@
 import type { SoundscapeEngine } from '../soundscape/soundscapeEngine';
 import type { WebAudioHybridBackend } from '../soundscape/audioBackend';
 import { computeAmbientSoundscapeProfile } from './soundEngine/ambientProfiles';
+import { createSoundEngineBuffers, type SoundEngineBuffers } from './soundEngine/audioBuffers';
 import { scheduleGainTarget } from './soundEngine/gainScheduling';
+import { LegacyAmbienceGraph } from './soundEngine/legacyAmbience';
 import type {
   AmbientBiomeId,
   AmbientShelter,
@@ -29,29 +31,16 @@ export type {
 export { computeAmbientSoundscapeProfile } from './soundEngine/ambientProfiles';
 export { scheduleGainTarget } from './soundEngine/gainScheduling';
 
-const AMBIENCE_MIN_INTERVAL_SEC = 0.25;
 const MAX_CONCURRENT_SPATIAL_VOICES = 6;
 
 export class SoundEngine {
   private ctx: AudioContext | null = null;
-  private windGain: GainNode | null = null;
-  private windFilter: BiquadFilterNode | null = null;
-  private rainGain: GainNode | null = null;
-  private rainFilter: BiquadFilterNode | null = null;
-  private noiseBuffer: AudioBuffer | null = null;
-  private stepNoiseBuffer: AudioBuffer | null = null;
-  private waterNoiseBuffer: AudioBuffer | null = null;
-  private thunderNoiseBuffer: AudioBuffer | null = null;
+  private buffers: SoundEngineBuffers | null = null;
+  private readonly legacyAmbience = new LegacyAmbienceGraph();
   private initialized = false;
   private muted = false;
-
-  private lastAmbienceTime = -Infinity;
-  private lastTargetWind = -1;
-  private lastTargetRain = -1;
-  private lastShelterAcoustic: AmbientShelter = 'outdoor';
   private ambienceUpdateCount = 0;
 
-  // Dynamic 3D spatial ambient soundscape state
   private activeSpatialVoices = 0;
   private birdCooldownSec = 2.4;
   private cricketCooldownSec = 3.2;
@@ -91,20 +80,6 @@ export class SoundEngine {
     return this.ctx;
   }
 
-  private createDecayingNoiseBuffer(
-    ctx: AudioContext,
-    durSec: number,
-    exponent: number
-  ): AudioBuffer {
-    const len = Math.max(1, Math.floor(ctx.sampleRate * durSec));
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, exponent);
-    }
-    return buf;
-  }
-
   init(customCtx?: AudioContext): void {
     if (this.initialized) {
       if (this.ctx && this.ctx.state === 'suspended') {
@@ -128,42 +103,9 @@ export class SoundEngine {
       this.soundscapeBackend.attachAudioContext(ctx);
     }
 
-    const bufSize = ctx.sampleRate * 2;
-    this.noiseBuffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-    const data = this.noiseBuffer.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
-    // Pre-allocate decaying noise buffers once so footsteps & thunder never allocate in-game
-    this.stepNoiseBuffer = this.createDecayingNoiseBuffer(ctx, 0.08, 1.0);
-    this.waterNoiseBuffer = this.createDecayingNoiseBuffer(ctx, 0.16, 1.0);
-    this.thunderNoiseBuffer = this.createDecayingNoiseBuffer(ctx, 2.5, 1.45);
-
-    // Wind & Rain legacy oscillators only activate when standalone (when SoundscapeEngine is not attached)
+    this.buffers = createSoundEngineBuffers(ctx);
     if (!this.soundscapeEngine) {
-      const windSrc = ctx.createBufferSource();
-      windSrc.buffer = this.noiseBuffer;
-      windSrc.loop = true;
-      this.windFilter = ctx.createBiquadFilter();
-      this.windFilter.type = 'lowpass';
-      this.windFilter.frequency.value = 320;
-      this.windGain = ctx.createGain();
-      this.windGain.gain.value = 0.03;
-      windSrc.connect(this.windFilter).connect(this.windGain).connect(ctx.destination);
-      windSrc.start();
-
-      const rainSrc = ctx.createBufferSource();
-      rainSrc.buffer = this.noiseBuffer;
-      rainSrc.loop = true;
-      this.rainFilter = ctx.createBiquadFilter();
-      this.rainFilter.type = 'bandpass';
-      this.rainFilter.frequency.value = 1850;
-      this.rainFilter.Q.value = 0.55;
-      this.rainGain = ctx.createGain();
-      this.rainGain.gain.value = 0;
-      rainSrc.connect(this.rainFilter).connect(this.rainGain).connect(ctx.destination);
-      rainSrc.start();
+      this.legacyAmbience.create(ctx, this.buffers.ambientNoise);
     }
   }
 
@@ -185,20 +127,8 @@ export class SoundEngine {
   setMuted(muted: boolean): void {
     this.muted = muted;
     this.soundscapeEngine?.mixer.setMasterMuted(muted);
-    if (!this.initialized || !this.ctx || !this.windGain || !this.rainGain) return;
-    const now = this.ctx.currentTime;
-    if (muted) {
-      scheduleGainTarget(this.windGain.gain, 0, now, 0.08);
-      scheduleGainTarget(this.rainGain.gain, 0, now, 0.08);
-      this.lastTargetWind = 0;
-      this.lastTargetRain = 0;
-      this.lastAmbienceTime = now;
+    if (this.legacyAmbience.setMuted(muted)) {
       this.ambienceUpdateCount++;
-    } else {
-      // Force next updateAmbience call to restore levels smoothly
-      this.lastTargetWind = -1;
-      this.lastTargetRain = -1;
-      this.lastAmbienceTime = -Infinity;
     }
   }
 
@@ -257,70 +187,9 @@ export class SoundEngine {
       this.ambienceUpdateCount++;
       return;
     }
-    if (!this.initialized || !this.ctx || !this.windGain || !this.rainGain) return;
-    const now = this.ctx.currentTime;
-
-    const shelterWindMult =
-      shelter === 'warm_house'
-        ? 0.42
-        : shelter === 'tent'
-          ? 0.62
-          : shelter === 'drafty_hut'
-            ? 0.72
-            : 1.0;
-    // Rain inside a tent sounds slightly richer & lower-pitched (raindrops drumming on canvas!)
-    const shelterRainMult =
-      shelter === 'warm_house'
-        ? 0.52
-        : shelter === 'tent'
-          ? 1.08
-          : shelter === 'drafty_hut'
-            ? 0.78
-            : 1.0;
-
-    const targetWind = this.muted ? 0 : (0.025 + windStrength * 0.085) * shelterWindMult;
-    const targetRain = this.muted
-      ? 0
-      : (weather === 'rain' ? 0.13 : weather === 'storm' ? 0.22 : 0) * shelterRainMult;
-
-    const windDelta = Math.abs(targetWind - this.lastTargetWind);
-    const rainDelta = Math.abs(targetRain - this.lastTargetRain);
-    const shelterChanged = shelter !== this.lastShelterAcoustic;
-    const urgentRainSwitch = rainDelta > 0.05 || shelterChanged;
-
-    if (!urgentRainSwitch) {
-      if (now - this.lastAmbienceTime < AMBIENCE_MIN_INTERVAL_SEC) return;
-      if (windDelta < 0.012 && rainDelta < 0.008) return;
+    if (this.legacyAmbience.update(weather, windStrength, shelter, this.muted)) {
+      this.ambienceUpdateCount++;
     }
-
-    const tau = this.muted ? 0.15 : 0.45;
-    if (windDelta >= 0.004 || this.lastTargetWind < 0) {
-      scheduleGainTarget(this.windGain.gain, targetWind, now, tau);
-      this.lastTargetWind = targetWind;
-    }
-    if (rainDelta >= 0.004 || this.lastTargetRain < 0) {
-      scheduleGainTarget(this.rainGain.gain, targetRain, now, tau);
-      this.lastTargetRain = targetRain;
-    }
-    if (shelterChanged && this.rainFilter && this.windFilter) {
-      const targetRainFreq =
-        shelter === 'warm_house'
-          ? 580
-          : shelter === 'tent'
-            ? 940
-            : shelter === 'drafty_hut'
-              ? 1220
-              : 1850;
-      const targetRainQ = shelter === 'tent' ? 0.95 : shelter === 'warm_house' ? 0.85 : 0.55;
-      const targetWindFreq = shelter === 'warm_house' ? 210 : shelter === 'tent' ? 255 : 320;
-      scheduleGainTarget(this.rainFilter.frequency, targetRainFreq, now, 0.35);
-      scheduleGainTarget(this.rainFilter.Q, targetRainQ, now, 0.35);
-      scheduleGainTarget(this.windFilter.frequency, targetWindFreq, now, 0.35);
-      this.lastShelterAcoustic = shelter;
-    }
-
-    this.lastAmbienceTime = now;
-    this.ambienceUpdateCount++;
   }
 
   /**
@@ -694,10 +563,10 @@ export class SoundEngine {
    * Subtle waterproof shell / tent canvas rustle when putting on/taking off rain jacket or entering tent.
    */
   playFabricRustle(rising = true): void {
-    if (!this.initialized || !this.ctx || this.muted || !this.waterNoiseBuffer) return;
+    if (!this.initialized || !this.ctx || this.muted || !this.buffers?.waterNoise) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
-    src.buffer = this.waterNoiseBuffer;
+    src.buffer = this.buffers.waterNoise;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(rising ? 950 : 1750, now);
@@ -738,7 +607,9 @@ export class SoundEngine {
     }
 
     const buf =
-      surface === 'water' || surface === 'swim' ? this.waterNoiseBuffer : this.stepNoiseBuffer;
+      surface === 'water' || surface === 'swim'
+        ? this.buffers?.waterNoise
+        : this.buffers?.stepNoise;
     if (!buf) return;
     const dur = surface === 'swim' ? 0.16 : surface === 'water' ? 0.16 : 0.08;
 
@@ -850,11 +721,11 @@ export class SoundEngine {
   }
 
   playThunder(): void {
-    if (!this.initialized || !this.ctx || this.muted || !this.thunderNoiseBuffer) return;
+    if (!this.initialized || !this.ctx || this.muted || !this.buffers?.thunderNoise) return;
     const now = this.ctx.currentTime;
     const dur = 2.5;
     const src = this.ctx.createBufferSource();
-    src.buffer = this.thunderNoiseBuffer;
+    src.buffer = this.buffers.thunderNoise;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(190, now);
@@ -892,12 +763,12 @@ export class SoundEngine {
   }
 
   playEatCrunch(): void {
-    if (!this.initialized || !this.ctx || this.muted || !this.stepNoiseBuffer) return;
+    if (!this.initialized || !this.ctx || this.muted || !this.buffers?.stepNoise) return;
     const now = this.ctx.currentTime;
     for (let i = 0; i < 2; i++) {
       const start = now + i * 0.12;
       const src = this.ctx.createBufferSource();
-      src.buffer = this.stepNoiseBuffer;
+      src.buffer = this.buffers.stepNoise;
       const filter = this.ctx.createBiquadFilter();
       filter.type = 'bandpass';
       filter.frequency.value = 1100 + i * 300;
@@ -916,10 +787,10 @@ export class SoundEngine {
   }
 
   playFireIgnite(success: boolean): void {
-    if (!this.initialized || !this.ctx || this.muted || !this.waterNoiseBuffer) return;
+    if (!this.initialized || !this.ctx || this.muted || !this.buffers?.waterNoise) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
-    src.buffer = this.waterNoiseBuffer;
+    src.buffer = this.buffers.waterNoise;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(success ? 1900 : 2800, now);
@@ -938,7 +809,7 @@ export class SoundEngine {
 
   playFireSparkBurst(): void {
     if (!this.initialized || !this.ctx || this.muted) return;
-    const noiseBuf = this.stepNoiseBuffer ?? this.waterNoiseBuffer;
+    const noiseBuf = this.buffers?.stepNoise ?? this.buffers?.waterNoise;
     if (!noiseBuf) return;
     const now = this.ctx.currentTime;
 
@@ -986,7 +857,7 @@ export class SoundEngine {
 
   playFireLogCatch(): void {
     if (!this.initialized || !this.ctx || this.muted) return;
-    const noiseBuf = this.waterNoiseBuffer ?? this.stepNoiseBuffer;
+    const noiseBuf = this.buffers?.waterNoise ?? this.buffers?.stepNoise;
     if (!noiseBuf) return;
     const now = this.ctx.currentTime;
 
@@ -1013,10 +884,10 @@ export class SoundEngine {
   }
 
   playCookSizzle(): void {
-    if (!this.initialized || !this.ctx || this.muted || !this.waterNoiseBuffer) return;
+    if (!this.initialized || !this.ctx || this.muted || !this.buffers?.waterNoise) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
-    src.buffer = this.waterNoiseBuffer;
+    src.buffer = this.buffers.waterNoise;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'highpass';
     filter.frequency.value = 2400;
@@ -1063,18 +934,8 @@ export class SoundEngine {
       void this.ctx.close();
       this.ctx = null;
     }
-    this.windGain = null;
-    this.windFilter = null;
-    this.rainGain = null;
-    this.rainFilter = null;
-    this.noiseBuffer = null;
-    this.stepNoiseBuffer = null;
-    this.waterNoiseBuffer = null;
-    this.thunderNoiseBuffer = null;
-    this.lastAmbienceTime = -Infinity;
-    this.lastTargetWind = -1;
-    this.lastTargetRain = -1;
-    this.lastShelterAcoustic = 'outdoor';
+    this.legacyAmbience.dispose();
+    this.buffers = null;
     this.activeSpatialVoices = 0;
     this.initialized = false;
   }
