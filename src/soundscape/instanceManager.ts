@@ -3,8 +3,15 @@ import type { AcousticEnvironmentManager } from './acoustics';
 import type { AudioBackend } from './audioBackend';
 import type { DisturbanceManager } from './disturbanceManager';
 import type { AudioMixer } from './mixer';
-import { planAdmission, planSpawnVirtualisation, resolveVoicePriority, type VoiceEviction } from './instanceManager/admission';
+import { planAdmission, resolveVoicePriority, type VoiceEviction } from './instanceManager/admission';
 import { AssetSelector } from './instanceManager/assetSelection';
+import {
+  planNewVoice,
+  resolveEmitterId,
+  reverseStoppingVoice,
+  type SpawnVoiceParams,
+  type SpawnVoiceResult,
+} from './instanceManager/newVoice';
 import { StoppedVoiceRegister } from './instanceManager/stoppedVoices';
 import { VoiceQueue, type QueuedSoundRequest } from './instanceManager/voiceQueue';
 import { distanceBetween, usesContinuousPlayback, type ActiveSoundInstance } from './instanceManager/voiceInstance';
@@ -59,27 +66,7 @@ export class InstanceManager {
     );
   }
 
-  spawnOrResume(params: {
-    sound: SoundDefinition;
-    assetsMap: ReadonlyMap<string, AssetDefinition>;
-    world: WorldContext;
-    backend: AudioBackend;
-    mixer: AudioMixer;
-    rng: SeededRng;
-    nowRealMs: number;
-    maxGlobalActiveVoices: number;
-    spatialQuery?: SpatialQueryProvider;
-    emitterId?: string;
-    explicitPosition?: Vector3;
-    sourceStructureId?: string | null;
-    sourceInsideSameStructure?: boolean;
-    reason?: string;
-    exemptFromDisturbance?: boolean;
-    volumeScale?: number;
-    pitchScale?: number;
-    allowRequeue?: boolean;
-    isAudition?: boolean;
-  }): { started: boolean; virtualised: boolean; rejectedReason?: string; instance?: ActiveSoundInstance } {
+  spawnOrResume(params: SpawnVoiceParams): SpawnVoiceResult {
     const {
       sound,
       assetsMap,
@@ -102,25 +89,10 @@ export class InstanceManager {
       isAudition = false,
     } = params;
 
-    const resolvedEmitterId = isAudition
-      ? `audition:${sound.id}`
-      : (emitterId ?? `${sound.id}:default`);
-    const voicePriority = resolveVoicePriority(sound, isAudition);
-
-    // Fade-reversal support: if an instance of this sound+emitter is currently stopping (fading out), reverse fade instead of restarting!
-    const existingStopping = this.instances.find(
-      (i) =>
-        i.sound.id === sound.id &&
-        i.emitterId === resolvedEmitterId &&
-        i.isAudition === isAudition &&
-        i.state === 'stopping'
-    );
-    if (existingStopping) {
-      existingStopping.state = 'playing';
-      existingStopping.stoppingStartedAtRealMs = null;
-      existingStopping.targetEnvelopeGain = 1;
-      existingStopping.reason = `${reason} (fade reversed)`;
-      return { started: true, virtualised: false, instance: existingStopping };
+    const resolvedEmitterId = resolveEmitterId(sound, emitterId, isAudition);
+    const reversed = reverseStoppingVoice(this.instances, sound, resolvedEmitterId, isAudition, reason);
+    if (reversed) {
+      return { started: true, virtualised: false, instance: reversed };
     }
 
     const admission = planAdmission({
@@ -156,81 +128,51 @@ export class InstanceManager {
       this.applyEviction(eviction, backend);
     }
 
-    const posRes = isAudition
-      ? { ok: true, pos: null }
-      : resolveSpawnPosition(sound, world, rng, spatialQuery, explicitPosition);
-    if (!posRes.ok) {
-      return { started: false, virtualised: false, rejectedReason: 'feature placement failed' };
+    const plan = planNewVoice(
+      {
+        sound,
+        world,
+        rng,
+        instances: this.instances,
+        nowRealMs,
+        emitterId: resolvedEmitterId,
+        priority: resolveVoicePriority(sound, isAudition),
+        explicitPosition,
+        spatialQuery,
+        sourceStructureId,
+        sourceInsideSameStructure,
+        reason,
+        exemptFromDisturbance,
+        volumeScale,
+        pitchScale,
+        isAudition,
+        maxGlobalActiveVoices,
+        evictedCount: admission.evictions.length,
+      },
+      {
+        pickAsset: (target) => this.assetSelector.select(target, assetsMap, rng),
+        allocateInstanceId: () => `voice_${this.seq++}`,
+      }
+    );
+    if (!plan.ok) {
+      return { started: false, virtualised: false, rejectedReason: plan.rejectedReason };
     }
 
-    const asset = this.assetSelector.select(sound, assetsMap, rng);
-    if (!asset) {
-      return { started: false, virtualised: false, rejectedReason: 'no valid asset' };
-    }
-
-    const { baseVolume, pitch, fadeInSec, fadeOutSec } = resolveVoiceLevels(sound, asset, rng, {
-      volumeScale,
-      pitchScale,
-      audition: isAudition,
-    });
-    const loopCountTarget = sound.playback.loop?.count ?? 1;
-    const durationSec = asset.durationSec ?? 2.0;
-
-    const shouldVirtualise = planSpawnVirtualisation({
-      instances: this.instances,
-      sound,
-      isAudition,
-      position: posRes.pos,
-      listenerPosition: world.listener.position,
-      maxGlobalActiveVoices,
-      evictedCount: admission.evictions.length,
-    });
-
-    const inst: ActiveSoundInstance = {
-      instanceId: `voice_${this.seq++}`,
-      sound,
-      asset,
-      emitterId: resolvedEmitterId,
-      state: shouldVirtualise ? 'virtualised' : fadeInSec > 0 ? 'starting' : 'playing',
-      backendHandle: null,
-      position: posRes.pos,
-      sourceStructureId,
-      sourceInsideSameStructure,
-      baseVolume,
-      pitch,
-      priority: voicePriority,
-      fadeInSec,
-      fadeOutSec,
-      currentEnvelopeGain: fadeInSec > 0 ? 0 : 1,
-      targetEnvelopeGain: 1,
-      startedAtRealMs: nowRealMs,
-      stoppingStartedAtRealMs: null,
-      loopCountTarget,
-      loopsCompleted: 0,
-      elapsedSec: 0,
-      durationSec,
-      pendingWaitSec: 0,
-      pauseBetweenLoopsUntilRealMs: null,
-      resumeOffsetSec: 0,
-      reason,
-      exemptFromDisturbance: exemptFromDisturbance || isAudition,
-      isAudition,
-      userPaused: false,
-    };
-
-    if (!shouldVirtualise) {
-      inst.backendHandle = backend.startVoice(
-        buildVoiceSource(inst, {
-          gain: inst.currentEnvelopeGain * inst.baseVolume * mixer.getEffectiveGain(inst.sound.bus),
+    if (!plan.virtualised) {
+      plan.voice.backendHandle = backend.startVoice(
+        buildVoiceSource(plan.voice, {
+          gain:
+            plan.voice.currentEnvelopeGain *
+            plan.voice.baseVolume *
+            mixer.getEffectiveGain(plan.voice.sound.bus),
           loop: usesContinuousPlayback(sound),
           offsetSec: 0,
           spatial: 'audition_aware',
         })
       );
     }
-
-    this.instances.push(inst);
-    return { started: !shouldVirtualise, virtualised: shouldVirtualise, instance: inst };
+    this.instances.push(plan.voice);
+    return { started: !plan.virtualised, virtualised: plan.virtualised, instance: plan.voice };
   }
 
   requestConditionStop(inst: ActiveSoundInstance, backend: AudioBackend, nowRealMs: number): void {
