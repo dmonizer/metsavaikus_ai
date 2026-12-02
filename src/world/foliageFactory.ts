@@ -18,6 +18,7 @@ import {
   VegetationLayers,
 } from './foliageFactory/instancedLayers';
 import { VegetationChunkCache } from './foliageFactory/chunkCache';
+import { TREE_REBUILD_FOG_DELTA, TREE_REBUILD_MOVE_SQ } from './foliageFactory/treeLodDrawRange';
 import { layerSlabRanges, uploadVisibleSlabs } from './foliageFactory/chunkSlabUpload';
 import { DeadfallField, DeadfallState, DeadfallKick } from './foliageFactory/deadfall';
 import { DynamicFloraProps, SpawnedFlora } from './foliageFactory/dynamicFloraProps';
@@ -305,13 +306,13 @@ export class WorldVegetationSystem {
     const moveSq =
       (camPos.x - this.lastCullCamX) * (camPos.x - this.lastCullCamX) +
       (camPos.z - this.lastCullCamZ) * (camPos.z - this.lastCullCamZ);
-    const fogDirty = Math.abs(fogDist - this.lastFogCullDist) > 4;
+    const fogDirty = Math.abs(fogDist - this.lastFogCullDist) > TREE_REBUILD_FOG_DELTA;
     const qualityDirty = qualitySig !== this.lastQualitySig;
 
     if (
       !this.forceVisRebuild &&
       sig === this.lastVisibilitySig &&
-      moveSq < 0.5 &&
+      moveSq < TREE_REBUILD_MOVE_SQ &&
       !rotDirty &&
       !fogDirty &&
       !qualityDirty

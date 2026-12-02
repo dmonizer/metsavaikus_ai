@@ -24,12 +24,14 @@ import {
   CAP_SAPLING,
   CAP_SHRUB,
 } from '../vegetation/vegetationTypes';
+import { compactTreeDrawRanges } from './treeLodDrawRange';
 import type { ChunkBucketSource } from './chunkCache';
 import type { LayerFadeEnds } from './fadeUniforms';
 import type { VegetationLayers } from './instancedLayers';
 import type { LayerResources } from './layerResources';
 
 export interface LayerSlabRanges {
+  readonly bands: TreeLodFadeBands;
   readonly fogChunkCutoffSq: number;
   readonly fogCellSq: number;
   readonly lod0MaxSq: number;
@@ -70,7 +72,7 @@ export function layerSlabRanges(
   const lod1MaxDist = bands.lod1OutEnd + 22;
   const lod2MinDist = Math.max(0, bands.lod1InStart - 22);
   return {
-    fogChunkCutoffSq,
+    bands, fogChunkCutoffSq,
     fogCellSq: (bands.treeFadeEnd + 22) * (bands.treeFadeEnd + 22),
     lod0MaxSq: lod0MaxDist * lod0MaxDist,
     lod1MinSq: lod1MinDist * lod1MinDist,
@@ -246,13 +248,15 @@ export function uploadVisibleSlabs(request: SlabUploadRequest): SlabUploadCounts
     }
   }
 
-  for (let i = 0; i < resources.primaryChunkMeshes.length; i++) {
-    commitCompactedInstancedMesh(resources.primaryChunkMeshes[i], false);
-  }
   for (let i = 0; i < resources.pairedFollowers.length; i++) {
     const pair = resources.pairedFollowers[i];
     pair.follower.count = pair.primary.count;
     pair.follower.visible = pair.primary.count > 0;
+  }
+
+  renderedInstances -= compactTreeDrawRanges(layers, ranges.bands, camPos);
+  for (let i = 0; i < resources.primaryChunkMeshes.length; i++) {
+    commitCompactedInstancedMesh(resources.primaryChunkMeshes[i], false);
   }
 
   const treesRendered =

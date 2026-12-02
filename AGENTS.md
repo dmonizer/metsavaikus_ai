@@ -39,6 +39,6 @@ Append `perfCapture=1` to a game URL for a 30-second F8 Perf capture from the fi
 
 Run `npm run perf:run` for the [production walking replay](docs/perf-replay.md). The runner handles both entry screens with the default loadout. Leave Chrome in the foreground. To measure an optimization, use `npm run --silent perf:compare -- BASE_DIR CANDIDATE_DIR SECTION SCENE`. The command reads only the requested summaries under `perf-runs/`. For startup comparisons, use `titleReadyMs` in each run manifest. Record the run IDs and relevant deltas in the performance ledger.
 
-Ground-cover draw culling preserves seeded selection and covers both the player and horizontal mirror cameras. See [world rendering invariants](src/world/AGENTS.md).
+Ground-cover draw culling preserves seeded selection and covers both the player and horizontal mirror cameras. Tree detail compaction preserves shadow casters across fade bands. See [world rendering invariants](src/world/AGENTS.md).
 
 Terrain compute kernel changes use the [Rust build and benchmark guide](wasm/README.md).

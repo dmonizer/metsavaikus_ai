@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
+import { compactTreeLod } from './foliageFactory/treeLodDrawRange';
 import { extractFrustumPlanes } from './forestFrustumCuller';
 import { GrassDrawSource, GrassDrawWindow } from './foliageFactory/grassDrawWindow';
 
@@ -44,5 +45,31 @@ test('grass compaction retains main and mirrored clumps across cached view chang
       }
     }
     assert.ok(selected.size < source.count);
+  }
+});
+
+test('LOD compaction keeps the visible prefix ordered and every shadow caster in the shared buffer', () => {
+  for (const casts of [true, false]) {
+    const trunk = new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), 6);
+    const crown = trunk.clone();
+    crown.instanceMatrix = trunk.instanceMatrix;
+    trunk.castShadow = casts;
+    trunk.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(18), 3);
+    crown.instanceColor = trunk.instanceColor;
+    const distances = [4, 20, 70, 30, 200, 15];
+    distances.forEach((distance, i) => {
+      trunk.setMatrixAt(i, new THREE.Matrix4().makeTranslation(distance, 0, 0));
+      trunk.instanceColor!.setX(i, distance);
+    });
+    const removed = compactTreeLod(trunk, crown, new THREE.Vector3(), 15 ** 2, 30 ** 2);
+    assert.equal(crown.count, 3);
+    assert.equal(removed, casts ? 0 : 3);
+    const entries = Array.from({length: trunk.count}, (_, i) => {
+      const x = trunk.instanceMatrix.array[i * 16 + 12];
+      assert.equal(trunk.instanceColor!.getX(i), x);
+      return x;
+    });
+    assert.deepEqual(entries.slice(0, 3), [20, 30, 15]);
+    if (casts) assert.deepEqual(entries.sort((a, b) => a - b), [...distances].sort((a, b) => a - b));
   }
 });

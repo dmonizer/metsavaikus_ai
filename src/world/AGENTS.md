@@ -51,6 +51,8 @@ Run relevant colocated tests for terrain, spatial physics, shelters, vegetation 
 
 Grass selection fills the original capped, seeded layer buffers before a stable draw compaction. The draw window rounds the camera position and widens the horizontal view cone to contain its quantized poses, wind-deformed clumps, and the water mirror. The shader fades by instance origin in XZ. Steep views retain every direction. Projection changes can refresh the draw buffers independently of tile baking.
 
+Tree LOD batches apply per-instance distance limits after the original capacity and cell selection. The six-metre guard covers camera movement, fog drift and rounded quality distances until the next visibility rebuild. Trunk and crown still share one transform and color buffer. The visible prefix retains selection order. A shadow-casting trunk keeps the full buffer length with the remaining casters in its tail.
+
 Tree construction in `foliageFactory/instancedLayers.ts` runs `indexTreeGeometry` on all finished trunks and crowns before creating the instanced layers. The production-layer test in `indexTreeGeometry.test.ts` guards this call alongside the triangle-attribute equivalence tests.
 
 Bog reflection selection tests depth-texture tiles with bilinear-filter padding against the camera frustum and the live water horizon. A single bog disc can span hundreds of metres of dry land between pools. The capture field `waterVisible` is the coarse bog mesh visibility flag. Use `reflectionFrames` to count executed mirror passes.
