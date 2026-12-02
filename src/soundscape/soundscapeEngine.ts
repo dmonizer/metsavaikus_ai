@@ -26,6 +26,13 @@ import {
 } from './soundscapeEngine/persistence';
 import type { PlaySoundRequest } from './soundscapeEngine/playSoundRequest';
 import { prepareWorldContext } from './soundscapeEngine/contextPreparation';
+import { syncContinuousAndBiomeLayers } from './soundscapeEngine/continuousLayers';
+import {
+  MovementAndPhysiologyController,
+  type MovementPhysiologyContext,
+} from './soundscapeEngine/movementAndPhysiology';
+import { MusicController, type MusicControllerContext } from './soundscapeEngine/musicController';
+import type { SoundLayerContext } from './soundscapeEngine/soundLayerContext';
 import { WeatherHistoryTracker } from './soundscapeEngine/weatherHistory';
 import type { ActiveSoundInstance } from './instanceManager';
 import type {
@@ -70,27 +77,13 @@ export class SoundscapeEngine {
 
   private readonly eventProcessing: EventProcessingContext;
   private readonly ruleEligibility: RuleEligibilityContext;
+  private readonly soundLayers: SoundLayerContext;
+  private readonly movement: MovementAndPhysiologyController;
+  private readonly music: MusicController;
 
   private lastSimMs: number | null = null;
   private lastWorld: WorldContext | null = null;
   private lastRuleRows: RuleDiagnosticsRow[] = [];
-
-  // Movement & gait loop controller state
-  private prevDistanceMoved = 0;
-  private stepAccumM = 0;
-  private activeGaitSoundId: string | null = null;
-  private prevLocomotionMoving = false;
-  private prevUnderWater = false;
-
-  // Breathing state controller
-  private activeBreathingSoundId: string | null = null;
-
-  // Music controller state
-  private musicEnabled = true;
-  private musicVolume = 0.25;
-  private activeMusicProfileId: string | null = null;
-  private activeMusicSoundDef: SoundDefinition | null = null;
-  private nextMusicAllowedRealMs = 0;
 
   // Validation history for diagnostics
   private lastValidationIssues: ValidationIssue[] = [];
@@ -147,6 +140,34 @@ export class SoundscapeEngine {
       },
     };
 
+    this.soundLayers = {
+      config: () => this.normalized,
+      evaluator: this.evaluator,
+      disturbances: this.disturbances,
+      instances: this.instances,
+      backend: this.backend,
+      mixer: this.mixer,
+      play: (sound, request) => this.playSoundDefinition(sound, request),
+    };
+
+    const movementContext: MovementPhysiologyContext = {
+      ...this.soundLayers,
+      emit: (input) => this.emitEvent(input),
+    };
+    this.movement = new MovementAndPhysiologyController(movementContext);
+
+    const musicContext: MusicControllerContext = {
+      config: this.soundLayers.config,
+      evaluator: this.soundLayers.evaluator,
+      instances: this.soundLayers.instances,
+      backend: this.soundLayers.backend,
+      mixer: this.soundLayers.mixer,
+      play: this.soundLayers.play,
+      rng: this.rng,
+      realClock: this.realClock,
+    };
+    this.music = new MusicController(musicContext);
+
     this.eventBus.on('*', (event) => {
       dispatchEventReactions(this.eventProcessing, event);
     });
@@ -169,23 +190,19 @@ export class SoundscapeEngine {
   }
 
   setMusicEnabled(enabled: boolean): void {
-    this.musicEnabled = enabled;
-    if (!enabled) {
-      this.stopActiveMusic(false);
-    }
+    this.music.setEnabled(enabled);
   }
 
   isMusicEnabled(): boolean {
-    return this.musicEnabled;
+    return this.music.isEnabled();
   }
 
-  setMusicVolume(vol: number): void {
-    this.musicVolume = Math.max(0, Math.min(2, vol));
-    this.mixer.setBusVolume('music', this.musicVolume);
+  setMusicVolume(volume: number): void {
+    this.music.setVolume(volume);
   }
 
   getMusicVolume(): number {
-    return this.musicVolume;
+    return this.music.getVolume();
   }
 
   setBusVolume(busId: string, volume: number): void {
@@ -256,13 +273,13 @@ export class SoundscapeEngine {
       worldInput,
       weatherHistory: this.weatherHistory,
       dtSimMs,
-      music: { enabled: this.musicEnabled, volume: this.musicVolume },
+      music: { enabled: this.music.isEnabled(), volume: this.music.getVolume() },
     });
     this.lastWorld = world;
 
     this.mixer.setMasterMuted(world.settings.muted);
     this.mixer.setMasterVolume(world.settings.masterVolume);
-    this.mixer.setBusVolume('music', this.musicVolume);
+    this.mixer.setBusVolume('music', this.music.getVolume());
     this.backend.setListenerPose(world.listener.position, world.listener.forward);
 
     // 1. Acoustic environment & disturbances
@@ -279,10 +296,10 @@ export class SoundscapeEngine {
     });
 
     // 3. Synchronize continuous / state_driven layers & biome ambience (deduplicated across neighboring biomes!)
-    const continuousDiag = this.syncContinuousAndBiomeLayers(world, nowSimMs, nowRealMs);
+    const continuousDiag = syncContinuousAndBiomeLayers(this.soundLayers, world, nowSimMs, nowRealMs);
 
     // 4. Synchronize movement footsteps / long gait loops + exertion breathing
-    this.syncMovementAndPhysiology(world, nowSimMs, nowRealMs);
+    this.movement.step(world, nowSimMs, nowRealMs);
 
     // 5. Step scheduled, stochastic, and repeating rules
     const schedDiag = this.scheduler.stepScheduledAndStochastic({
@@ -309,7 +326,7 @@ export class SoundscapeEngine {
     this.lastRuleRows = [...continuousDiag, ...schedDiag];
 
     // 6. Step independent Music controller
-    this.stepMusic(world, nowRealMs);
+    this.music.step(world, nowRealMs);
 
     // 7. Step InstanceManager + Mixer ducking
     const activeByBus = this.instances.step({
@@ -334,380 +351,6 @@ export class SoundscapeEngine {
    * swimming) and resets stride tracking so collapsing, pausing, or restarting never leaves
    * a looping locomotion voice playing.
    */
-  stopMovementLoops(immediate = false): void {
-    const nowRealMs = this.realClock.nowMs();
-    for (const inst of this.instances.getInstances()) {
-      if (inst.state === 'completed') continue;
-      const isMovementVoice =
-        inst.sound.id === this.activeGaitSoundId ||
-        Boolean(inst.sound.playback.isLongGaitLoop) ||
-        inst.sound.bus === 'player.movement';
-      if (!isMovementVoice) continue;
-
-      if (!immediate && inst.sound.playback.onConditionLost === 'pause') {
-        if (inst.state !== 'paused') {
-          this.instances.requestConditionStop(inst, this.backend, nowRealMs);
-        }
-      } else {
-        this.instances.disposeInstance(inst, this.backend);
-      }
-    }
-    this.activeGaitSoundId = null;
-    this.stepAccumM = 0;
-    this.prevLocomotionMoving = false;
-  }
-
-  private syncContinuousAndBiomeLayers(
-    world: WorldContext,
-    nowSimMs: number,
-    nowRealMs: number
-  ): RuleDiagnosticsRow[] {
-    const rows: RuleDiagnosticsRow[] = [];
-
-    // Gather blended biome layer weights without duplicating shared definitions
-    const biomeLayerWeights = new Map<string, number>();
-    const comp = world.geography.biomeComposition;
-    const entries = Object.entries(comp) as Array<[BiomeId, number]>;
-    const activeBiomes = entries.length > 0 ? entries : [[world.listener.biome, 1] as [BiomeId, number]];
-
-    for (const [bId, weight] of activeBiomes) {
-      if (weight <= 0.01) continue;
-      const bp = this.normalized.biomeMap.get(bId);
-      if (!bp) continue;
-      for (const layer of bp.layers) {
-        const w = (layer.weight ?? 1) * weight;
-        const prev = biomeLayerWeights.get(layer.sound) ?? 0;
-        if (w > prev) biomeLayerWeights.set(layer.sound, w);
-      }
-    }
-
-    for (const sound of this.normalized.resolved.sounds) {
-      if (sound.trigger.type !== 'continuous' && sound.trigger.type !== 'state_driven') {
-        continue;
-      }
-      // Gait and breathing loops are driven by dedicated state controllers
-      if (sound.gaitRole || sound.id.startsWith('breathing_')) continue;
-
-      const isBiomeLayer = sound.bus.startsWith('environment.ambience') || biomeLayerWeights.has(sound.id);
-      const biomeWeight = biomeLayerWeights.get(sound.id);
-      let condRes = this.evaluator.evaluate(
-        sound.conditions,
-        {
-          world,
-          isDisturbedAtListener: this.disturbances.isListenerInDisturbance(world.listener.position, nowSimMs),
-        },
-        `cont:${sound.id}`,
-        nowRealMs
-      );
-
-      if (sound.embeddedThunderSuppressed && world.settings.useEmbeddedThunderAmbience) {
-        condRes = { passed: false, reasons: ['embedded_thunder active'] };
-      } else if (sound.id.includes('embedded_thunder') && !world.settings.useEmbeddedThunderAmbience) {
-        condRes = { passed: false, reasons: ['embedded_thunder disabled in settings'] };
-      }
-
-      if (isBiomeLayer && biomeLayerWeights.size > 0 && biomeWeight === undefined && sound.bus === 'environment.ambience') {
-        condRes = { passed: false, reasons: ['not present in nearby biomes'] };
-      }
-
-      const active = this.instances.findActiveForSound(sound.id);
-      if (condRes.passed) {
-        // Compute dynamic intensity scaling for wind / rain / biome blend
-        let scale = biomeWeight !== undefined ? Math.max(0.2, Math.min(1, biomeWeight)) : 1.0;
-        if (sound.bus === 'environment.weather.wind') {
-          scale *= Math.max(0.15, Math.min(1.35, 0.3 + world.weather.windSpeed * 0.75));
-        } else if (sound.bus === 'environment.weather.rain') {
-          scale *= Math.max(0.1, Math.min(1.25, world.weather.intensity));
-        }
-
-        if (!active || active.state === 'stopping') {
-          const explicitPos =
-            sound.spatial.attachTo === 'structure.roof_drainage_point' && world.structure.roofDrainagePoint
-              ? world.structure.roofDrainagePoint
-              : undefined;
-          this.playSoundDefinition(sound, {
-            world,
-            explicitPosition: explicitPos,
-            reason: `continuous:${sound.id}`,
-            volumeScale: scale,
-            skipQuotaRecord: true,
-          });
-        } else if (active.state === 'paused') {
-          if (!active.userPaused) {
-            this.instances.resumePaused(active, this.backend, this.mixer);
-          }
-        } else {
-          // Modulate live target gain cleanly on active continuous layer
-          const nominal = typeof sound.playback.volume === 'number'
-            ? sound.playback.volume
-            : Array.isArray(sound.playback.volume)
-              ? (sound.playback.volume[0] + sound.playback.volume[1]) * 0.5
-              : 0.7;
-          active.baseVolume = nominal * scale * (active.asset.gainScale ?? 1);
-        }
-      } else if (active) {
-        this.instances.requestConditionStop(active, this.backend, nowRealMs);
-      }
-
-      rows.push({
-        soundId: sound.id,
-        triggerType: sound.trigger.type,
-        bus: sound.bus,
-        eligible: condRes.passed,
-        reasons: condRes.reasons,
-        quotaUsed: active ? 1 : 0,
-        quotaTarget: null,
-        quotaMax: sound.playback.maxInstances ?? null,
-        cooldownRemainingSimSec: 0,
-        nextScheduledSimSec: null,
-      });
-    }
-
-    return rows;
-  }
-
-  private syncMovementAndPhysiology(
-    world: WorldContext,
-    nowSimMs: number,
-    nowRealMs: number
-  ): void {
-    const movedDelta = Math.max(0, world.player.distanceMovedTotal - this.prevDistanceMoved);
-    this.prevDistanceMoved = world.player.distanceMovedTotal;
-
-    const activity = world.player.activity;
-    const locomotionActivity =
-      activity === 'walking' ||
-      activity === 'running' ||
-      activity === 'sprinting' ||
-      activity === 'crouching' ||
-      activity === 'wading' ||
-      activity === 'swimming';
-    const hasMotion = world.player.speedMps > 0.05 || movedDelta > 0.0005;
-    const isMoving =
-      locomotionActivity &&
-      (world.player.isMoving !== undefined ? world.player.isMoving && hasMotion : hasMotion);
-
-    const surface = world.player.surfaceMaterial;
-    const gait: GaitType =
-      activity === 'swimming'
-        ? 'swim'
-        : activity === 'wading'
-          ? 'wade'
-          : activity === 'running' || activity === 'sprinting'
-            ? 'run'
-            : activity === 'crouching'
-              ? 'crouch'
-              : 'walk';
-
-    // Lookup material footstep definition (supporting long gait loops vs individual steps!)
-    const mat = this.normalized.materialMap.get(surface);
-    const ref = mat?.footsteps?.[gait] ?? mat?.footsteps?.walk;
-    const targetSoundId = typeof ref === 'string' ? ref : ref?.sound ?? null;
-    const targetDef = targetSoundId ? this.normalized.soundMap.get(targetSoundId) : undefined;
-    const wantsLongGaitLoop = Boolean(isMoving && targetDef?.playback.isLongGaitLoop);
-
-    // Underwater water entry/exit events
-    if (world.listener.underwater !== this.prevUnderWater) {
-      this.emitEvent({
-        type: world.listener.underwater ? 'player.water.enter' : 'player.water.exit',
-        origin: 'player',
-        simulationTimestamp: nowSimMs,
-        position: world.listener.position,
-        payload: { depth: world.listener.waterDepthM, speed: world.player.speedMps },
-      });
-      this.prevUnderWater = world.listener.underwater;
-    }
-
-    if (this.activeGaitSoundId && (!wantsLongGaitLoop || this.activeGaitSoundId !== targetSoundId)) {
-      const cur = this.instances.findActiveForSound(this.activeGaitSoundId);
-      if (cur) this.instances.requestConditionStop(cur, this.backend, nowRealMs);
-      this.activeGaitSoundId = null;
-    }
-
-    if (wantsLongGaitLoop && targetDef && targetSoundId) {
-      const existing = this.instances.findActiveForSound(targetSoundId);
-      const speedNorm = Math.max(0.75, Math.min(1.25, world.player.speedMps / 4.6));
-      if (!existing || existing.state === 'stopping') {
-        const spawned = this.playSoundDefinition(targetDef, {
-          world,
-          explicitPosition: world.listener.position,
-          sourceStructureId: world.structure.id,
-          sourceInsideSameStructure: world.structure.quality !== 'outdoor',
-          reason: `gait_loop:${surface}:${gait}`,
-          skipQuotaRecord: true,
-        });
-        if (spawned) spawned.pitch = speedNorm;
-      } else if (existing.state === 'paused') {
-        existing.pitch = speedNorm;
-        existing.position = { ...world.listener.position };
-        existing.sourceStructureId = world.structure.id;
-        existing.sourceInsideSameStructure = world.structure.quality !== 'outdoor';
-        if (!existing.userPaused) {
-          this.instances.resumePaused(existing, this.backend, this.mixer);
-        }
-      } else {
-        // Scale pitch/volume subtly with speed
-        existing.pitch = speedNorm;
-      }
-      this.activeGaitSoundId = targetSoundId;
-    }
-
-    // Distance-based footstep events (even when long gait loop plays, steps trigger floorboard creaks/bird-startle reactions!)
-    if (isMoving) {
-      const strideLengthM = gait === 'run' || activity === 'sprinting' ? 1.85 : gait === 'crouch' ? 1.15 : 1.5;
-      this.stepAccumM += movedDelta;
-      if (this.stepAccumM >= strideLengthM) {
-        this.stepAccumM %= strideLengthM;
-        this.emitEvent({
-          type: 'player.step',
-          origin: 'player',
-          simulationTimestamp: nowSimMs,
-          position: world.listener.position,
-          intensity: gait === 'run' ? 1.15 : gait === 'crouch' ? 0.5 : 0.85,
-          payload: {
-            material: surface,
-            gait,
-            speed: world.player.speedMps,
-            wetness: world.player.surfaceWetness,
-          },
-        });
-      }
-    } else if (this.prevLocomotionMoving) {
-      this.stepAccumM = 0;
-    }
-    this.prevLocomotionMoving = isMoving;
-
-    // Exertion & fatigue breathing state controller (independent of footsteps, recovers smoothly!)
-    const exertion = world.player.exertion;
-    const tiredness = world.player.tiredness;
-    const stamina = world.player.stamina;
-
-    let desiredBreathId = 'breathing_rest';
-    if (stamina < 18 || tiredness > 85 || exertion > 0.82) {
-      desiredBreathId = 'breathing_exhausted';
-    } else if (exertion > 0.42 || activity === 'running' || activity === 'sprinting') {
-      desiredBreathId = 'breathing_exerted';
-    } else if (isMoving) {
-      desiredBreathId = 'breathing_walk';
-    }
-
-    if (this.activeBreathingSoundId && this.activeBreathingSoundId !== desiredBreathId) {
-      const prevBreath = this.instances.findActiveForSound(this.activeBreathingSoundId);
-      if (prevBreath) {
-        this.instances.requestConditionStop(prevBreath, this.backend, nowRealMs);
-      }
-    }
-
-    const breathDef = this.normalized.soundMap.get(desiredBreathId);
-    if (breathDef) {
-      const condRes = this.evaluator.evaluate(breathDef.conditions, { world }, `breath:${desiredBreathId}`, nowRealMs);
-      const curBreath = this.instances.findActiveForSound(desiredBreathId);
-      if (condRes.passed) {
-        if (!curBreath || curBreath.state === 'stopping') {
-          this.playSoundDefinition(breathDef, {
-            world,
-            explicitPosition: world.listener.position,
-            sourceStructureId: world.structure.id,
-            sourceInsideSameStructure: world.structure.quality !== 'outdoor',
-            reason: `physiology:${desiredBreathId}`,
-            skipQuotaRecord: true,
-          });
-        } else if (curBreath.state === 'paused') {
-          curBreath.position = { ...world.listener.position };
-          if (!curBreath.userPaused) {
-            this.instances.resumePaused(curBreath, this.backend, this.mixer);
-          }
-        }
-        this.activeBreathingSoundId = desiredBreathId;
-      } else if (curBreath) {
-        this.instances.requestConditionStop(curBreath, this.backend, nowRealMs);
-      }
-    }
-  }
-
-  private stepMusic(world: WorldContext, nowRealMs: number): void {
-    if (!this.musicEnabled || this.musicVolume <= 0.001) {
-      this.stopActiveMusic(false);
-      return;
-    }
-
-    let eligibleProfile = null;
-    for (const mp of this.normalized.resolved.music) {
-      const res = this.evaluator.evaluate(mp.conditions, { world }, `music:${mp.id}`, nowRealMs);
-      if (res.passed) {
-        eligibleProfile = mp;
-        break;
-      }
-    }
-
-    if (!eligibleProfile) {
-      this.stopActiveMusic(false);
-      return;
-    }
-
-    const activeVoice = this.activeMusicSoundDef
-      ? this.instances.findActiveForSound(this.activeMusicSoundDef.id)
-      : undefined;
-
-    if (this.activeMusicProfileId === eligibleProfile.id && activeVoice && activeVoice.state !== 'completed') {
-      if (activeVoice.state === 'stopping') {
-        this.instances.spawnOrResume({
-          sound: this.activeMusicSoundDef!,
-          assetsMap: this.normalized.assetMap,
-          world,
-          backend: this.backend,
-          mixer: this.mixer,
-          rng: this.rng,
-          nowRealMs,
-          maxGlobalActiveVoices: this.normalized.resolved.engine.maxActiveVoices,
-          reason: `music:${eligibleProfile.id}`,
-        });
-      }
-      return;
-    }
-
-    if (nowRealMs < this.nextMusicAllowedRealMs) return;
-
-    // Crossfade out previous music profile if switching biomes/time-of-day
-    if (this.activeMusicSoundDef) {
-      const prev = this.instances.findActiveForSound(this.activeMusicSoundDef.id);
-      if (prev) this.instances.requestConditionStop(prev, this.backend, nowRealMs);
-    }
-
-    const synthSound: SoundDefinition = {
-      id: `__music_${eligibleProfile.id}`,
-      bus: eligibleProfile.bus,
-      trigger: { type: 'continuous' },
-      assets: eligibleProfile.assets,
-      playback: eligibleProfile.playback,
-      spatial: { mode: 'non_spatial', environmentalAcoustics: false },
-    };
-    this.activeMusicProfileId = eligibleProfile.id;
-    this.activeMusicSoundDef = synthSound;
-
-    const spawned = this.playSoundDefinition(synthSound, {
-      world,
-      reason: `music:${eligibleProfile.id}`,
-      skipQuotaRecord: true,
-    });
-    if (!spawned) {
-      this.nextMusicAllowedRealMs = nowRealMs + 10_000;
-    } else if (eligibleProfile.playback.loop?.pause) {
-      const [a, b] = eligibleProfile.playback.loop.pause;
-      this.nextMusicAllowedRealMs = nowRealMs + this.rng.range(parseDurationMs(a, 0), parseDurationMs(b, 0));
-    }
-  }
-
-  private stopActiveMusic(immediate: boolean): void {
-    if (this.activeMusicSoundDef) {
-      const active = this.instances.findActiveForSound(this.activeMusicSoundDef.id);
-      if (active) {
-        if (immediate) this.instances.disposeInstance(active, this.backend);
-        else this.instances.requestConditionStop(active, this.backend, this.realClock.nowMs());
-      }
-    }
-    this.activeMusicProfileId = null;
-  }
 
   /**
    * Safe configuration hot-reload: validates first, preserves unaffected active voices,
@@ -844,12 +487,7 @@ export class SoundscapeEngine {
       eventBus: this.eventBus,
       rules: this.lastRuleRows,
       validationIssues: this.lastValidationIssues,
-      music: {
-        enabled: this.musicEnabled,
-        volume: this.musicVolume,
-        activeProfileId: this.activeMusicProfileId,
-        activeSoundDef: this.activeMusicSoundDef,
-      },
+      music: this.music.getState(),
     });
   }
 
@@ -861,12 +499,7 @@ export class SoundscapeEngine {
       scheduler: this.scheduler,
       disturbances: this.disturbances,
       mixer: this.mixer,
-      music: {
-        enabled: this.musicEnabled,
-        volume: this.musicVolume,
-        activeProfileId: this.activeMusicProfileId,
-        nextAllowedPlayRealMs: this.nextMusicAllowedRealMs,
-      },
+      music: this.music.getState(),
     });
   }
 
@@ -884,9 +517,15 @@ export class SoundscapeEngine {
       snapshot
     );
     this.lastSimMs = snapshot.simulationTimeMs;
-    this.musicEnabled = restored.musicEnabled;
-    this.musicVolume = restored.musicVolume;
-    this.activeMusicProfileId = restored.activeMusicProfileId;
+    this.music.restore({
+      enabled: restored.musicEnabled,
+      volume: restored.musicVolume,
+      activeProfileId: restored.activeMusicProfileId,
+    });
+  }
+
+  stopMovementLoops(immediate = false): void {
+    this.movement.stopMovementLoops(immediate, this.realClock.nowMs());
   }
 
   dispose(): void {
