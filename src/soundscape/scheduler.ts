@@ -3,6 +3,14 @@ import type { ConditionEvaluator, EntityContext } from './conditionEvaluator';
 import type { DisturbanceManager } from './disturbanceManager';
 import type { AudioMixer } from './mixer';
 import {
+  clampPendingReactionTimers,
+  createPendingReactionEntry,
+  partitionDuePendingReactions,
+  restorePendingReactionQueue,
+  toPersistedPendingReactions,
+  type PendingReactionEntry,
+} from './scheduler/pendingReactions';
+import {
   clampWindowCountersAfterBackwardJump,
   composeQuotaKey,
   effectiveWindowLimit,
@@ -22,16 +30,6 @@ import type {
   SoundDefinition,
   WorldContext,
 } from './types';
-
-interface PendingReactionEntry {
-  id: string;
-  reaction: EventReactionDefinition;
-  executeAtSimMs: number;
-  executeAtRealMs: number;
-  useSimClock: boolean;
-  sourceEvent: SimulationEvent;
-  reservedQuotaKey?: string;
-}
 
 export interface TriggerRequest {
   sound: SoundDefinition;
@@ -71,11 +69,7 @@ export class RuleScheduler {
           this.lastTriggerSimMs.set(k, nowSimMs);
         }
       }
-      for (const pr of this.pendingReactions) {
-        if (pr.useSimClock && pr.executeAtSimMs > nowSimMs) {
-          pr.executeAtSimMs = Math.max(nowSimMs, pr.executeAtSimMs - backDelta);
-        }
-      }
+      clampPendingReactionTimers(this.pendingReactions, nowSimMs, backDelta);
       clampWindowCountersAfterBackwardJump(this.windowStates, nowSimMs);
     }
     this.prevSimMs = nowSimMs;
@@ -461,16 +455,17 @@ export class RuleScheduler {
         onExecuteReaction(rx, event);
       } else if (this.pendingReactions.length < maxPendingEvents) {
         st.reserved += 1;
-        const useSimClock = (rx.clock ?? 'simulation') === 'simulation';
-        this.pendingReactions.push({
-          id: `pr_${this.reactionSeq++}`,
-          reaction: rx,
-          executeAtSimMs: nowSimMs + chosenDelayMs,
-          executeAtRealMs: nowRealMs + chosenDelayMs,
-          useSimClock,
-          sourceEvent: event,
-          reservedQuotaKey: quotaKey,
-        });
+        this.pendingReactions.push(
+          createPendingReactionEntry({
+            id: `pr_${this.reactionSeq++}`,
+            reaction: rx,
+            delayMs: chosenDelayMs,
+            nowSimMs,
+            nowRealMs,
+            sourceEvent: event,
+            reservedQuotaKey: quotaKey,
+          })
+        );
       }
     }
   }
@@ -483,15 +478,9 @@ export class RuleScheduler {
     onExecuteReaction: (reaction: EventReactionDefinition, sourceEvent: SimulationEvent) => void;
   }): void {
     const { world, evaluator, nowSimMs, nowRealMs, onExecuteReaction } = params;
-    const remaining: PendingReactionEntry[] = [];
+    const { due, remaining } = partitionDuePendingReactions(this.pendingReactions, nowSimMs, nowRealMs);
 
-    for (const pr of this.pendingReactions) {
-      const due = pr.useSimClock ? nowSimMs >= pr.executeAtSimMs : nowRealMs >= pr.executeAtRealMs;
-      if (!due) {
-        remaining.push(pr);
-        continue;
-      }
-
+    for (const pr of due) {
       const st = pr.reservedQuotaKey ? this.windowStates.get(pr.reservedQuotaKey) : undefined;
       if (st && st.reserved > 0) {
         st.reserved -= 1;
@@ -503,10 +492,7 @@ export class RuleScheduler {
         `rx_exec:${pr.reaction.id}`,
         nowRealMs
       );
-      if (!execCond.passed) {
-        // Released reservation without incrementing count!
-        continue;
-      }
+      if (!execCond.passed) continue;
 
       const groupKey = pr.reaction.quotaGroup ?? pr.reaction.id;
       if (st) {
@@ -538,16 +524,7 @@ export class RuleScheduler {
     for (const [key, untilSimMs] of this.cooldownUntilSimMs) {
       cooldowns.push({ key, untilSimMs });
     }
-    const pendingReactions: PersistedSoundscapeState['pendingReactions'] = this.pendingReactions.map(
-      (pr) => ({
-        id: pr.id,
-        reactionId: pr.reaction.id,
-        executeAtSimMs: pr.executeAtSimMs,
-        sourceEvent: pr.sourceEvent,
-        reservedQuotaKey: pr.reservedQuotaKey,
-      })
-    );
-    return { windowStates, cooldowns, pendingReactions };
+    return { windowStates, cooldowns, pendingReactions: toPersistedPendingReactions(this.pendingReactions) };
   }
 
   importState(
@@ -575,28 +552,16 @@ export class RuleScheduler {
         this.cooldownUntilSimMs.set(c.key, c.untilSimMs);
       }
     }
-    const rxById = new Map(reactions.map((r) => [r.id, r]));
-    this.pendingReactions = [];
-    const nowReal = realClock.nowMs();
-    for (const pr of saved.pendingReactions) {
-      const rx = rxById.get(pr.reactionId);
-      if (!rx) continue;
-      // Do not replay stale transient reactions that already expired before save/load
-      if (pr.executeAtSimMs < nowSimMs - 2000) continue;
-      const remMs = Math.max(0, pr.executeAtSimMs - nowSimMs);
-      if (pr.reservedQuotaKey) {
-        const st = this.windowStates.get(pr.reservedQuotaKey);
-        if (st) st.reserved += 1;
-      }
-      this.pendingReactions.push({
-        id: pr.id,
-        reaction: rx,
-        executeAtSimMs: pr.executeAtSimMs,
-        executeAtRealMs: nowReal + remMs,
-        useSimClock: (rx.clock ?? 'simulation') === 'simulation',
-        sourceEvent: pr.sourceEvent,
-        reservedQuotaKey: pr.reservedQuotaKey,
-      });
+    this.pendingReactions = restorePendingReactionQueue({
+      saved: saved.pendingReactions,
+      reactions,
+      nowSimMs,
+      nowRealMs: realClock.nowMs(),
+    });
+    for (const pr of this.pendingReactions) {
+      if (!pr.reservedQuotaKey) continue;
+      const st = this.windowStates.get(pr.reservedQuotaKey);
+      if (st) st.reserved += 1;
     }
   }
 
