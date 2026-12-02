@@ -1,4 +1,5 @@
 import type { AssetDefinition, Vector3 } from './types';
+import { WebAudioAssetCache } from './audioBackend/assetCache';
 import type {
   AssetLoadStatus,
   AudioBackend,
@@ -6,6 +7,7 @@ import type {
   StartVoiceParams,
   UpdateVoiceParams,
 } from './audioBackend/contracts';
+import { resolveShippedAudioUrl } from './audioBackend/shippedAudioAssets';
 
 export type {
   AssetLoadStatus,
@@ -16,20 +18,6 @@ export type {
 } from './audioBackend/contracts';
 export { MockAudioBackend } from './audioBackend/mockBackend';
 export type { MockVoiceRecord } from './audioBackend/mockBackend';
-
-// Vite expands the glob at compile time; Node/tsx tests use the mock backend.
-const SHIPPED_AUDIO_GLOB: Record<string, string> =
-  typeof window !== 'undefined'
-    ? (import.meta.glob(['../assets/sounds/**/*.mp3', '!../assets/sounds/RAW/**'], {
-        eager: true,
-        query: '?url',
-        import: 'default',
-      }) as Record<string, string>)
-    : {};
-
-function resolveShippedAudioUrl(assetFile: string): string | null {
-  return SHIPPED_AUDIO_GLOB[`../assets/sounds/${assetFile}`] ?? null;
-}
 
 interface WebVoiceRuntime {
   instanceId: string;
@@ -76,18 +64,13 @@ export class WebAudioHybridBackend implements AudioBackend {
     'velocity_doppler_pitch_shift',
   ];
 
-  private readonly resolveAssetUrl: (assetFile: string) => string | null;
+  private readonly cache: WebAudioAssetCache;
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private limiter: DynamicsCompressorNode | null = null;
   private limiterEnabled = true;
 
   private recordingsToPreload: readonly AssetDefinition[] = [];
-  private readonly downloads = new Map<string, Promise<ArrayBuffer | null>>();
-  private readonly downloadAbort = new AbortController();
-  private decodedBuffers = new Map<string, AudioBuffer>();
-  private loadingPromises = new Map<string, Promise<AudioBuffer | null>>();
-  private failedAssets = new Set<string>();
   private proceduralCount = 0;
 
   private whiteNoiseBuf: AudioBuffer | null = null;
@@ -95,16 +78,11 @@ export class WebAudioHybridBackend implements AudioBackend {
   private voices = new Map<string, WebVoiceRuntime>();
 
   constructor(options: WebAudioHybridBackendOptions = {}) {
-    this.resolveAssetUrl = options.resolveAssetUrl ?? resolveShippedAudioUrl;
+    this.cache = new WebAudioAssetCache(options.resolveAssetUrl ?? resolveShippedAudioUrl);
   }
 
   clearFailedAssets(assetFile?: string): void {
-    if (assetFile) {
-      this.failedAssets.delete(assetFile);
-      this.decodedBuffers.delete(assetFile);
-    } else {
-      this.failedAssets.clear();
-    }
+    this.cache.clearFailed(assetFile);
   }
 
   attachAudioContext(ctx: AudioContext): void {
@@ -149,71 +127,20 @@ export class WebAudioHybridBackend implements AudioBackend {
     }
 
     // Replay preload queue if preloadAssets() was called before AudioContext was unlocked
-    for (const asset of this.recordingsToPreload) void this.ensureBufferLoaded(asset);
+    for (const asset of this.recordingsToPreload) void this.cache.load(this.ctx, asset);
   }
 
   preloadAssets(assets: readonly AssetDefinition[]): void {
     this.recordingsToPreload = assets.filter(asset => asset.preload && !asset.procedural && !asset.placeholder);
     this.proceduralCount = assets.filter((a) => a.procedural).length;
     if (!this.ctx) return;
-    for (const asset of this.recordingsToPreload) void this.ensureBufferLoaded(asset);
+    for (const asset of this.recordingsToPreload) void this.cache.load(this.ctx, asset);
   }
 
   /** Download configured recordings silently. Decoding uses the playback context on unlock. */
   async preloadRecordings(): Promise<void> {
     await Promise.all(this.recordingsToPreload
-      .map(asset => this.decodedBuffers.has(asset.file) ? null : this.download(asset.file)));
-  }
-
-  private download(file: string): Promise<ArrayBuffer | null> {
-    const pending = this.downloads.get(file);
-    if (pending) return pending;
-    const url = this.resolveAssetUrl(file);
-    if (!url || typeof fetch !== 'function') {
-      this.failedAssets.add(file);
-      return Promise.resolve(null);
-    }
-    const request = fetch(url, { signal: this.downloadAbort.signal })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.arrayBuffer();
-      })
-      .catch(() => {
-        if (!this.downloadAbort.signal.aborted) this.failedAssets.add(file);
-        return null;
-      });
-    this.downloads.set(file, request);
-    return request;
-  }
-
-  private async ensureBufferLoaded(asset: AssetDefinition): Promise<AudioBuffer | null> {
-    if (!this.ctx || asset.procedural || asset.placeholder) return null;
-    const cached = this.decodedBuffers.get(asset.file);
-    if (cached) return cached;
-    if (this.failedAssets.has(asset.file)) return null;
-
-    const inFlight = this.loadingPromises.get(asset.file);
-    if (inFlight) return inFlight;
-
-    const ctx = this.ctx;
-    const p = this.download(asset.file)
-      .then(bytes => bytes && ctx.decodeAudioData(bytes))
-      .then((decoded) => {
-        if (!decoded || this.downloadAbort.signal.aborted) return null;
-        this.decodedBuffers.set(asset.file, decoded);
-        return decoded;
-      })
-      .catch(() => {
-        this.failedAssets.add(asset.file);
-        return null;
-      })
-      .finally(() => {
-        this.downloads.delete(asset.file);
-        this.loadingPromises.delete(asset.file);
-      });
-
-    this.loadingPromises.set(asset.file, p);
-    return p;
+      .map(asset => this.cache.has(asset.file) ? null : this.cache.fetchBytes(asset.file)));
   }
 
   setListenerPose(position: Vector3, forward: Vector3): void {
@@ -290,8 +217,8 @@ export class WebAudioHybridBackend implements AudioBackend {
     let activeBufferSource: AudioBufferSourceNode | null = null;
     const safePitch = Number.isFinite(params.pitch) ? Math.max(0.25, Math.min(2.5, params.pitch)) : 1.0;
 
-    const cachedBuf = !params.asset.procedural ? this.decodedBuffers.get(params.asset.file) : null;
-    const getDurationSec = () => this.decodedBuffers.get(params.asset.file)?.duration ?? params.asset.durationSec ?? 2.0;
+    const cachedBuf = !params.asset.procedural ? this.cache.get(params.asset.file) : null;
+    const getDurationSec = () => this.cache.get(params.asset.file)?.duration ?? params.asset.durationSec ?? 2.0;
 
     const disconnectGraph = () => {
       try {
@@ -370,7 +297,7 @@ export class WebAudioHybridBackend implements AudioBackend {
       // and loops play the real recording rather than discarding it for a fallback noise burst.
       rt.pendingLoad = true;
       cleanupFn = disconnectGraph;
-      void this.ensureBufferLoaded(params.asset).then((buf) => {
+      void this.cache.load(ctx, params.asset).then((buf) => {
         rt.pendingLoad = false;
         if (stopped || rt.stopped || this.voices.get(params.instanceId) !== rt) {
           disconnectGraph();
@@ -997,18 +924,17 @@ export class WebAudioHybridBackend implements AudioBackend {
   }
 
   getAssetStatus(): AssetLoadStatus {
+    const cache = this.cache.status();
     return {
-      loaded: this.decodedBuffers.size,
-      pending: this.loadingPromises.size,
-      failed: Array.from(this.failedAssets),
+      loaded: cache.loaded,
+      pending: cache.pending,
+      failed: cache.failed,
       procedural: this.proceduralCount,
     };
   }
 
   dispose(): void {
-    this.downloadAbort.abort();
-    this.downloads.clear();
-    this.decodedBuffers.clear();
+    this.cache.dispose();
     for (const v of this.voices.values()) {
       v.stopped = true;
       v.cleanup();
