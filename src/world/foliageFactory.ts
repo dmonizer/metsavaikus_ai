@@ -28,6 +28,7 @@ import {
   GrassLayerCaps,
   VegetationLayers,
 } from './foliageFactory/instancedLayers';
+import { VegetationChunkCache } from './foliageFactory/chunkCache';
 import { GrassCarpet } from './foliageFactory/grassCarpet';
 import { LayerResources } from './foliageFactory/layerResources';
 import type { WindUniformSet } from './vegetation/foliageShaders';
@@ -95,11 +96,9 @@ export class WorldVegetationSystem {
   private readonly resources = new LayerResources(this.group);
   private readonly layers: VegetationLayers;
 
-  private readonly chunkCache = new Map<string, ChunkBucketBaked>();
+  private readonly chunks: VegetationChunkCache;
   private readonly grass: GrassCarpet;
   private disposed = false;
-  private readonly indexedColliderChunks = new Set<string>();
-  private readonly colliderGrid = new Map<string, CircleCollider[]>();
   private readonly dynamicMaterialDisposables: Array<{ dispose: () => void }> = [];
   private lastVisibilitySig = '';
   private lastCullCamX = 999999;
@@ -116,8 +115,6 @@ export class WorldVegetationSystem {
   private cachedFoliageCount = 0;
   private cachedCulledCount = 0;
   private cachedCandidateCount = 0;
-  private diagChunkBakes = 0;
-  private diagChunkEvictions = 0;
   private diagVisRebuilds = 0;
 
   private readonly dynamicPropMaterials = new Map<string, THREE.Material>();
@@ -140,6 +137,10 @@ export class WorldVegetationSystem {
       moss: isSoftwareGl ? 1800 : isLowPowerGpu ? 7000 : MOSS_CARPET_CAP,
       tall: isSoftwareGl ? 750 : isLowPowerGpu ? 3400 : TALL_UNDERGROWTH_CAP,
     };
+    this.chunks = new VegetationChunkCache(this.isInsideBuilding, {
+      brokenIds: this.brokenDeadfallIds,
+      kicksRemaining: this.deadfallKicksRemaining,
+    });
     this.group.userData.debugLayer = 'foliage';
     this.dynamicPropsGroup.userData.debugLayer = 'foliage';
     this.layers = buildVegetationLayers(this.resources, textures, this.wind, this.fades, grassCaps, isSoftwareGl);
@@ -324,7 +325,7 @@ export class WorldVegetationSystem {
       child.userData.debugMeta = meta;
     });
     this.dynamicPropsGroup.add(grp);
-    this.indexChunkColliders([{ x, z, r: radius }]);
+    this.chunks.indexColliders([{ x, z, r: radius }]);
     return { id, kind, x, y, z, radius };
   }
 
@@ -333,70 +334,10 @@ export class WorldVegetationSystem {
       (area) => !area.temporary && !area.clearingOnly && containsFootprint(area, x, z, 1.2)
     );
 
-  private indexChunkColliders(colliders: CircleCollider[]): void {
-    for (let i = 0; i < colliders.length; i++) {
-      const c = colliders[i];
-      const gx = Math.floor(c.x / COLLIDER_CELL_SIZE);
-      const gz = Math.floor(c.z / COLLIDER_CELL_SIZE);
-      const key = `${gx}_${gz}`;
-      let list = this.colliderGrid.get(key);
-      if (!list) {
-        list = [];
-        this.colliderGrid.set(key, list);
-      }
-      if (!list.some((ex) => Math.abs(ex.x - c.x) < 0.05 && Math.abs(ex.z - c.z) < 0.05)) {
-        list.push(c);
-      }
-    }
-  }
-
   queryNearbyColliders(x: number, z: number, out: CircleCollider[]): void {
-    out.length = 0;
-    const cx = Math.floor(x / COLLIDER_CELL_SIZE);
-    const cz = Math.floor(z / COLLIDER_CELL_SIZE);
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const list = this.colliderGrid.get(`${cx + dx}_${cz + dz}`);
-        if (list) {
-          for (let i = 0; i < list.length; i++) out.push(list[i]);
-        }
-      }
-    }
+    this.chunks.queryNearby(x, z, out);
   }
 
-  private getOrBakeChunk(vcx: number, vcz: number): ChunkBucketBaked {
-    const key = `${vcx}_${vcz}`;
-    const cached = this.chunkCache.get(key);
-    if (cached) {
-      this.chunkCache.delete(key);
-      this.chunkCache.set(key, cached);
-      return cached;
-    }
-
-    const baked = bakeVegetationChunk(
-      vcx,
-      vcz,
-      this.isInsideBuilding,
-      this.brokenDeadfallIds,
-      this.deadfallKicksRemaining
-    );
-
-    if (!this.indexedColliderChunks.has(key) && baked.colliders.length > 0) {
-      this.indexedColliderChunks.add(key);
-      this.indexChunkColliders(baked.colliders);
-    }
-    this.chunkCache.set(key, baked);
-    if (baked.cells.length > 0) this.diagChunkBakes++;
-    if (this.chunkCache.size > MAX_CHUNK_CACHE) {
-      const oldestKey = this.chunkCache.keys().next().value;
-      if (oldestKey !== undefined) {
-        this.chunkCache.delete(oldestKey);
-        this.diagChunkEvictions++;
-      }
-    }
-
-    return baked;
-  }
   private appendSlabBulk(slab: BakedSlab, primary: THREE.InstancedMesh, maxCap: number): number {
     const n = slab.count;
     if (n === 0) return 0;
@@ -495,7 +436,7 @@ export class WorldVegetationSystem {
     const pcz = Math.floor(z / CHUNK_SIZE);
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
-        this.getOrBakeChunk(pcx + dx, pcz + dz);
+        this.chunks.bake(pcx + dx, pcz + dz);
       }
     }
     await this.grass.prefetchAround(x, z, qualityOpts?.grassMaxRing ?? GRASS_TILE_RADIUS);
@@ -670,7 +611,7 @@ export class WorldVegetationSystem {
       }
 
       const slot = activeSlots[c];
-      const bucket = this.getOrBakeChunk(slot.vcx, slot.vcz);
+      const bucket = this.chunks.bake(slot.vcx, slot.vcz);
       const cells = bucket.cells;
 
       for (let qi = 0; qi < cells.length; qi++) {
@@ -800,7 +741,7 @@ export class WorldVegetationSystem {
 
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
-        const bucket = this.chunkCache.get(`${baseVcx + dx}_${baseVcz + dz}`);
+        const bucket = this.chunks.peek(`${baseVcx + dx}_${baseVcz + dz}`);
         if (!bucket || bucket.deadfallLogs.length === 0) continue;
         const logs = bucket.deadfallLogs;
         for (let i = 0; i < logs.length; i++) {
@@ -847,7 +788,7 @@ export class WorldVegetationSystem {
     let bestSq = Infinity;
     for (let dz = -2; dz <= 2; dz++) {
       for (let dx = -2; dx <= 2; dx++) {
-        const bucket = this.getOrBakeChunk(baseVcx + dx, baseVcz + dz);
+        const bucket = this.chunks.bake(baseVcx + dx, baseVcz + dz);
         for (let i = 0; i < bucket.deadfallLogs.length; i++) {
           const log = bucket.deadfallLogs[i];
           if (log.broken) continue;
@@ -868,7 +809,7 @@ export class WorldVegetationSystem {
     const parts = id.split('_');
     if (parts.length < 3) return null;
     const key = `${parts[0]}_${parts[1]}`;
-    const bucket = this.chunkCache.get(key);
+    const bucket = this.chunks.peek(key);
     if (!bucket) return null;
     const log = bucket.deadfallLogs.find((l) => l.id === id);
     if (!log || log.broken) return null;
@@ -923,11 +864,12 @@ export class WorldVegetationSystem {
   }
 
   consumeDiagnostics() {
+    const chunks = this.chunks.consumeDiagnostics();
     const grass = this.grass.consumeDiagnostics();
     const out = {
-      chunkCacheSize: this.chunkCache.size,
-      chunkBakes: this.diagChunkBakes,
-      chunkEvictions: this.diagChunkEvictions,
+      chunkCacheSize: chunks.chunkCacheSize,
+      chunkBakes: chunks.chunkBakes,
+      chunkEvictions: chunks.chunkEvictions,
       visRebuilds: this.diagVisRebuilds,
       grassRebuilds: grass.grassRebuilds,
       grassWorkerBakes: grass.grassWorkerBakes,
@@ -936,10 +878,8 @@ export class WorldVegetationSystem {
       grassPackMs: grass.grassPackMs,
       grassDeferredTiles: grass.grassDeferredTiles,
       grassCount: this.grass.count,
-      colliderCells: this.colliderGrid.size,
+      colliderCells: chunks.colliderCells,
     };
-    this.diagChunkBakes = 0;
-    this.diagChunkEvictions = 0;
     this.diagVisRebuilds = 0;
     return out;
   }
@@ -947,8 +887,7 @@ export class WorldVegetationSystem {
   dispose(): void {
     this.disposed = true;
     this.grass.dispose();
-    this.chunkCache.clear();
-    this.colliderGrid.clear();
+    this.chunks.clear();
     this.resources.dispose();
     for (const material of this.dynamicMaterialDisposables) material.dispose();
     this.dynamicMaterialDisposables.length = 0;
