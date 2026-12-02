@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
+import { buildBogReflectionFootprint } from './waterDepthTexture';
 import {
   isHorizontalDiscInFrustum,
   selectActiveReflectionTarget,
@@ -61,4 +62,23 @@ test('isHorizontalDiscInFrustum preserves partial-disc visibility when camera is
   ];
   const below = selectActiveReflectionTarget(candidates, frustumEdge, 40, -0.5, 0, null, scratch);
   assert.equal(below, null);
+});
+
+test('a dry gap between pools skips the mirror while a partially visible wet shoreline retains it', () => {
+  const size = 128;
+  const bytes = new Uint8Array(size * size * 4);
+  bytes[(28 * size + 22) * 4] = 128;
+  bytes[(28 * size + 106) * 4] = 1;
+  const texture = new THREE.DataTexture(bytes, size, size);
+  const footprint = buildBogReflectionFootprint(texture, 0, 0, 64);
+  assert.equal(footprint?.length, 2);
+  const bog = { id: 'bog', visible: true, centerX: 0, centerZ: 0, radius: 64, waterY: 0, footprint };
+  const pick = (x: number, horizon: number) => selectActiveReflectionTarget(
+    [{ ...bog, horizon }], buildFrustumForCamera([x, 5, -26], [x, 0, -37]),
+    x, 5, -26, 'bog', new THREE.Vector3()
+  );
+  assert.equal(pick(0, 234), null);
+  assert.equal(pick(42, 234)?.id, 'bog');
+  assert.equal(pick(42, 5), null);
+  texture.dispose();
 });

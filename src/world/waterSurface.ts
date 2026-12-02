@@ -8,6 +8,7 @@ import {
 } from './standingWaterShader';
 import {
   buildSmoothBogDepthTexture,
+  buildBogReflectionFootprint,
   buildWaterDiscGeometry,
 } from './waterDepthTexture';
 import {
@@ -85,6 +86,7 @@ export function createReflectiveBogWater(
   const targetId = 'bog_water';
   reflection.registerTarget({
     id: targetId,
+    footprint: buildBogReflectionFootprint(smoothDepthTex, centerX, centerZ, waterRadius),
     waterY: SWAMP_WATER_Y,
     centerX,
     centerZ,

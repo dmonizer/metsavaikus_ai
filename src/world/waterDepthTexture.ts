@@ -186,6 +186,39 @@ export function buildSmoothWaterDepthTexture(
   return tex;
 }
 
+export function buildBogReflectionFootprint(texture: THREE.DataTexture, centerX: number, centerZ: number, radius: number) {
+  const { data, width, height } = texture.image;
+  if (!data) return undefined;
+  const tileSize = 16;
+  const texelSize = 2 * radius / width;
+  const discs = [];
+  for (let z = 0; z < height; z += tileSize) {
+    for (let x = 0; x < width; x += tileSize) {
+      const endX = Math.min(x + tileSize, width);
+      const endZ = Math.min(z + tileSize, height);
+      let minX = endX, maxX = x - 1;
+      let minZ = endZ, maxZ = z - 1;
+      for (let row = z; row < endZ; row++) {
+        for (let col = x; col < endX; col++) {
+          if (data[4 * (row * width + col)] > 0) {
+            minX = Math.min(minX, col);
+            maxX = Math.max(maxX, col);
+            minZ = Math.min(minZ, row);
+            maxZ = row;
+          }
+        }
+      }
+      if (maxX < minX) continue;
+      discs.push({
+        centerX: centerX - radius + (minX + maxX + 1) * 0.5 * texelSize,
+        centerZ: centerZ - radius + (minZ + maxZ + 1) * 0.5 * texelSize,
+        radius: Math.hypot(maxX - minX + 3, maxZ - minZ + 3) * 0.5 * texelSize,
+      });
+    }
+  }
+  return discs;
+}
+
 export function decodeSmoothDepthByte(byte: number): number {
   return (byte / 255) * DEPTH_ENCODE_RANGE + DEPTH_ENCODE_MIN;
 }

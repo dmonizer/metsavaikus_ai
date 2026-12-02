@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 
-export interface ReflectiveWaterTarget {
-  id: string;
-  waterY: number;
+export interface ReflectionDisc {
   centerX: number;
   centerZ: number;
   radius: number;
+}
+
+export interface ReflectiveWaterTarget extends ReflectionDisc {
+  id: string;
+  waterY: number;
+  footprint?: readonly ReflectionDisc[];
   mesh: THREE.Mesh;
   material: THREE.ShaderMaterial;
   textureMatrix: THREE.Matrix4;
@@ -13,13 +17,26 @@ export interface ReflectiveWaterTarget {
   isVisible?: () => boolean;
 }
 
-export interface ReflectionCandidate {
+export interface ReflectionCandidate extends ReflectionDisc {
+  footprint?: readonly ReflectionDisc[];
+  horizon?: number;
   id: string;
   waterY: number;
-  centerX: number;
-  centerZ: number;
-  radius: number;
   visible: boolean;
+}
+
+function footprintIntersectsView(
+  discs: readonly ReflectionDisc[], frustum: THREE.Frustum, waterY: number,
+  x: number, z: number, horizon: number, scratch: THREE.Vector3
+): boolean {
+  for (const disc of discs) {
+    const dx = x - disc.centerX;
+    const dz = z - disc.centerZ;
+    const range = horizon + disc.radius;
+    if (dx * dx + dz * dz >= range * range) continue;
+    if (isHorizontalDiscInFrustum(frustum, disc.centerX, waterY, disc.centerZ, disc.radius, scratch)) return true;
+  }
+  return false;
 }
 
 export const REFLECTION_HYSTERESIS_METERS = 6.0;
@@ -85,6 +102,9 @@ export function selectActiveReflectionTarget<T extends ReflectionCandidate>(
       continue;
     }
     const edgeDist = Math.max(0, Math.hypot(camX - c.centerX, camZ - c.centerZ) - c.radius);
+    const horizon = c.horizon ?? Infinity;
+    if (edgeDist >= horizon) continue;
+    if (c.footprint && !footprintIntersectsView(c.footprint, frustum, c.waterY, camX, camZ, horizon, scratchCenter)) continue;
     const hysteresis = c.id === prevActiveId ? -REFLECTION_HYSTERESIS_METERS : 0;
     const score = edgeDist + hysteresis;
     if (score < bestScore) {
@@ -220,7 +240,9 @@ export function createSharedWaterReflectionController(
           slot.centerX = t.centerX;
           slot.centerZ = t.centerZ;
           slot.radius = t.radius;
+          slot.horizon = t.material.uniforms.uHorizonFadeEnd?.value;
           slot.visible = vis;
+          slot.footprint = t.footprint;
           slot.ref = t;
         } else {
           candidateScratch[i] = {
@@ -229,6 +251,8 @@ export function createSharedWaterReflectionController(
             centerX: t.centerX,
             centerZ: t.centerZ,
             radius: t.radius,
+            footprint: t.footprint,
+            horizon: t.material.uniforms.uHorizonFadeEnd?.value,
             visible: vis,
             ref: t,
           };

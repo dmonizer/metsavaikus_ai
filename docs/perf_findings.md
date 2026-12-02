@@ -4,6 +4,10 @@ Four seed-2026 focused captures used Ultra at 3840 × 1939. Storm with reflectio
 
 The 269 ms worst frame contained just 8 ms of timed tick work. The timer stops after main render submission. Later JS in the same callback, garbage collection, browser scheduling and GPU work can all contribute to the remaining interval. Counters sampled after the main render omit the mirror pass because Three.js resets them per render.
 
+## Dry road startup
+
+Seed 47683 exposes a dry gap in the 427 m bog disc. Its depth texture contains widely separated wet patches. At the reported road poses the enclosing disc intersects the view, while a second lake lies beyond the shader horizon. The mirror selector admitted these coarse targets before and after the file split. The [measured comparison](perf-ledger.md#seed-47683-gravel-road-startup) records the effect of testing wet footprints and the shader horizon.
+
 ## Opportunities in priority order
 
 | Area | Evidence and experiment | Fidelity checks |

@@ -214,3 +214,17 @@ To control for differences between runs, a temporary benchmark build alternated 
 | Bog shore, rain | 449 / 449 | 3.9 → 3.1 ms | 5.3 → 4.6 ms |
 
 The browser fixture rendered the production water pass at two fixed positions of a moving shadow caster. Comparing every RGBA byte gave zero differing pixels in the main target and in the mirror target at both positions. Moving the caster changed 1,216 main-view pixels and 958 mirror pixels. Turning off its shadow changed 52 main-view pixels.
+
+## Seed 47683 gravel-road startup
+
+Focused Vite dev-server run group `2026-12-02-road-startup`. A fresh visible Chrome profile entered both menus, moved to the reported road position (−53.76, −279.54), faced yaw 103.3°, pitch −2.29°, and walked straight at 4 m/s for 15.63 seconds. Chrome ran maximized on the primary display with the GTX 1650 Max-Q. Each capture confirmed Ultra, pixel ratio 1.50, a 2560×1321 viewport and a 3840×1981 backbuffer. Reflections, shadows and audio were enabled. These are first-play measurements with a synthetic straight path. They do not measure title readiness or reproduce the original camera turns.
+
+| Run | FPS | Mirror passes / frames | Frames over 50 ms | Longest reflection call |
+| --- | ---: | ---: | ---: | ---: |
+| `road-max-base`, pre-split 709bb40 | 22.0 | 341/341 | 72 | 269.2 ms |
+| `road-max-split`, split 96b9a26 | 21.3 | 330/330 | 98 | 265.0 ms |
+| `road-max-fixed`, wet footprint + horizon | 29.1 | 0/450 | 1 | 0.1 ms |
+
+The seed's 427 m shared bog disc straddles the camera frustum across dry ground. The lake disc also intersecting the reported views had its nearest edge 335–384 m away, beyond the standing-water shader's maximum 234 m horizon. The CPU selector now uses that same horizon and a conservative cover of the bog depth texture's potentially wet texels, padded for linear filtering. The measured mirror cost is elapsed submission time and can include driver waits.
+
+Repeating in reverse order with the working checkout's sound configuration gave 21.1 FPS for the split and 28.3 FPS with the fix (`road-local-split` and `road-local-fixed`). Mirror passes fell from 327/327 to 0/439 and frames over 50 ms from 104 to 7. During the first five measured seconds the averages were 20.6 and 27.4 FPS, with worst frames of 259 and 58 ms respectively. The original sub-10 FPS interval was not reproduced in this Chrome run.
