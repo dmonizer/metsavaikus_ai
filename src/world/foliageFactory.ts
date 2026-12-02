@@ -28,10 +28,9 @@ import {
   GrassLayerCaps,
   VegetationLayers,
 } from './foliageFactory/instancedLayers';
+import { GrassCarpet } from './foliageFactory/grassCarpet';
 import { LayerResources } from './foliageFactory/layerResources';
 import type { WindUniformSet } from './vegetation/foliageShaders';
-import { GrassTilePrefetch } from './vegetation/grassTilePrefetch';
-import { appendShuffledSlab, bakeGrassTile } from './vegetation/grassTileStreamer';
 import { bakeVegetationChunk } from './vegetation/vegetationChunkBaker';
 import {
   BakedSlab,
@@ -54,10 +53,7 @@ import {
   DynamicFloraKind,
   GRASS_BLADE_CAP,
   GRASS_TILE_RADIUS,
-  GRASS_TILE_SIZE,
-  GrassTileBaked,
   MAX_CHUNK_CACHE,
-  MAX_GRASS_TILE_CACHE,
   MOSS_CARPET_CAP,
   SHORT_GRASS_CAP,
   TALL_UNDERGROWTH_CAP,
@@ -98,12 +94,10 @@ export class WorldVegetationSystem {
   private readonly fades = new FoliageFadeUniforms();
   private readonly resources = new LayerResources(this.group);
   private readonly layers: VegetationLayers;
-  private readonly grassCaps: GrassLayerCaps;
 
   private readonly chunkCache = new Map<string, ChunkBucketBaked>();
-  private readonly grassPrefetch: GrassTilePrefetch;
+  private readonly grass: GrassCarpet;
   private disposed = false;
-  private readonly grassTileCache = new Map<string, GrassTileBaked>();
   private readonly indexedColliderChunks = new Set<string>();
   private readonly colliderGrid = new Map<string, CircleCollider[]>();
   private readonly dynamicMaterialDisposables: Array<{ dispose: () => void }> = [];
@@ -114,12 +108,6 @@ export class WorldVegetationSystem {
   private lastCullFwdZ = 0;
   private lastFogCullDist = 225;
   private lastQualitySig = '';
-  private lastGrassTileX = 999999;
-  private lastGrassTileZ = 999999;
-  private lastGrassFwdX = 0;
-  private lastGrassFwdZ = 0;
-  private lastGrassQualitySig = '';
-  private grassHasPendingTiles = true;
   private readonly brokenDeadfallIds = new Set<string>();
   private readonly deadfallKicksRemaining = new Map<string, number>();
   private forceVisRebuild = false;
@@ -131,16 +119,12 @@ export class WorldVegetationSystem {
   private diagChunkBakes = 0;
   private diagChunkEvictions = 0;
   private diagVisRebuilds = 0;
-  private diagGrassRebuilds = 0;
-  private grassMetrics = { grassWorkerBakes: 0, grassMainBakes: 0, grassMainBakeMs: 0, grassPackMs: 0, grassDeferredTiles: 0 };
 
   private readonly dynamicPropMaterials = new Map<string, THREE.Material>();
   private dynamicPropCounter = 0;
 
   private readonly isLowPowerGpu: boolean;
   private readonly isSoftwareGl: boolean;
-  private lastGrassMaxRing = GRASS_TILE_RADIUS;
-  private readonly grassRingSortBuf: Array<{ tx: number; tz: number; dSq: number }> = [];
 
   constructor(
     textures: WorldTextures,
@@ -150,7 +134,7 @@ export class WorldVegetationSystem {
   ) {
     this.isLowPowerGpu = isLowPowerGpu;
     this.isSoftwareGl = isSoftwareGl;
-    this.grassCaps = {
+    const grassCaps: GrassLayerCaps = {
       blade: isSoftwareGl ? 2200 : isLowPowerGpu ? 9500 : GRASS_BLADE_CAP,
       short: isSoftwareGl ? 3200 : isLowPowerGpu ? 13000 : SHORT_GRASS_CAP,
       moss: isSoftwareGl ? 1800 : isLowPowerGpu ? 7000 : MOSS_CARPET_CAP,
@@ -158,7 +142,7 @@ export class WorldVegetationSystem {
     };
     this.group.userData.debugLayer = 'foliage';
     this.dynamicPropsGroup.userData.debugLayer = 'foliage';
-    this.layers = buildVegetationLayers(this.resources, textures, this.wind, this.fades, this.grassCaps, isSoftwareGl);
+    this.layers = buildVegetationLayers(this.resources, textures, this.wind, this.fades, grassCaps, isSoftwareGl);
     this.group.add(this.dynamicPropsGroup);
     this.tagInspectableLayers();
     this.group.traverse((node) => {
@@ -169,11 +153,14 @@ export class WorldVegetationSystem {
         excludeShelterVegetation(material, shelters);
       }
     }
-    this.grassPrefetch = new GrassTilePrefetch(getActiveBlueprint().seed, shelters.footprints,
-      key => this.grassTileCache.has(key), (job, tile) => {
-        this.cacheGrassTile(job.key, tile);
-        this.grassMetrics.grassWorkerBakes++;
-      });
+    this.grass = new GrassCarpet(
+      this.layers.grass,
+      grassCaps,
+      this.fades,
+      shelters,
+      isLowPowerGpu,
+      getActiveBlueprint().seed
+    );
   }
 
   private tagInspectableLayers(): void {
@@ -410,173 +397,6 @@ export class WorldVegetationSystem {
 
     return baked;
   }
-  private cacheGrassTile(key: string, tile: GrassTileBaked): void {
-    this.grassTileCache.set(key, tile);
-    if (this.grassTileCache.size > MAX_GRASS_TILE_CACHE) {
-      const oldest = this.grassTileCache.keys().next().value;
-      if (oldest !== undefined) this.grassTileCache.delete(oldest);
-    }
-  }
-
-  private updateGrassCarpet(
-    camX: number,
-    camZ: number,
-    frustumPlanes?: Float32Array,
-    camForward?: THREE.Vector3,
-    bakeBudget = 2,
-    maxRenderDist = 225,
-    qualityOpts?: VegetationQualityOptions
-  ): void {
-    const ptx = Math.floor(camX / GRASS_TILE_SIZE);
-    const ptz = Math.floor(camZ / GRASS_TILE_SIZE);
-    const fallbackRing: 1 | 2 = this.isLowPowerGpu && maxRenderDist < 115 ? 1 : GRASS_TILE_RADIUS;
-    const maxRing = qualityOpts?.grassMaxRing ?? fallbackRing;
-    const ring1Step = qualityOpts?.grassRing1Step ?? (this.isLowPowerGpu ? 2 : 1);
-    const ring2Step = qualityOpts?.grassRing2Step ?? (this.isLowPowerGpu ? 3 : 2);
-    const ring3Step = qualityOpts?.grassRing3Step ?? 2;
-    const ring4Step = qualityOpts?.grassRing4Step ?? 2;
-    const grassEnd = Math.max(14, maxRing * GRASS_TILE_SIZE - 2);
-    this.fades.grass.end.value = grassEnd;
-    this.fades.grass.start.value = Math.max(6, grassEnd * 0.54);
-    const shortEnd = Math.max(12, grassEnd * 0.84);
-    this.fades.shortGrass.end.value = shortEnd;
-    this.fades.shortGrass.start.value = Math.max(5, shortEnd * 0.52);
-    const mossEnd = Math.max(14, grassEnd * 0.9);
-    this.fades.mossCarpet.end.value = mossEnd;
-    this.fades.mossCarpet.start.value = Math.max(6, mossEnd * 0.56);
-    const tallEnd = grassEnd + 10;
-    this.fades.tallGrass.end.value = tallEnd;
-    this.fades.tallGrass.start.value = Math.max(10, tallEnd * 0.56);
-    const grassQualitySig = `${maxRing}_${ring1Step}_${ring2Step}_${ring3Step}_${ring4Step}`;
-
-    const tileMoved =
-      ptx !== this.lastGrassTileX ||
-      ptz !== this.lastGrassTileZ ||
-      maxRing !== this.lastGrassMaxRing ||
-      grassQualitySig !== this.lastGrassQualitySig;
-
-    let rotChanged = false;
-    if (camForward) {
-      const fl = Math.hypot(camForward.x, camForward.z) || 1;
-      const fx = camForward.x / fl;
-      const fz = camForward.z / fl;
-      const dot = fx * this.lastGrassFwdX + fz * this.lastGrassFwdZ;
-      if (dot < 0.996) {
-        rotChanged = true;
-        this.lastGrassFwdX = fx;
-        this.lastGrassFwdZ = fz;
-      }
-    }
-
-    if (tileMoved) this.grassPrefetch.around(ptx, ptz, maxRing);
-    if (!tileMoved && !rotChanged && !this.grassHasPendingTiles) return;
-
-    this.lastGrassTileX = ptx;
-    this.lastGrassTileZ = ptz;
-    this.lastGrassMaxRing = maxRing;
-    this.lastGrassQualitySig = grassQualitySig;
-
-    const packStart = performance.now();
-    let bakeMs = 0;
-    let bakedThisCall = 0;
-    let missingTiles = 0;
-    const matArr = this.layers.grass.blade.instanceMatrix.array as Float32Array;
-    const colArr = this.layers.grass.blade.instanceColor!.array as Float32Array;
-    const shortMatArr = this.layers.grass.short.instanceMatrix.array as Float32Array;
-    const shortColArr = this.layers.grass.short.instanceColor!.array as Float32Array;
-    const mossMatArr = this.layers.grass.moss.instanceMatrix.array as Float32Array;
-    const mossColArr = this.layers.grass.moss.instanceColor!.array as Float32Array;
-    const tallMatArr = this.layers.grass.tall.instanceMatrix.array as Float32Array;
-    const tallColArr = this.layers.grass.tall.instanceColor!.array as Float32Array;
-    const grassCap = this.grassCaps.blade;
-    const shortGrassCap = this.grassCaps.short;
-    const mossCarpetCap = this.grassCaps.moss;
-    const tallCap = this.grassCaps.tall;
-    const sortBuf = this.grassRingSortBuf;
-    let count = 0;
-    let shortCount = 0;
-    let mossCount = 0;
-    let tallCount = 0;
-
-    for (let ring = 0; ring <= maxRing; ring++) {
-      sortBuf.length = 0;
-      for (let dz = -ring; dz <= ring; dz++) {
-        for (let dx = -ring; dx <= ring; dx++) {
-          if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
-          const tx = ptx + dx;
-          const tz = ptz + dz;
-          const tileCx = (tx + 0.5) * GRASS_TILE_SIZE;
-          const tileCz = (tz + 0.5) * GRASS_TILE_SIZE;
-          const dSq = (tileCx - camX) * (tileCx - camX) + (tileCz - camZ) * (tileCz - camZ);
-          sortBuf.push({ tx, tz, dSq });
-        }
-      }
-      if (sortBuf.length > 1) sortBuf.sort((a, b) => a.dSq - b.dSq);
-
-      const ringStep =
-        ring === 0
-          ? 1
-          : ring === 1
-            ? ring1Step
-            : ring === 2
-              ? ring2Step
-              : ring === 3
-                ? ring3Step
-                : ring4Step;
-      const fillerStep = ring <= 1 ? ringStep : Math.min(4, ringStep + 1);
-
-      for (let s = 0; s < sortBuf.length; s++) {
-        const tx = sortBuf[s].tx;
-        const tz = sortBuf[s].tz;
-        const tileCx = (tx + 0.5) * GRASS_TILE_SIZE;
-        const tileCz = (tz + 0.5) * GRASS_TILE_SIZE;
-
-        if (ring > 0 && frustumPlanes) {
-          const cached = this.grassTileCache.get(`${tx}_${tz}`);
-          const cy = cached ? cached.cy : getTerrainHeight(tileCx, tileCz) + 0.5;
-          const r = (cached ? cached.r : 11.8) + 3.4;
-          if (!sphereIntersectsFrustum(frustumPlanes, tileCx, cy, tileCz, r)) continue;
-        }
-
-        const key = `${tx}_${tz}`;
-        let tile = this.grassTileCache.get(key);
-        if (tile) {
-          this.grassTileCache.delete(key);
-          this.grassTileCache.set(key, tile);
-        } else if (bakedThisCall < bakeBudget) {
-          const start = performance.now();
-          tile = bakeGrassTile(tx, tz, this.shelters);
-          bakeMs += performance.now() - start;
-          this.cacheGrassTile(key, tile);
-          bakedThisCall++;
-        } else {
-          missingTiles++;
-          continue;
-        }
-
-        count = appendShuffledSlab(tile.slab, matArr, colArr, count, grassCap, ring, ringStep, camX, camZ, camForward);
-        shortCount = appendShuffledSlab(tile.shortSlab, shortMatArr, shortColArr, shortCount, shortGrassCap, ring, fillerStep, camX, camZ, camForward);
-        mossCount = appendShuffledSlab(tile.mossSlab, mossMatArr, mossColArr, mossCount, mossCarpetCap, ring, fillerStep, camX, camZ, camForward);
-        tallCount = appendShuffledSlab(tile.tallSlab, tallMatArr, tallColArr, tallCount, tallCap, ring, ringStep, camX, camZ, camForward);
-      }
-    }
-
-    this.grassHasPendingTiles = missingTiles > 0;
-    this.diagGrassRebuilds++;
-    this.layers.grass.blade.count = count;
-    commitCompactedInstancedMesh(this.layers.grass.blade);
-    this.layers.grass.short.count = shortCount;
-    commitCompactedInstancedMesh(this.layers.grass.short);
-    this.layers.grass.moss.count = mossCount;
-    commitCompactedInstancedMesh(this.layers.grass.moss);
-    this.layers.grass.tall.count = tallCount;
-    commitCompactedInstancedMesh(this.layers.grass.tall);
-    this.grassMetrics.grassMainBakes += bakedThisCall;
-    this.grassMetrics.grassMainBakeMs += bakeMs;
-    this.grassMetrics.grassPackMs += performance.now() - packStart - bakeMs;
-    this.grassMetrics.grassDeferredTiles += missingTiles;
-  }
-
   private appendSlabBulk(slab: BakedSlab, primary: THREE.InstancedMesh, maxCap: number): number {
     const n = slab.count;
     if (n === 0) return 0;
@@ -678,10 +498,8 @@ export class WorldVegetationSystem {
         this.getOrBakeChunk(pcx + dx, pcz + dz);
       }
     }
-    this.grassPrefetch.around(Math.floor(x / GRASS_TILE_SIZE), Math.floor(z / GRASS_TILE_SIZE),
-      qualityOpts?.grassMaxRing ?? GRASS_TILE_RADIUS);
-    await this.grassPrefetch.whenIdle();
-    if (!this.disposed) this.updateGrassCarpet(x, z, undefined, undefined, 25, 225, qualityOpts);
+    await this.grass.prefetchAround(x, z, qualityOpts?.grassMaxRing ?? GRASS_TILE_RADIUS);
+    if (!this.disposed) this.grass.update(x, z, undefined, undefined, 25, 225, qualityOpts);
   }
 
   update(
@@ -706,7 +524,7 @@ export class WorldVegetationSystem {
 
     void chunkLods;
     const grassBudget = (qualityOpts?.grassMaxRing ?? 2) >= 3 ? 10 : 5;
-    this.updateGrassCarpet(camPos.x, camPos.z, frustumPlanes, camForward, grassBudget, maxRenderDist, qualityOpts);
+    this.grass.update(camPos.x, camPos.z, frustumPlanes, camForward, grassBudget, maxRenderDist, qualityOpts);
 
     const fogDist = Math.max(72, Math.min(264, maxRenderDist));
     const fogChunkCutoffSq = (fogDist + 36) * (fogDist + 36);
@@ -1101,38 +919,35 @@ export class WorldVegetationSystem {
   }
 
   get grassCount(): number {
-    return this.layers.grass.blade.count + this.layers.grass.short.count +
-      this.layers.grass.moss.count + this.layers.grass.tall.count;
+    return this.grass.count;
   }
 
   consumeDiagnostics() {
+    const grass = this.grass.consumeDiagnostics();
     const out = {
       chunkCacheSize: this.chunkCache.size,
       chunkBakes: this.diagChunkBakes,
       chunkEvictions: this.diagChunkEvictions,
       visRebuilds: this.diagVisRebuilds,
-      grassRebuilds: this.diagGrassRebuilds,
-      ...this.grassMetrics,
-      grassCount: this.grassCount,
+      grassRebuilds: grass.grassRebuilds,
+      grassWorkerBakes: grass.grassWorkerBakes,
+      grassMainBakes: grass.grassMainBakes,
+      grassMainBakeMs: grass.grassMainBakeMs,
+      grassPackMs: grass.grassPackMs,
+      grassDeferredTiles: grass.grassDeferredTiles,
+      grassCount: this.grass.count,
       colliderCells: this.colliderGrid.size,
     };
     this.diagChunkBakes = 0;
     this.diagChunkEvictions = 0;
     this.diagVisRebuilds = 0;
-    this.diagGrassRebuilds = 0;
-    this.grassMetrics.grassWorkerBakes = 0;
-    this.grassMetrics.grassMainBakes = 0;
-    this.grassMetrics.grassMainBakeMs = 0;
-    this.grassMetrics.grassPackMs = 0;
-    this.grassMetrics.grassDeferredTiles = 0;
     return out;
   }
 
   dispose(): void {
     this.disposed = true;
-    this.grassPrefetch.dispose();
+    this.grass.dispose();
     this.chunkCache.clear();
-    this.grassTileCache.clear();
     this.colliderGrid.clear();
     this.resources.dispose();
     for (const material of this.dynamicMaterialDisposables) material.dispose();
