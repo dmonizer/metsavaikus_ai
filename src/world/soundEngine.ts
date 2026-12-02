@@ -1,226 +1,33 @@
 import type { SoundscapeEngine } from '../soundscape/soundscapeEngine';
 import type { WebAudioHybridBackend } from '../soundscape/audioBackend';
+import { computeAmbientSoundscapeProfile } from './soundEngine/ambientProfiles';
+import { scheduleGainTarget } from './soundEngine/gainScheduling';
+import type {
+  AmbientBiomeId,
+  AmbientShelter,
+  AmbientSoundscapeProfile,
+  FootstepSurface,
+  SchedulableAudioParam,
+  SpatialAmbienceInput,
+  SpatialAmbienceStats,
+  SpatialAudioEvent,
+  SpatialClipKind,
+} from './soundEngine/types';
 
-export type FootstepSurface = 'grass' | 'road' | 'wood' | 'water' | 'swamp' | 'swim';
-
-export type AmbientBiomeId =
-  | 'village'
-  | 'abandoned'
-  | 'island'
-  | 'swamp'
-  | 'road'
-  | 'thicket'
-  | 'forest';
-
-export type AmbientWeather = 'clear' | 'mist' | 'rain' | 'storm';
-export type AmbientShelter = 'outdoor' | 'tent' | 'drafty_hut' | 'warm_house';
-export type SpatialClipKind = 'bird' | 'cricket' | 'insect';
-
-export interface AmbientSoundscapeProfile {
-  /** Expected localized 3D clips per minute for each fauna guild */
-  birdRatePerMin: number;
-  cricketRatePerMin: number;
-  insectRatePerMin: number;
-  /** Relative gain scale (0..1) factoring shelter muffling and weather */
-  birdGain: number;
-  cricketGain: number;
-  insectGain: number;
-}
-
-export interface SpatialAudioEvent {
-  kind: SpatialClipKind;
-  variant: string;
-  x: number;
-  y: number;
-  z: number;
-  distance: number;
-  biome: AmbientBiomeId;
-  weather: AmbientWeather;
-  hourOfDay: number;
-  timestampMs: number;
-}
-
-export interface SpatialAmbienceInput {
-  listenerX: number;
-  listenerY: number;
-  listenerZ: number;
-  forwardX: number;
-  forwardY: number;
-  forwardZ: number;
-  biome: AmbientBiomeId;
-  weather: AmbientWeather;
-  hourOfDay: number;
-  shelter: AmbientShelter;
-}
-
-export interface SpatialAmbienceStats {
-  totalTriggered: number;
-  byKind: Record<SpatialClipKind, number>;
-  lastEvent: SpatialAudioEvent | null;
-  lastProfile: AmbientSoundscapeProfile;
-  activeVoices: number;
-}
-
-export interface SchedulableAudioParam {
-  value: number;
-  cancelScheduledValues(cancelTime: number): unknown;
-  cancelAndHoldAtTime?(cancelTime: number): unknown;
-  setValueAtTime(value: number, startTime: number): unknown;
-  setTargetAtTime(target: number, startTime: number, timeConstant: number): unknown;
-}
-
-/**
- * Safely schedules an exponential approach on an AudioParam without letting
- * past setTargetAtTime entries accumulate unboundedly in the browser's
- * AudioParamTimeline (which otherwise stalls the real-time audio thread after
- * a few minutes of per-frame updates).
- */
-export function scheduleGainTarget(
-  param: SchedulableAudioParam,
-  target: number,
-  now: number,
-  timeConstant: number
-): void {
-  if (typeof param.cancelAndHoldAtTime === 'function') {
-    param.cancelAndHoldAtTime(now);
-  } else {
-    param.cancelScheduledValues(now);
-    param.setValueAtTime(param.value, now);
-  }
-  param.setTargetAtTime(target, now, timeConstant);
-}
-
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
-function smoothWindow(x: number, edge0: number, edge1: number): number {
-  const t = clamp01((x - edge0) / (edge1 - edge0));
-  return t * t * (3 - 2 * t);
-}
-
-/**
- * Pure acoustic ecology curve computing localized 3D ambient trigger rates
- * (clips per minute) and relative gains for Baltic forest birds, crickets,
- * and buzzing insects based on biome, weather, time of day, and shelter.
- */
-export function computeAmbientSoundscapeProfile(
-  biome: AmbientBiomeId,
-  weather: AmbientWeather,
-  hourOfDay: number,
-  shelter: AmbientShelter = 'outdoor'
-): AmbientSoundscapeProfile {
-  const h = ((hourOfDay % 24) + 24) % 24;
-
-  // 1. Time-of-day activity curves (0..1)
-  // Birds: strong dawn chorus (04:30-09:00), steady day, gentle dusk fade, silent at night
-  const birdRise = smoothWindow(h, 4.0, 5.8);
-  const birdFall = 1 - smoothWindow(h, 19.2, 21.4);
-  const dawnChorusBoost = Math.exp(-Math.pow((h - 6.8) / 2.2, 2)) * 0.55;
-  const birdTime = clamp01(birdRise * birdFall * (0.72 + dawnChorusBoost));
-
-  // Crickets: light in warm afternoon meadows, strong dusk through night (19:00-04:30)
-  const cricketNight =
-    h >= 18.0
-      ? smoothWindow(h, 18.0, 20.6)
-      : h <= 6.2
-        ? 1 - smoothWindow(h, 4.0, 6.2)
-        : 0;
-  const cricketWarmAfternoon = Math.exp(-Math.pow((h - 15.5) / 2.6, 2)) * 0.28;
-  const cricketTime = clamp01(Math.max(cricketNight, cricketWarmAfternoon));
-
-  // Buzzing insects (mosquitoes/bog gnats/horseflies): late morning through twilight, peak humid evening
-  const insectDayRise = smoothWindow(h, 7.5, 10.5);
-  const insectNightFall = 1 - smoothWindow(h, 21.5, 23.5);
-  const eveningSwarmBoost = Math.exp(-Math.pow((h - 19.2) / 2.5, 2)) * 0.45;
-  const insectTime = clamp01(insectDayRise * insectNightFall * (0.68 + eveningSwarmBoost));
-
-  // 2. Biome habitat density multipliers
-  let birdBiome = 1.0;
-  let cricketBiome = 1.0;
-  let insectBiome = 1.0;
-  switch (biome) {
-    case 'forest':
-      birdBiome = 1.35;
-      cricketBiome = 0.85;
-      insectBiome = 0.85;
-      break;
-    case 'thicket':
-      birdBiome = 1.45;
-      cricketBiome = 0.65;
-      insectBiome = 1.15;
-      break;
-    case 'swamp':
-      birdBiome = 0.48;
-      cricketBiome = 0.35;
-      insectBiome = 1.65; // Peat bog mosquitoes & gnats thrive here
-      break;
-    case 'island':
-      birdBiome = 0.95;
-      cricketBiome = 0.95;
-      insectBiome = 1.45;
-      break;
-    case 'village':
-      birdBiome = 1.05;
-      cricketBiome = 1.35;
-      insectBiome = 0.55;
-      break;
-    case 'abandoned':
-      birdBiome = 0.65;
-      cricketBiome = 1.25;
-      insectBiome = 0.8;
-      break;
-    case 'road':
-      birdBiome = 1.0;
-      cricketBiome = 1.2;
-      insectBiome = 0.65;
-      break;
-  }
-
-  // 3. Weather modulation
-  let birdWeather = 1.0;
-  let cricketWeather = 1.0;
-  let insectWeather = 1.0;
-  if (weather === 'mist') {
-    birdWeather = 0.72;
-    cricketWeather = 0.82;
-    insectWeather = 1.25; // Humid still mist brings out buzzing bog insects
-  } else if (weather === 'rain') {
-    birdWeather = 0.14;
-    cricketWeather = 0.1;
-    insectWeather = 0.04;
-  } else if (weather === 'storm') {
-    birdWeather = 0;
-    cricketWeather = 0;
-    insectWeather = 0;
-  }
-
-  // 4. Shelter acoustic attenuation (tent canvas muffles exterior sounds & blocks insects inside!)
-  const exteriorMuffle =
-    shelter === 'warm_house'
-      ? 0.32
-      : shelter === 'tent'
-        ? 0.62
-        : shelter === 'drafty_hut'
-          ? 0.72
-          : 1.0;
-  const insectShelterMult = shelter === 'outdoor' ? 1.0 : shelter === 'drafty_hut' ? 0.35 : 0;
-
-  const birdRatePerMin = Math.round(13.5 * birdTime * birdBiome * birdWeather * 100) / 100;
-  const cricketRatePerMin =
-    Math.round(16.0 * cricketTime * cricketBiome * cricketWeather * 100) / 100;
-  const insectRatePerMin =
-    Math.round(9.5 * insectTime * insectBiome * insectWeather * insectShelterMult * 100) / 100;
-
-  return {
-    birdRatePerMin,
-    cricketRatePerMin,
-    insectRatePerMin,
-    birdGain: Math.round(clamp01(0.85 * exteriorMuffle) * 100) / 100,
-    cricketGain: Math.round(clamp01(0.75 * exteriorMuffle) * 100) / 100,
-    insectGain: Math.round(clamp01(0.8 * insectShelterMult) * 100) / 100,
-  };
-}
+export type {
+  AmbientBiomeId,
+  AmbientShelter,
+  AmbientSoundscapeProfile,
+  AmbientWeather,
+  FootstepSurface,
+  SchedulableAudioParam,
+  SpatialAmbienceInput,
+  SpatialAmbienceStats,
+  SpatialAudioEvent,
+  SpatialClipKind,
+} from './soundEngine/types';
+export { computeAmbientSoundscapeProfile } from './soundEngine/ambientProfiles';
+export { scheduleGainTarget } from './soundEngine/gainScheduling';
 
 const AMBIENCE_MIN_INTERVAL_SEC = 0.25;
 const MAX_CONCURRENT_SPATIAL_VOICES = 6;
