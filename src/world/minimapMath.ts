@@ -7,7 +7,9 @@ import {
 } from './minimapMath/baseMapCanvas';
 import { worldToBaseMapPixel } from './minimapMath/headingMath';
 import { buildMinimapTerrainPixels, createBaseMapRasterCanvas } from './minimapMath/terrainPixels';
-import type { MinimapBoardwalkRect } from './minimapMath/types';
+import { createFogMaskedMapCompositor } from './minimapMath/fogMaskCompositor';
+import type { FogOfWarMap } from './minimapMath/fogOfWar';
+import type { FullMapCampfireMarker, FullMapDrawOptions, MinimapBoardwalkRect } from './minimapMath/types';
 
 export {
   computeCompassHeadingDeg,
@@ -16,159 +18,15 @@ export {
   projectPointOnHeadingMinimap,
   worldToBaseMapPixel,
 } from './minimapMath/headingMath';
-export type { MinimapBoardwalkRect } from './minimapMath/types';
+export type { FullMapCampfireMarker, FullMapDrawOptions, MinimapBoardwalkRect } from './minimapMath/types';
 export { BASE_MAP_RASTER_PX, buildMinimapTerrainPixels } from './minimapMath/terrainPixels';
+export {
+  DEFAULT_FOG_FEATHER_M,
+  DEFAULT_FOG_REVEAL_RADIUS_M,
+  FOG_GRID_SIZE,
+  FogOfWarMap,
+} from './minimapMath/fogOfWar';
 
-export const FOG_GRID_SIZE = 160; // 7.5m per cell across 1200x1200m countryside
-export const DEFAULT_FOG_REVEAL_RADIUS_M = 84;
-export const DEFAULT_FOG_FEATHER_M = 28;
-
-export interface FullMapCampfireMarker {
-  x: number;
-  z: number;
-  lit: boolean;
-}
-
-export interface FullMapDrawOptions {
-  playerX: number;
-  playerZ: number;
-  playerYaw: number;
-  mode: 'none' | 'compass' | 'map' | 'both';
-  zoom: number;
-  panX: number; // world meters offset from world center (0, 0)
-  panZ: number;
-  campfires?: FullMapCampfireMarker[];
-  tents?: Array<{ x: number; z: number }>;
-  bogLabel?: string;
-}
-
-/**
- * Pure, high-resolution fog-of-war visibility mask covering the 1200x1200m world.
- * Stores 0 (unexplored fog) to 255 (fully revealed) with smooth radial feathering.
- */
-export class FogOfWarMap {
-  readonly gridSize: number;
-  readonly cells: Uint8Array;
-  private _version = 0;
-  private revealedWeightSum = 0;
-
-  constructor(gridSize = FOG_GRID_SIZE) {
-    this.gridSize = gridSize;
-    this.cells = new Uint8Array(gridSize * gridSize);
-  }
-
-  get version(): number {
-    return this._version;
-  }
-
-  /**
-   * Smoothly reveals terrain around (worldX, worldZ) with a soft feathered edge.
-   * Returns true if at least one cell became more revealed.
-   */
-  revealAt(
-    worldX: number,
-    worldZ: number,
-    radiusMeters = DEFAULT_FOG_REVEAL_RADIUS_M,
-    featherMeters = DEFAULT_FOG_FEATHER_M
-  ): boolean {
-    const size = this.gridSize;
-    const cellMeters = WORLD_SIZE / size;
-    const innerR = Math.max(0, radiusMeters - featherMeters);
-    const featherSpan = Math.max(0.001, radiusMeters - innerR);
-
-    const minGx = clamp(
-      Math.floor(((worldX - radiusMeters + WORLD_HALF) / WORLD_SIZE) * size),
-      0,
-      size - 1
-    );
-    const maxGx = clamp(
-      Math.ceil(((worldX + radiusMeters + WORLD_HALF) / WORLD_SIZE) * size),
-      0,
-      size - 1
-    );
-    const minGz = clamp(
-      Math.floor(((worldZ - radiusMeters + WORLD_HALF) / WORLD_SIZE) * size),
-      0,
-      size - 1
-    );
-    const maxGz = clamp(
-      Math.ceil(((worldZ + radiusMeters + WORLD_HALF) / WORLD_SIZE) * size),
-      0,
-      size - 1
-    );
-
-    const rSq = radiusMeters * radiusMeters;
-    let changed = false;
-
-    for (let gz = minGz; gz <= maxGz; gz++) {
-      const wz = -WORLD_HALF + (gz + 0.5) * cellMeters;
-      const dz = wz - worldZ;
-      const dzSq = dz * dz;
-      const rowOffset = gz * size;
-      for (let gx = minGx; gx <= maxGx; gx++) {
-        const wx = -WORLD_HALF + (gx + 0.5) * cellMeters;
-        const dx = wx - worldX;
-        const distSq = dx * dx + dzSq;
-        if (distSq >= rSq) continue;
-
-        const dist = Math.sqrt(distSq);
-        let alpha = 255;
-        if (dist > innerR) {
-          const t = clamp(1 - (dist - innerR) / featherSpan, 0, 1);
-          const smooth = t * t * (3 - 2 * t);
-          alpha = Math.round(smooth * 255);
-        }
-
-        const idx = rowOffset + gx;
-        const prev = this.cells[idx];
-        if (alpha > prev) {
-          this.cells[idx] = alpha;
-          this.revealedWeightSum += alpha - prev;
-          changed = true;
-        }
-      }
-    }
-
-    if (changed) this._version++;
-    return changed;
-  }
-
-  getAlphaAt(worldX: number, worldZ: number): number {
-    const gx = clamp(
-      Math.floor(((worldX + WORLD_HALF) / WORLD_SIZE) * this.gridSize),
-      0,
-      this.gridSize - 1
-    );
-    const gz = clamp(
-      Math.floor(((worldZ + WORLD_HALF) / WORLD_SIZE) * this.gridSize),
-      0,
-      this.gridSize - 1
-    );
-    return this.cells[gz * this.gridSize + gx];
-  }
-
-  isExploredAt(worldX: number, worldZ: number, threshold = 110): boolean {
-    return this.getAlphaAt(worldX, worldZ) >= threshold;
-  }
-
-  getExploredPercent(): number {
-    if (this.revealedWeightSum <= 0) return 0;
-    const raw = (this.revealedWeightSum / (this.cells.length * 255)) * 100;
-    return clamp(Math.max(1, Math.round(raw)), 0, 100);
-  }
-
-  revealAll(): void {
-    this.cells.fill(255);
-    this.revealedWeightSum = this.cells.length * 255;
-    this._version++;
-  }
-
-  reset(): void {
-    this.cells.fill(0);
-    this.revealedWeightSum = 0;
-    this._version++;
-  }
-}
 
 export interface MinimapRenderer {
   draw: (
@@ -193,56 +51,7 @@ export function createMinimapRenderer(
   const unexploredCanvas = unexploredMap.canvas;
 
   // Reusable Fog-of-War mask & compositing canvases (zero per-frame allocations)
-  const fogGrid = fogOfWar ? fogOfWar.gridSize : FOG_GRID_SIZE;
-  const fogMaskCanvas = document.createElement('canvas');
-  fogMaskCanvas.width = fogGrid;
-  fogMaskCanvas.height = fogGrid;
-  const fmCtx = fogMaskCanvas.getContext('2d')!;
-  const fogMaskImg = fmCtx.createImageData(fogGrid, fogGrid);
-
-  const maskedTerrainCanvas = document.createElement('canvas');
-  maskedTerrainCanvas.width = BASE_MAP_PX;
-  maskedTerrainCanvas.height = BASE_MAP_PX;
-  const mtCtx = maskedTerrainCanvas.getContext('2d')!;
-
-  const compositedCanvas = document.createElement('canvas');
-  compositedCanvas.width = BASE_MAP_PX;
-  compositedCanvas.height = BASE_MAP_PX;
-  const compCtx = compositedCanvas.getContext('2d')!;
-
-  let lastSyncedFogVersion = -1;
-
-  function getActiveMapCanvas(): HTMLCanvasElement {
-    if (!fogOfWar) return baseCanvas;
-    if (fogOfWar.version !== lastSyncedFogVersion) {
-      lastSyncedFogVersion = fogOfWar.version;
-      const cells = fogOfWar.cells;
-      const d = fogMaskImg.data;
-      for (let i = 0; i < cells.length; i++) {
-        const o = i * 4;
-        d[o] = 255;
-        d[o + 1] = 255;
-        d[o + 2] = 255;
-        d[o + 3] = cells[i];
-      }
-      fmCtx.putImageData(fogMaskImg, 0, 0);
-
-      // Mask the full terrain map by smooth upscaled fog alpha
-      mtCtx.globalCompositeOperation = 'source-over';
-      mtCtx.clearRect(0, 0, BASE_MAP_PX, BASE_MAP_PX);
-      mtCtx.drawImage(baseCanvas, 0, 0);
-      mtCtx.globalCompositeOperation = 'destination-in';
-      mtCtx.imageSmoothingEnabled = true;
-      mtCtx.drawImage(fogMaskCanvas, 0, 0, BASE_MAP_PX, BASE_MAP_PX);
-      mtCtx.globalCompositeOperation = 'source-over';
-
-      // Composite revealed terrain cleanly over the atmospheric unexplored mist
-      compCtx.clearRect(0, 0, BASE_MAP_PX, BASE_MAP_PX);
-      compCtx.drawImage(unexploredCanvas, 0, 0);
-      compCtx.drawImage(maskedTerrainCanvas, 0, 0);
-    }
-    return compositedCanvas;
-  }
+  const fogComposite = createFogMaskedMapCompositor(baseCanvas, unexploredCanvas, fogOfWar);
 
   const cssSize = 148;
   const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
@@ -414,7 +223,7 @@ export function createMinimapRenderer(
         return;
       }
 
-      const mapSource = getActiveMapCanvas();
+      const mapSource = fogComposite.getActiveMapCanvas();
 
       if (mode === 'map') {
         // Static North-up Paper Topographic Map with Fog-of-War — NO rotation, NO GPS player position!
@@ -547,7 +356,7 @@ export function createMinimapRenderer(
       const ctx = targetCanvas.getContext('2d');
       if (!ctx) return;
 
-      const mapSource = getActiveMapCanvas();
+      const mapSource = fogComposite.getActiveMapCanvas();
       const hasPaperMap = opts.mode === 'map' || opts.mode === 'both';
       const hasLivePos = opts.mode === 'both';
       const zoom = clamp(opts.zoom, 1, 3.6);
@@ -914,12 +723,7 @@ export function createMinimapRenderer(
       baseCanvas.width = 0;
       baseCanvas.height = 0;
       unexploredMap.dispose();
-      fogMaskCanvas.width = 0;
-      fogMaskCanvas.height = 0;
-      maskedTerrainCanvas.width = 0;
-      maskedTerrainCanvas.height = 0;
-      compositedCanvas.width = 0;
-      compositedCanvas.height = 0;
+      fogComposite.dispose();
     },
   };
 }
