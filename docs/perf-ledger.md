@@ -273,3 +273,34 @@ Twelve hardware Firefox color readbacks (832×480, six posed cameras plus horizo
 Same Firefox run group and road. Alternating the tree filter in a single fixed-camera session gave 55.13 ms/frame for grass-only and 54.67 ms/frame with both changes, pooled across four windows per variant. Individual windows overlap. In separate W walks the 6–12 s averages were 18.2 FPS original, 18.4 grass-only and 18.8 combined. The 12–18 s averages were 18.7, 19.1 and 19.1 FPS respectively. The tree-specific frame-time gain is small relative to run variance.
 
 At the first image comparison pose, the separate vegetation and receiver fixture submitted 986,526 triangles originally, 791,383 after grass culling, and 760,117 after both. Twelve interleaved four-render batches per version at 3840×2160, synchronized by pixel readback, gave median wall times of 14.25, 13.38 and 13.38 ms/render. These are isolated render measurements with a cached shadow map. Across the six fixed poses the combined build again matched all original RGBA views including mirror views with regenerated shadows. The regression test also checks the shadow-caster transforms and associated instance colors.
+
+## 16. 4K Ultra Chrome GPU/CPU frame-loop optimizations
+
+Baseline revision `78ff8a5`, implemented across five commits on `main` (`b7b73e5`, `390d0d9`, `ce3236f`, `dce487d`, `a3531d5`), targeting Chrome fullscreen Ultra at 150% resolution scale (`2560×1440` viewport → `3840×2160` backbuffer) on NVIDIA GTX 1650 Max-Q with zero visible graphics quality loss:
+
+1. `b7b73e5`: Indexed all 12 deduplicable understory geometries via `indexTreeGeometry`; moved instanced shelter exclusion and distance/LOD fade culling to the vertex stage (`gl_Position` collapse); added tight freshwater lake reflection footprints, near-plane-clipped screen-space scissoring (`waterReflectionScissor.ts`), horizon-clamped `reflectionCamera.far`, and Snell-distance reflection pass culling for player-centered foliage/mushrooms.
+2. `390d0d9`: Added opt-in vertex culling on instanced stream decorations, AABB/frustum visibility and shadow-casting gates on stream batches, dry-land GPU sleep (`setWaterPresent`) for the 512×512 water simulation, CPU-hoisted dapple offset and distance-guarded branches in the terrain shader, and zero-intensity directional shadow skip.
+3. `ce3236f`: Replaced 5× per-pixel `vogelDiskSample` trig in `shadowmap_pars_fragment` with a single `cos`/`sin` `mat2` rotation of precomputed Vogel offsets, added back-face directional shadow skip, and tuned foliage card anisotropy (`1` on grass cards, `<= 2` on tree/fern/bush leaf cards while keeping full anisotropy on terrain, roads, bark, stone, moss, and architecture).
+4. `dce487d`: Guarded dead/out-of-range point lights and inactive spot lights before shadow/BRDF evaluation (`litShaderOptimizations.ts`), converted ultra-matte normal-mapped moss and bark layers to `MeshLambertMaterial` with an `uEnvScale`-driven energy-conserving diffuse + grazing-Fresnel outdoor sky fill (verified against 1:1 4K side-by-side crops across all four scenes, mean luminance within 0.04–0.39 / 255), set `alpha: false, stencil: false` on `WebGLRenderer`, removed redundant per-frame `dataset.drawCalls`/`dataset.triangles` DOM writes, deferred `renderer.shadowMap.needsUpdate` past the reflection pass, and hid submerged stream pebbles/twigs during planar reflections.
+5. `a3531d5`: Added `staticTransforms.ts` to freeze `matrixAutoUpdate`/`matrixWorldAutoUpdate` across static scene subtrees (terrain, instanced foliage, freshwater, boardwalk, wells, static fences, batched building shells, mushrooms, lying stumps, and resting dynamic props), batched lying-stump bark sub-meshes, and added distance/frustum culling for stumps and resting dynamic props.
+
+### 4K Ultra Chrome (`3840×2160`, 10 s walking per scene, VSync ON, GTX 1650 Max-Q)
+
+| Scene | Baseline `78ff8a5` FPS / `totalGpuP50` / `p95` | Final `a3531d5` fullscreen FPS / `totalGpuP50` / `p95` | `cpuTickP50` | `calls` |
+| --- | ---: | ---: | ---: | ---: |
+| `village-road-clear` | 16.3 / 23.19 / 34.26 ms | **39.2** / **13.11** / **15.14 ms** | 4.3 ms | 120 |
+| `forest-rain` | 16.6 / 25.39 / 33.99 ms | **40.5** / **12.86** / **14.94 ms** | 4.0 ms | 121 |
+| `bog-shore-mist` | 18.5 / 21.22 / 32.73 ms | **47.4** / **12.30** / **14.20 ms** | 2.3 ms | 27 |
+| `bog-shore-rain` | 16.7 / 21.86 / 32.56 ms | **54.0** / **11.65** / **13.40 ms** | 1.9 ms | 26 |
+
+### Official `npm run perf:run` production walking replay (`1280×720`, scale 1, Ultra)
+
+Run ID: `perf-runs/2026-12-03T10-25-10.602Z-RdPVyn` (`titleReadyMs = 18962`). Compared against `perf-runs/2026-11-29T13-29-14.746Z-OinDp5` on `village-road-clear`: `frameTimeMs.p95` dropped `29.9 → 17.5 ms`, `tickCpuMs.p50` `5.8 → 4.0 ms`, `mainGpuMs.p50` `5.64 → 2.75 ms`, `reflectionGpuMs.p50` `3.95 → 1.51 ms`, and `renderGpuMs.p50` `9.68 → 4.14 ms` (`p95` `11.66 → 5.07 ms`).
+
+| Scene (`RdPVyn`) | Frames | Average FPS | Frame p50 / p95 | Tick CPU p50 | Main GPU p50 | Mirror GPU p50 | Render GPU p50 / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `village-road-clear` | 1,464 | 58.6 | 16.7 / 17.5 ms | 4.0 ms | 2.75 ms | 1.51 ms | 4.14 / 5.07 ms |
+| `forest-rain` | 1,479 | 59.2 | 16.7 / 17.4 ms | 4.6 ms | 2.66 ms | 1.58 ms | 4.21 / 5.00 ms |
+| `bog-shore-mist` | 1,498 | 60.0 | 16.7 / 17.5 ms | 2.2 ms | 2.00 ms | 1.18 ms | 3.20 / 4.03 ms |
+| `bog-shore-rain` | 1,498 | 60.0 | 16.7 / 17.3 ms | 2.0 ms | 1.98 ms | 1.16 ms | 3.15 / 3.92 ms |
+
