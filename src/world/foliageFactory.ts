@@ -75,6 +75,13 @@ export class WorldVegetationSystem {
   private readonly dynamicProps: DynamicFloraProps;
   private readonly grass: GrassCarpet;
   private readonly grassPlanes = new Float32Array(24);
+  private readonly reflectionHidden: THREE.Object3D[] = [];
+  private readonly restoreReflectionHidden = (): void => {
+    for (let i = 0; i < this.reflectionHidden.length; i++) {
+      this.reflectionHidden[i].visible = true;
+    }
+    this.reflectionHidden.length = 0;
+  };
   private disposed = false;
   private lastVisibilitySig = '';
   private lastCullCamX = 999999;
@@ -380,6 +387,48 @@ export class WorldVegetationSystem {
     const result = this.deadfall.kick(id);
     if (result) this.forceVisRebuild = true;
     return result;
+  }
+
+  beginReflectionPass(edgeDist: number): () => void {
+    this.reflectionHidden.length = 0;
+    if (edgeDist <= 4) return this.restoreReflectionHidden;
+    const hideIfBeyond = (mesh: THREE.Object3D, fadeEnd: number) => {
+      if (mesh.visible && edgeDist > fadeEnd + 2) {
+        mesh.visible = false;
+        this.reflectionHidden.push(mesh);
+      }
+    };
+    hideIfBeyond(this.layers.grass.blade, this.fades.grass.end.value);
+    hideIfBeyond(this.layers.grass.short, this.fades.shortGrass.end.value);
+    hideIfBeyond(this.layers.grass.moss, this.fades.mossCarpet.end.value);
+    hideIfBeyond(this.layers.grass.tall, this.fades.tallGrass.end.value);
+    const understoryEnd = this.fades.understory.end.value;
+    hideIfBeyond(this.layers.fern, understoryEnd);
+    hideIfBeyond(this.layers.shrub, understoryEnd);
+    hideIfBeyond(this.layers.mossHummock, understoryEnd);
+    const bushEnd = this.fades.bush.end.value;
+    hideIfBeyond(this.layers.hazel.stems, bushEnd);
+    hideIfBeyond(this.layers.hazel.leaves, bushEnd);
+    hideIfBeyond(this.layers.juniper, bushEnd);
+    hideIfBeyond(this.layers.deadfall, bushEnd);
+    hideIfBeyond(this.layers.sapling.trunk, bushEnd);
+    hideIfBeyond(this.layers.sapling.foliage, bushEnd);
+    const boulderEnd = this.fades.boulder.end.value;
+    hideIfBeyond(this.layers.boulder, boulderEnd);
+    hideIfBeyond(this.layers.boulderOutcrop, boulderEnd);
+    const bogEnd = this.fades.bog.end.value;
+    hideIfBeyond(this.layers.bogPine.trunk, bogEnd);
+    hideIfBeyond(this.layers.bogPine.crown, bogEnd);
+    hideIfBeyond(this.layers.reed, bogEnd);
+    const lod0End = this.fades.lod0Out.end.value;
+    const lod1End = this.fades.lod1Out.end.value;
+    for (const tree of [this.layers.birch, this.layers.pine, this.layers.spruce, this.layers.loneSpruce]) {
+      hideIfBeyond(tree.trunk0, lod0End);
+      hideIfBeyond(tree.crown0, lod0End);
+      hideIfBeyond(tree.trunk1, lod1End);
+      hideIfBeyond(tree.crown1, lod1End);
+    }
+    return this.restoreReflectionHidden;
   }
 
   get grassCount(): number {

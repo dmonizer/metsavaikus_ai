@@ -257,8 +257,15 @@ export function buildArchitectureAndProps(
     promoteStreamBoulder: (instanceIndex) => streamBoulderPromoter.promote(instanceIndex),
     queryNearbyStreamBoulders: (x, z, searchRadius, out) =>
       streamBoulderPromoter.queryNearbyUnpromoted(x, z, searchRadius, out),
-    renderWaterReflection: (renderer, renderScene, cam, enabled) =>
-      waterReflection.render(renderer, renderScene, cam, enabled),
+    renderWaterReflection: (renderer, renderScene, cam, enabled, onBeforeRender) =>
+      waterReflection.render(renderer, renderScene, cam, enabled, (scope) => {
+        const restoreMushrooms = mushroomSystem.beginReflectionPass(scope.edgeDist);
+        const restoreCaller = onBeforeRender?.(scope);
+        return () => {
+          restoreCaller?.();
+          restoreMushrooms();
+        };
+      }),
     spawnMushroomAt: (x: number, z: number, species: MushroomSpecies) => {
       mushroomSystem.spawnMushroom(x, z, species);
       lightShadowState.dirty = true;

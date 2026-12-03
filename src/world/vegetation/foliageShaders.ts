@@ -70,22 +70,39 @@ export function addDistanceFade(
       (fade ? `varying float vDistFade;\n` : '') +
       (lodIn ? `varying float vLodIn;\n` : '');
 
+    const fadeCullExpr = [
+      hasFade ? 'vDistFade <= 0.002' : '',
+      hasLodIn ? 'vLodIn <= 0.002' : '',
+    ].filter(Boolean).join(' || ');
+
     shader.vertexShader =
       vertHeader +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          vec4 fadeOriginWorld = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-          vec2 fadePosXZ = fadeOriginWorld.xz;
-        #else
-          vec2 fadePosXZ = (modelMatrix * vec4(transformed, 1.0)).xz;
-        #endif
-        float fadeCamDist = length(fadePosXZ - cameraPosition.xz);
-        ${fade ? 'vDistFade = 1.0 - smoothstep(uFadeStart, max(uFadeStart + 1.0, uFadeEnd), fadeCamDist);' : ''}
-        ${lodIn ? 'vLodIn = smoothstep(uInStart, max(uInStart + 1.0, uInEnd), fadeCamDist);' : ''}
-        `
-      );
+      shader.vertexShader
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          #ifdef USE_INSTANCING
+            vec4 fadeOriginWorld = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+            vec2 fadePosXZ = fadeOriginWorld.xz;
+          #else
+            vec2 fadePosXZ = (modelMatrix * vec4(transformed, 1.0)).xz;
+          #endif
+          float fadeCamDist = length(fadePosXZ - cameraPosition.xz);
+          ${fade ? 'vDistFade = 1.0 - smoothstep(uFadeStart, max(uFadeStart + 1.0, uFadeEnd), fadeCamDist);' : ''}
+          ${lodIn ? 'vLodIn = smoothstep(uInStart, max(uInStart + 1.0, uInEnd), fadeCamDist);' : ''}
+          bool fadeVertCulled = false;
+          #ifdef USE_INSTANCING
+            fadeVertCulled = ${fadeCullExpr};
+          #endif
+          `
+        )
+        .replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
+          if (fadeVertCulled) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          }`
+        );
 
     shader.fragmentShader =
       fragHeader +
@@ -136,51 +153,70 @@ export function addWindSway(
         : '') +
       shader.vertexShader;
 
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-      #ifdef USE_INSTANCING
-        vec4 instOriginWorld = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-        vec2 wPosXZ = instOriginWorld.xz;
-      #else
-        vec2 wPosXZ = (modelMatrix * vec4(transformed, 1.0)).xz;
-      #endif
-      #if ${hasDistTest}
-        float fadeCamDist = length(wPosXZ - cameraPosition.xz);
-        #if ${hasFade}
-          vDistFade = 1.0 - smoothstep(uFadeStart, max(uFadeStart + 1.0, uFadeEnd), fadeCamDist);
-          #if ${heightFadeScale > 0 ? 1 : 0}
-            transformed.y *= mix(${heightFadeScale.toFixed(3)}, 1.0, vDistFade);
+    const windCullExpr = [
+      hasFade ? 'vDistFade <= 0.002' : '',
+      hasLodIn ? 'vLodIn <= 0.002' : '',
+    ].filter(Boolean).join(' || ');
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec4 instOriginWorld = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          vec2 wPosXZ = instOriginWorld.xz;
+        #else
+          vec2 wPosXZ = (modelMatrix * vec4(transformed, 1.0)).xz;
+        #endif
+        bool fadeVertCulled = false;
+        #if ${hasDistTest}
+          float fadeCamDist = length(wPosXZ - cameraPosition.xz);
+          #if ${hasFade}
+            vDistFade = 1.0 - smoothstep(uFadeStart, max(uFadeStart + 1.0, uFadeEnd), fadeCamDist);
+            #if ${heightFadeScale > 0 ? 1 : 0}
+              transformed.y *= mix(${heightFadeScale.toFixed(3)}, 1.0, vDistFade);
+            #endif
+          #endif
+          #if ${hasLodIn}
+            vLodIn = smoothstep(uInStart, max(uInStart + 1.0, uInEnd), fadeCamDist);
+          #endif
+          #ifdef USE_INSTANCING
+            fadeVertCulled = ${windCullExpr || 'false'};
           #endif
         #endif
-        #if ${hasLodIn}
-          vLodIn = smoothstep(uInStart, max(uInStart + 1.0, uInEnd), fadeCamDist);
-        #endif
-      #endif
-      float instSeed = wPosXZ.x * 0.31 + wPosXZ.y * 0.47;
+        if (!fadeVertCulled) {
+          float instSeed = wPosXZ.x * 0.31 + wPosXZ.y * 0.47;
 
-      float gustCoord = dot(wPosXZ, uWindDir) * 0.14 - uWindTime * 1.95;
-      float gustWave = 0.58 + 0.42 * sin(gustCoord) + 0.22 * sin(gustCoord * 2.1 + 1.3);
-      float hNorm = clamp((position.y - ${opts.bendStart.toFixed(3)}) / ${Math.max(0.1, opts.bendSpan).toFixed(3)}, 0.0, 1.5);
-      float bendCurve = pow(hNorm, 1.55);
-      float trunkOsc = 0.42 + 0.58 * sin(uWindTime * 1.45 + instSeed * 0.8 + gustCoord * 0.4);
-      vec2 primarySway = uWindDir * (${opts.bendAmp.toFixed(3)} * bendCurve * gustWave * trunkOsc * uWindStrength);
-      vec2 perpDir = vec2(-uWindDir.y, uWindDir.x);
-      primarySway += perpDir * (${(opts.bendAmp * 0.32).toFixed(3)} * bendCurve * cos(uWindTime * 1.15 + instSeed) * uWindStrength);
+          float gustCoord = dot(wPosXZ, uWindDir) * 0.14 - uWindTime * 1.95;
+          float gustWave = 0.58 + 0.42 * sin(gustCoord) + 0.22 * sin(gustCoord * 2.1 + 1.3);
+          float hNorm = clamp((position.y - ${opts.bendStart.toFixed(3)}) / ${Math.max(0.1, opts.bendSpan).toFixed(3)}, 0.0, 1.5);
+          float bendCurve = pow(hNorm, 1.55);
+          float trunkOsc = 0.42 + 0.58 * sin(uWindTime * 1.45 + instSeed * 0.8 + gustCoord * 0.4);
+          vec2 primarySway = uWindDir * (${opts.bendAmp.toFixed(3)} * bendCurve * gustWave * trunkOsc * uWindStrength);
+          vec2 perpDir = vec2(-uWindDir.y, uWindDir.x);
+          primarySway += perpDir * (${(opts.bendAmp * 0.32).toFixed(3)} * bendCurve * cos(uWindTime * 1.15 + instSeed) * uWindStrength);
 
-      transformed.x += primarySway.x;
-      transformed.z += primarySway.y;
+          transformed.x += primarySway.x;
+          transformed.z += primarySway.y;
 
-      #if ${opts.leafAmp > 0 ? 1 : 0}
-        float leafMask = smoothstep(${Math.max(0.0, opts.bendStart * 0.5).toFixed(3)}, ${(opts.bendStart + opts.bendSpan * 0.35).toFixed(3)}, position.y);
-        float phase = uWindTime * ${opts.leafFreq.toFixed(2)} + position.x * 1.9 + position.y * 1.4 + position.z * 2.1 + instSeed;
-        float flutter = sin(phase) * ${opts.leafAmp.toFixed(3)} * leafMask * uWindStrength;
-        transformed.x += flutter;
-        transformed.y += cos(phase * 1.18) * ${(opts.leafAmp * 0.48).toFixed(3)} * leafMask * uWindStrength;
-        transformed.z += sin(phase * 0.85 + 1.1) * ${(opts.leafAmp * 0.85).toFixed(3)} * leafMask * uWindStrength;
-      #endif
-      `
-    );
+          #if ${opts.leafAmp > 0 ? 1 : 0}
+            float leafMask = smoothstep(${Math.max(0.0, opts.bendStart * 0.5).toFixed(3)}, ${(opts.bendStart + opts.bendSpan * 0.35).toFixed(3)}, position.y);
+            float phase = uWindTime * ${opts.leafFreq.toFixed(2)} + position.x * 1.9 + position.y * 1.4 + position.z * 2.1 + instSeed;
+            float flutter = sin(phase) * ${opts.leafAmp.toFixed(3)} * leafMask * uWindStrength;
+            transformed.x += flutter;
+            transformed.y += cos(phase * 1.18) * ${(opts.leafAmp * 0.48).toFixed(3)} * leafMask * uWindStrength;
+            transformed.z += sin(phase * 0.85 + 1.1) * ${(opts.leafAmp * 0.85).toFixed(3)} * leafMask * uWindStrength;
+          #endif
+        }
+        `
+      )
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        if (fadeVertCulled) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        }`
+      );
 
     if (opts.fade || opts.lodIn) {
       const fragHeader =
@@ -199,17 +235,25 @@ export function addWindSway(
       shader.vertexShader = shader.vertexShader.replace(
         '#include <worldpos_vertex>',
         `#include <worldpos_vertex>
-        vec4 sssWp = vec4(transformed, 1.0);
-        #ifdef USE_INSTANCING
-          sssWp = instanceMatrix * sssWp;
-        #endif
-        vec3 sssWorldPos = (modelMatrix * sssWp).xyz;
-        vec3 sssViewDir = normalize(cameraPosition - sssWorldPos);
-        float sssAlign = max(dot(sssViewDir, -uSssSunDir), 0.0);
-        float sssDay = smoothstep(0.02, 0.26, uSssSunDir.y);
-        float sssBack = (sssAlign * sssAlign) * ${sss.toFixed(3)} * sssDay;
-        float sssWrap = ${(sss * 0.26).toFixed(3)} * sssDay;
-        vSssAdd = uSssSunColor * (sssBack + sssWrap) * vec3(1.14, 1.2, 0.72) + vec3(0.09, 0.13, 0.14) * sssDay;`
+        if (fadeVertCulled) {
+          vSssAdd = vec3(0.0);
+        } else {
+          #if defined( USE_ENVMAP ) || defined( DISTANCE ) || defined ( USE_SHADOWMAP ) || defined ( USE_TRANSMISSION ) || NUM_SPOT_LIGHT_COORDS > 0
+            vec3 sssWorldPos = worldPosition.xyz;
+          #else
+            vec4 sssWp = vec4(transformed, 1.0);
+            #ifdef USE_INSTANCING
+              sssWp = instanceMatrix * sssWp;
+            #endif
+            vec3 sssWorldPos = (modelMatrix * sssWp).xyz;
+          #endif
+          vec3 sssViewDir = normalize(cameraPosition - sssWorldPos);
+          float sssAlign = max(dot(sssViewDir, -uSssSunDir), 0.0);
+          float sssDay = smoothstep(0.02, 0.26, uSssSunDir.y);
+          float sssBack = (sssAlign * sssAlign) * ${sss.toFixed(3)} * sssDay;
+          float sssWrap = ${(sss * 0.26).toFixed(3)} * sssDay;
+          vSssAdd = uSssSunColor * (sssBack + sssWrap) * vec3(1.14, 1.2, 0.72) + vec3(0.09, 0.13, 0.14) * sssDay;
+        }`
       );
 
       shader.fragmentShader =

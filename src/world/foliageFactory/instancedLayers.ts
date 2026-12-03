@@ -171,6 +171,11 @@ function createTreeLayers(
   };
 }
 
+function createIndexedGeo(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  indexTreeGeometry(geometry);
+  return geometry;
+}
+
 function createUnderstoryLayers(
   resources: LayerResources,
   materials: UnderstoryMaterials,
@@ -190,7 +195,7 @@ function createUnderstoryLayers(
   | 'boulderOutcrop'
 > {
   const deadfall = resources.createInstanced(
-    buildFallenLogGeo(),
+    createIndexedGeo(buildFallenLogGeo()),
     materials.deadfall,
     CAP_DEADFALL,
     false,
@@ -198,6 +203,8 @@ function createUnderstoryLayers(
   );
 
   const hazelGeometry = buildHazelBushGeometries();
+  indexTreeGeometry(hazelGeometry.stems);
+  indexTreeGeometry(hazelGeometry.leaves);
   const hazelStems = resources.createInstanced(hazelGeometry.stems, materials.hazel.stem, CAP_HAZEL, false, false);
   const hazelLeaves = resources.createPairedFollower(
     hazelStems,
@@ -205,11 +212,17 @@ function createUnderstoryLayers(
     materials.hazel.leaf,
     CAP_HAZEL
   );
-  const juniper = resources.createInstanced(buildJuniperBushGeo(), materials.juniper, CAP_JUNIPER, false, false);
+  const juniper = resources.createInstanced(
+    createIndexedGeo(buildJuniperBushGeo()),
+    materials.juniper,
+    CAP_JUNIPER,
+    false,
+    false
+  );
 
   const grass: GrassLayers = {
     blade: resources.createInstanced(
-      buildGrassTuftGeo(),
+      createIndexedGeo(buildGrassTuftGeo()),
       materials.grass,
       grassCaps.blade,
       false,
@@ -217,7 +230,7 @@ function createUnderstoryLayers(
       false
     ),
     short: resources.createInstanced(
-      buildShortGrassGeo(),
+      createIndexedGeo(buildShortGrassGeo()),
       materials.shortGrass,
       grassCaps.short,
       false,
@@ -225,7 +238,7 @@ function createUnderstoryLayers(
       false
     ),
     moss: resources.createInstanced(
-      buildMossCarpetGeo(),
+      createIndexedGeo(buildMossCarpetGeo()),
       materials.mossCarpet,
       grassCaps.moss,
       false,
@@ -233,7 +246,7 @@ function createUnderstoryLayers(
       false
     ),
     tall: resources.createInstanced(
-      buildTallUndergrowthGeo(),
+      createIndexedGeo(buildTallUndergrowthGeo()),
       materials.tallUndergrowth,
       grassCaps.tall,
       false,
@@ -243,28 +256,28 @@ function createUnderstoryLayers(
   };
 
   const fern = resources.createInstanced(
-    buildPhotoFernRosetteGeo(),
+    createIndexedGeo(buildPhotoFernRosetteGeo()),
     materials.fern,
     CAP_FERN,
     false,
     false
   );
   const shrub = resources.createInstanced(
-    buildBilberrySubShrubGeo(),
+    createIndexedGeo(buildBilberrySubShrubGeo()),
     materials.shrub,
     CAP_SHRUB,
     false,
     false
   );
   const mossHummock = resources.createInstanced(
-    buildMossHummockGeo(),
+    createIndexedGeo(buildMossHummockGeo()),
     materials.mossHummock,
     CAP_MOSS,
     false,
     true
   );
   const reed = resources.createInstanced(
-    buildOpaqueReedClumpGeo(),
+    createIndexedGeo(buildOpaqueReedClumpGeo()),
     materials.reed,
     CAP_REED,
     false,

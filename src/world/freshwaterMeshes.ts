@@ -12,6 +12,7 @@ import {
   StreamShaderUniforms,
 } from './streamBuilder';
 import {
+  buildBogReflectionFootprint,
   buildSmoothLakeDepthTexture,
   buildWaterDiscGeometry,
 } from './waterDepthTexture';
@@ -135,6 +136,7 @@ export function createFreshwaterSystem(
       const targetId = `freshwater_lake_${i}`;
       options.sharedReflection.registerTarget({
         id: targetId,
+        footprint: buildBogReflectionFootprint(depthTex, lake.x, lake.z, radius),
         waterY: lake.waterY,
         centerX: lake.x,
         centerZ: lake.z,

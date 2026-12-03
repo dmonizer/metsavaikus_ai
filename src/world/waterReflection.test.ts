@@ -3,6 +3,8 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { buildBogReflectionFootprint } from './waterDepthTexture';
 import {
+  computeReflectionScissorRect,
+  computeVisibleWaterEdgeDist,
   isHorizontalDiscInFrustum,
   selectActiveReflectionTarget,
   type ReflectionCandidate,
@@ -81,4 +83,72 @@ test('a dry gap between pools skips the mirror while a partially visible wet sho
   assert.equal(pick(42, 234)?.id, 'bog');
   assert.equal(pick(42, 5), null);
   texture.dispose();
+});
+
+test('computeReflectionScissorRect tightly bounds distant water discs and clips near-plane straddling discs', () => {
+  const cam = new THREE.PerspectiveCamera(72, 16 / 9, 0.1, 300);
+  cam.position.set(0, -10, 0);
+  cam.lookAt(0, 0, -100);
+  cam.updateMatrixWorld(true);
+  cam.updateProjectionMatrix();
+
+  const distantRect = { x: 0, y: 0, width: 0, height: 0 };
+  const okDistant = computeReflectionScissorRect(
+    [{ centerX: 0, centerZ: -120, radius: 12 }],
+    0,
+    cam,
+    1024,
+    512,
+    0.04,
+    distantRect
+  );
+  assert.equal(okDistant, true);
+  assert.ok(distantRect.width > 0 && distantRect.width < 450, `expected tight width, got ${distantRect.width}`);
+  assert.ok(distantRect.height > 0 && distantRect.height < 260, `expected tight height, got ${distantRect.height}`);
+
+  const straddleRect = { x: 0, y: 0, width: 0, height: 0 };
+  const okStraddle = computeReflectionScissorRect(
+    [{ centerX: 0, centerZ: -2, radius: 20 }],
+    0,
+    cam,
+    1024,
+    512,
+    0.04,
+    straddleRect
+  );
+  assert.equal(okStraddle, true);
+  assert.ok(straddleRect.width > 500 && straddleRect.height > 100 && straddleRect.y + straddleRect.height === 512);
+
+  const behindRect = { x: 0, y: 0, width: 0, height: 0 };
+  const okBehind = computeReflectionScissorRect(
+    [{ centerX: 0, centerZ: 50, radius: 8 }],
+    0,
+    cam,
+    1024,
+    512,
+    0.04,
+    behindRect
+  );
+  assert.equal(okBehind, false);
+  assert.equal(behindRect.width, 0);
+});
+
+test('computeVisibleWaterEdgeDist returns nearest visible footprint disc distance', () => {
+  const scratch = new THREE.Vector3();
+  const frustum = buildFrustumForCamera([0, 4, 0], [0, 0, -80]);
+  const target: ReflectionCandidate = {
+    id: 'bog',
+    visible: true,
+    waterY: 0,
+    centerX: 0,
+    centerZ: -50,
+    radius: 120,
+    horizon: 200,
+    footprint: [
+      { centerX: 0, centerZ: 30, radius: 10 },
+      { centerX: 0, centerZ: -90, radius: 15 },
+    ],
+  };
+  const edge = computeVisibleWaterEdgeDist(target, frustum, 0, 0, scratch);
+  assert.ok(Math.abs(edge - 75) < 0.001, `expected 75m edge distance, got ${edge}`);
 });

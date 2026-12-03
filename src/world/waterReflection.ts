@@ -116,6 +116,147 @@ export function selectActiveReflectionTarget<T extends ReflectionCandidate>(
   return winner;
 }
 
+export interface ReflectionPassScope {
+  edgeDist: number;
+  waterY: number;
+  horizon: number;
+}
+
+export interface ReflectionScissorRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const OCTAGON_SCALE = 1 / Math.cos(Math.PI / 8) + 0.02;
+const OCTAGON_COS = Array.from({ length: 8 }, (_, i) => Math.cos((i * Math.PI) / 4));
+const OCTAGON_SIN = Array.from({ length: 8 }, (_, i) => Math.sin((i * Math.PI) / 4));
+
+const scissorPolyIn = Array.from({ length: 8 }, () => new THREE.Vector3());
+const scissorPolyOut = Array.from({ length: 16 }, () => new THREE.Vector3());
+
+function projectDiscToUvBounds(
+  disc: ReflectionDisc,
+  waterY: number,
+  nearZ: number,
+  viewMatrix: THREE.Matrix4,
+  projMatrix: THREE.Matrix4,
+  bounds: [number, number, number, number]
+): boolean {
+  const r = disc.radius * OCTAGON_SCALE;
+  for (let i = 0; i < 8; i++) {
+    scissorPolyIn[i]
+      .set(disc.centerX + OCTAGON_COS[i] * r, waterY, disc.centerZ + OCTAGON_SIN[i] * r)
+      .applyMatrix4(viewMatrix);
+  }
+  let outCount = 0;
+  for (let i = 0; i < 8; i++) {
+    const a = scissorPolyIn[i];
+    const b = scissorPolyIn[(i + 1) & 7];
+    const aIn = a.z <= nearZ;
+    const bIn = b.z <= nearZ;
+    if (aIn !== bIn) {
+      const t = (nearZ - a.z) / (b.z - a.z);
+      scissorPolyOut[outCount++].set(
+        a.x + (b.x - a.x) * t,
+        a.y + (b.y - a.y) * t,
+        nearZ
+      );
+    }
+    if (bIn) {
+      scissorPolyOut[outCount++].copy(b);
+    }
+  }
+  if (outCount === 0) return false;
+  const pe = projMatrix.elements;
+  for (let i = 0; i < outCount; i++) {
+    const p = scissorPolyOut[i];
+    const w = p.x * pe[3] + p.y * pe[7] + p.z * pe[11] + pe[15];
+    if (w <= 1e-6) continue;
+    const invW = 0.5 / w;
+    const u = (p.x * pe[0] + p.y * pe[4] + p.z * pe[8] + pe[12]) * invW + 0.5;
+    const v = (p.x * pe[1] + p.y * pe[5] + p.z * pe[9] + pe[13]) * invW + 0.5;
+    if (u < bounds[0]) bounds[0] = u;
+    if (u > bounds[1]) bounds[1] = u;
+    if (v < bounds[2]) bounds[2] = v;
+    if (v > bounds[3]) bounds[3] = v;
+  }
+  return bounds[0] <= bounds[1] && bounds[2] <= bounds[3];
+}
+
+export function computeReflectionScissorRect(
+  discs: readonly ReflectionDisc[],
+  waterY: number,
+  reflectionCamera: THREE.PerspectiveCamera,
+  rtWidth: number,
+  rtHeight: number,
+  uvPad: number,
+  out: ReflectionScissorRect
+): boolean {
+  const bounds: [number, number, number, number] = [Infinity, -Infinity, Infinity, -Infinity];
+  const nearZ = -Math.max(0.05, reflectionCamera.near);
+  let any = false;
+  for (let i = 0; i < discs.length; i++) {
+    if (
+      projectDiscToUvBounds(
+        discs[i],
+        waterY,
+        nearZ,
+        reflectionCamera.matrixWorldInverse,
+        reflectionCamera.projectionMatrix,
+        bounds
+      )
+    ) {
+      any = true;
+    }
+  }
+  if (!any) {
+    out.x = 0;
+    out.y = 0;
+    out.width = 0;
+    out.height = 0;
+    return false;
+  }
+  const u0 = Math.max(0, bounds[0] - uvPad);
+  const u1 = Math.min(1, bounds[1] + uvPad);
+  const v0 = Math.max(0, bounds[2] - uvPad);
+  const v1 = Math.min(1, bounds[3] + uvPad);
+  const x = Math.floor(u0 * rtWidth);
+  const y = Math.floor(v0 * rtHeight);
+  const width = Math.min(rtWidth - x, Math.ceil(u1 * rtWidth) - x);
+  const height = Math.min(rtHeight - y, Math.ceil(v1 * rtHeight) - y);
+  out.x = x;
+  out.y = y;
+  out.width = Math.max(0, width);
+  out.height = Math.max(0, height);
+  return out.width > 0 && out.height > 0;
+}
+
+export function computeVisibleWaterEdgeDist(
+  target: ReflectionCandidate,
+  frustum: THREE.Frustum,
+  camX: number,
+  camZ: number,
+  scratch: THREE.Vector3
+): number {
+  const horizon = target.horizon ?? Infinity;
+  if (!target.footprint) {
+    return Math.max(0, Math.hypot(camX - target.centerX, camZ - target.centerZ) - target.radius);
+  }
+  let best = Infinity;
+  for (let i = 0; i < target.footprint.length; i++) {
+    const disc = target.footprint[i];
+    const dist = Math.max(0, Math.hypot(camX - disc.centerX, camZ - disc.centerZ) - disc.radius);
+    if (dist >= horizon) continue;
+    if (!isHorizontalDiscInFrustum(frustum, disc.centerX, target.waterY, disc.centerZ, disc.radius, scratch)) {
+      continue;
+    }
+    if (dist < best) best = dist;
+  }
+  return best;
+}
+
 export interface SharedWaterReflectionController {
   readonly texture: THREE.Texture;
   readonly texelSize: THREE.Vector2;
@@ -126,7 +267,8 @@ export interface SharedWaterReflectionController {
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
     mainCamera: THREE.PerspectiveCamera,
-    enabled: boolean
+    enabled: boolean,
+    onBeforeRender?: (scope: ReflectionPassScope) => (() => void) | void
   ) => boolean;
   dispose: () => void;
 }
@@ -157,6 +299,8 @@ export function createSharedWaterReflectionController(
   const targets: ReflectiveWaterTarget[] = [];
   const candidateScratch: Array<ReflectionCandidate & { ref: ReflectiveWaterTarget }> = [];
   const hiddenDuringPass: THREE.Mesh[] = [];
+  const visibleDiscsScratch: ReflectionDisc[] = [];
+  const scissorRectScratch: ReflectionScissorRect = { x: 0, y: 0, width: rtWidth, height: rtHeight };
 
   // Pre-allocated scratch math objects (zero per-frame allocations)
   const reflectionCamera = new THREE.PerspectiveCamera();
@@ -212,7 +356,8 @@ export function createSharedWaterReflectionController(
       renderer: THREE.WebGLRenderer,
       scene: THREE.Scene,
       mainCamera: THREE.PerspectiveCamera,
-      enabled: boolean
+      enabled: boolean,
+      onBeforeRender?: (scope: ReflectionPassScope) => (() => void) | void
     ) => {
       if (!enabled || targets.length === 0) {
         clearAllReflectionFlags();
@@ -228,7 +373,6 @@ export function createSharedWaterReflectionController(
         mainCamera.reversedDepth
       );
 
-      // Sync reusable candidate view without allocations
       candidateScratch.length = targets.length;
       for (let i = 0; i < targets.length; i++) {
         const t = targets[i];
@@ -290,11 +434,40 @@ export function createSharedWaterReflectionController(
       activeTargetId = winner.id;
       mainCamera.getWorldDirection(camForward);
 
-      // Mirror camera across horizontal water plane y = waterY while keeping right-handed basis
+      visibleDiscsScratch.length = 0;
+      let minVisibleEdgeDist = Infinity;
+      let maxHorizon = 0;
+      for (let i = 0; i < candidateScratch.length; i++) {
+        const c = candidateScratch[i];
+        if (!c.visible || Math.abs(c.waterY - waterY) > SAME_ELEVATION_EPS) continue;
+        const horizon = c.horizon ?? mainCamera.far;
+        if (horizon > maxHorizon) maxHorizon = horizon;
+        if (c.footprint) {
+          for (let j = 0; j < c.footprint.length; j++) {
+            const d = c.footprint[j];
+            const edge = Math.max(0, Math.hypot(camWorldPos.x - d.centerX, camWorldPos.z - d.centerZ) - d.radius);
+            if (edge >= horizon) continue;
+            if (!isHorizontalDiscInFrustum(mainFrustum, d.centerX, waterY, d.centerZ, d.radius, discCenter)) continue;
+            visibleDiscsScratch.push(d);
+            if (edge < minVisibleEdgeDist) minVisibleEdgeDist = edge;
+          }
+        } else {
+          const edge = Math.max(0, Math.hypot(camWorldPos.x - c.centerX, camWorldPos.z - c.centerZ) - c.radius);
+          if (edge < horizon && isHorizontalDiscInFrustum(mainFrustum, c.centerX, waterY, c.centerZ, c.radius, discCenter)) {
+            visibleDiscsScratch.push(c);
+            if (edge < minVisibleEdgeDist) minVisibleEdgeDist = edge;
+          }
+        }
+      }
+      if (!Number.isFinite(minVisibleEdgeDist)) minVisibleEdgeDist = 0;
+      const effectiveFar = maxHorizon > 0 && Number.isFinite(maxHorizon)
+        ? Math.min(mainCamera.far, maxHorizon + 32)
+        : mainCamera.far;
+
       reflectionCamera.fov = mainCamera.fov;
       reflectionCamera.aspect = mainCamera.aspect;
       reflectionCamera.near = mainCamera.near;
-      reflectionCamera.far = mainCamera.far;
+      reflectionCamera.far = effectiveFar;
       reflectionCamera.position.set(
         camWorldPos.x,
         2 * waterY - camWorldPos.y,
@@ -314,7 +487,22 @@ export function createSharedWaterReflectionController(
       sharedMatrix.multiply(reflectionCamera.projectionMatrix);
       sharedMatrix.multiply(reflectionCamera.matrixWorldInverse);
 
-      // Eric Lengyel oblique near-plane clipping prevents underwater terrain from leaking into mirror
+      const uvPad = Math.min(0.20, 0.16 / (0.35 + minVisibleEdgeDist * 0.015) + 0.02);
+      const hasScissor = computeReflectionScissorRect(
+        visibleDiscsScratch,
+        waterY,
+        reflectionCamera,
+        rtWidth,
+        rtHeight,
+        uvPad,
+        scissorRectScratch
+      );
+      if (!hasScissor) {
+        clearAllReflectionFlags();
+        activeTargetId = null;
+        return false;
+      }
+
       worldPlane.setComponents(0, 1, 0, -(waterY - 0.03));
       viewPlane.copy(worldPlane).applyMatrix4(reflectionCamera.matrixWorldInverse);
       clipVec.set(viewPlane.normal.x, viewPlane.normal.y, viewPlane.normal.z, viewPlane.constant);
@@ -336,7 +524,6 @@ export function createSharedWaterReflectionController(
         }
       }
 
-      // Hide all registered standing-water meshes sharing this elevation during the reflection render
       hiddenDuringPass.length = 0;
       for (let i = 0; i < targets.length; i++) {
         const t = targets[i];
@@ -357,19 +544,40 @@ export function createSharedWaterReflectionController(
       renderer.shadowMap.autoUpdate = false;
       renderer.xr.enabled = false;
 
-      renderer.setRenderTarget(reflectionRT);
-      renderer.state.buffers.depth.setMask(true);
-      renderer.clear();
-      renderer.render(scene, reflectionCamera);
+      reflectionRT.scissor.set(
+        scissorRectScratch.x,
+        scissorRectScratch.y,
+        scissorRectScratch.width,
+        scissorRectScratch.height
+      );
+      reflectionRT.scissorTest =
+        scissorRectScratch.x > 0 ||
+        scissorRectScratch.y > 0 ||
+        scissorRectScratch.width < rtWidth ||
+        scissorRectScratch.height < rtHeight;
 
-      renderer.setRenderTarget(prevRenderTarget);
-      renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
-      renderer.xr.enabled = prevXrEnabled;
+      const restoreHook = onBeforeRender?.({
+        edgeDist: minVisibleEdgeDist,
+        waterY,
+        horizon: effectiveFar,
+      });
 
-      for (let i = 0; i < hiddenDuringPass.length; i++) {
-        hiddenDuringPass[i].visible = true;
+      try {
+        renderer.setRenderTarget(reflectionRT);
+        renderer.state.buffers.depth.setMask(true);
+        if (!renderer.autoClear) renderer.clear();
+        renderer.render(scene, reflectionCamera);
+      } finally {
+        restoreHook?.();
+        renderer.setRenderTarget(prevRenderTarget);
+        renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
+        renderer.xr.enabled = prevXrEnabled;
+
+        for (let i = 0; i < hiddenDuringPass.length; i++) {
+          hiddenDuringPass[i].visible = true;
+        }
+        hiddenDuringPass.length = 0;
       }
-      hiddenDuringPass.length = 0;
 
       for (let i = 0; i < targets.length; i++) {
         const t = targets[i];

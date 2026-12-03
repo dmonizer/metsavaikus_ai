@@ -21,6 +21,7 @@ export interface MushroomSystem {
     mushroomDist: number,
     frustumPlanes?: Float32Array
   ) => void;
+  beginReflectionPass: (edgeDist: number) => () => void;
   clear: () => void;
 }
 
@@ -29,6 +30,15 @@ export function createMushroomSystem(ctx: PropBuildContext): MushroomSystem {
   const mushroomIndex = new PointSpatialIndex<InteractiveEntry>();
   const nearbyMushrooms: InteractiveEntry[] = [];
   const visibleMushrooms: InteractiveEntry[] = [];
+  let lastMushroomDist = 0;
+  let hiddenForReflection = false;
+  const restoreReflectionMushrooms = () => {
+    if (!hiddenForReflection) return;
+    hiddenForReflection = false;
+    for (let i = 0; i < visibleMushrooms.length; i++) {
+      visibleMushrooms[i].mesh.visible = true;
+    }
+  };
 
   const materials = createMushroomMaterialPalette(ctx);
   const geometries = createMushroomSpeciesGeometries(ctx);
@@ -74,6 +84,7 @@ export function createMushroomSystem(ctx: PropBuildContext): MushroomSystem {
       return entry.species;
     },
     updateVisibility: (camX, camZ, mushroomDist, frustumPlanes) => {
+      lastMushroomDist = mushroomDist;
       const maxMushSq = mushroomDist * mushroomDist;
       const mushFadeStart = Math.max(8, mushroomDist - 10);
       const mushFadeStartSq = mushFadeStart * mushFadeStart;
@@ -111,6 +122,16 @@ export function createMushroomSystem(ctx: PropBuildContext): MushroomSystem {
           }
         }
       }
+    },
+    beginReflectionPass: (edgeDist) => {
+      if (visibleMushrooms.length === 0 || edgeDist <= lastMushroomDist + 2) {
+        return restoreReflectionMushrooms;
+      }
+      hiddenForReflection = true;
+      for (let i = 0; i < visibleMushrooms.length; i++) {
+        visibleMushrooms[i].mesh.visible = false;
+      }
+      return restoreReflectionMushrooms;
     },
     clear: () => {
       mushroomIndex.clear();

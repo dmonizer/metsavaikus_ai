@@ -8,7 +8,13 @@ export function renderWorldFrame(runtime: WorldRuntime, frame: WorldFrame): void
   frame.probe?.beginRender(frame.now);
   frame.shadowUpdateRequested = frame.captureFrame && runtime.renderer.shadowMap.needsUpdate;
   frame.tr0 = performance.now();
-  frame.reflected = runtime.propsCtx?.renderWaterReflection(runtime.renderer, runtime.scene, runtime.camera, runtime.debugCtrl.perfReflectionsEnabled) ?? false;
+  frame.reflected = runtime.propsCtx?.renderWaterReflection(
+    runtime.renderer,
+    runtime.scene,
+    runtime.camera,
+    runtime.debugCtrl.perfReflectionsEnabled,
+    runtime.vegetation ? (scope) => runtime.vegetation!.beginReflectionPass(scope.edgeDist) : undefined
+  ) ?? false;
   frame.reflectionEnd = frame.captureFrame ? performance.now() : 0;
   frame.probe?.beginMainRender(frame.reflected);
   frame.mainRenderStart = frame.probe ? performance.now() : frame.reflectionEnd;

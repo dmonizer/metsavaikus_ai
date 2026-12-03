@@ -12,6 +12,7 @@ import type {
   StreamBoulderInstanceSpec,
 } from '../streamBoulderPromotion';
 import type { StreamObstacleRegistry } from '../waterFlow';
+import type { ReflectionPassScope } from '../waterReflection';
 import type { SoundEngine } from '../soundEngine';
 import type { BoxCollider } from '../spatialPhysics';
 import type { SkyFrameState } from '../weatherAndSky';
@@ -258,7 +259,8 @@ export interface WorldPropsContext {
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
-    enabled: boolean
+    enabled: boolean,
+    onBeforeRender?: (scope: ReflectionPassScope) => (() => void) | void
   ) => boolean;
   spawnMushroomAt: (
     x: number,

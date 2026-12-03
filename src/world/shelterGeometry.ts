@@ -200,8 +200,7 @@ export function excludeShelterVegetation(
   material.onBeforeCompile = function (shader, renderer) {
     original.call(this, shader, renderer);
     Object.assign(shader.uniforms, shelters.uniforms);
-    shader.vertexShader =
-      shelterShader + '\nvarying float vShelterExcluded;\n' + shader.vertexShader;
+    shader.vertexShader = shelterShader + '\n' + shader.vertexShader;
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
       `
@@ -210,15 +209,17 @@ export function excludeShelterVegetation(
       #ifdef USE_INSTANCING
         plantOrigin = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
       #endif
-      vShelterExcluded = shelterContains(plantOrigin, ${PLANT_MARGIN.toFixed(1)}, false) ? 1.0 : 0.0;
+      bool shelterCulled = shelterContains(plantOrigin, ${PLANT_MARGIN.toFixed(1)}, false);
     `
     );
-    shader.fragmentShader = 'varying float vShelterExcluded;\n' + shader.fragmentShader;
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <clipping_planes_fragment>',
-      '#include <clipping_planes_fragment>\nif (vShelterExcluded > 0.5) discard;'
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+      if (shelterCulled) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      }`
     );
   };
-  material.customProgramCacheKey = () => cacheKey + '_shelter_exclusion_v2';
+  material.customProgramCacheKey = () => cacheKey + '_shelter_exclusion_v3';
   material.needsUpdate = true;
 }

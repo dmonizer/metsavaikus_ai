@@ -8,6 +8,19 @@ import { buildVegetationLayers } from './foliageFactory/instancedLayers';
 import { LayerResources } from './foliageFactory/layerResources';
 import type { WorldTextures } from './proceduralTextures';
 import { indexTreeGeometry } from './indexTreeGeometry';
+import {
+  buildBilberrySubShrubGeo,
+  buildFallenLogGeo,
+  buildGrassTuftGeo,
+  buildHazelBushGeometries,
+  buildJuniperBushGeo,
+  buildMossCarpetGeo,
+  buildMossHummockGeo,
+  buildOpaqueReedClumpGeo,
+  buildPhotoFernRosetteGeo,
+  buildShortGrassGeo,
+  buildTallUndergrowthGeo,
+} from './vegetation/understoryGeometry';
 
 test('every tree LOD expands to exactly the original triangle attributes and groups', () => {
   for (const build of [buildBirchGeometries, buildPineGeometries, buildSpruceGeometries,
@@ -69,8 +82,63 @@ test('the production vegetation layers upload indexed geometry for every tree LO
         assert.ok(index && attributes.position.count < index.count, species + ' ' + part);
       }
     }
+    const understoryMeshes = [
+      ['hazel.stems', layers.hazel.stems],
+      ['hazel.leaves', layers.hazel.leaves],
+      ['juniper', layers.juniper],
+      ['deadfall', layers.deadfall],
+      ['grass.blade', layers.grass.blade],
+      ['grass.short', layers.grass.short],
+      ['grass.moss', layers.grass.moss],
+      ['grass.tall', layers.grass.tall],
+      ['fern', layers.fern],
+      ['shrub', layers.shrub],
+      ['mossHummock', layers.mossHummock],
+      ['reed', layers.reed],
+    ] as const;
+    for (const [label, mesh] of understoryMeshes) {
+      const { index, attributes } = mesh.geometry;
+      assert.ok(index && attributes.position.count < index.count, label);
+    }
   } finally {
     resources.dispose();
     texture.dispose();
+  }
+});
+
+test('every understory and boulder geometry expands to exact original attributes after indexing', () => {
+  const hazel = buildHazelBushGeometries();
+  const entries: Array<[string, BufferGeometry]> = [
+    ['hazel.stems', hazel.stems],
+    ['hazel.leaves', hazel.leaves],
+    ['juniper', buildJuniperBushGeo()],
+    ['deadfall', buildFallenLogGeo()],
+    ['grass.blade', buildGrassTuftGeo()],
+    ['grass.short', buildShortGrassGeo()],
+    ['grass.moss', buildMossCarpetGeo()],
+    ['grass.tall', buildTallUndergrowthGeo()],
+    ['fern', buildPhotoFernRosetteGeo()],
+    ['shrub', buildBilberrySubShrubGeo()],
+    ['mossHummock', buildMossHummockGeo()],
+    ['reed', buildOpaqueReedClumpGeo()],
+  ];
+  for (const [label, geometry] of entries) {
+    const original = geometry.clone();
+    indexTreeGeometry(geometry);
+    assert.ok(geometry.index, label);
+    assert.ok(geometry.attributes.position.count < original.attributes.position.count, label);
+    assert.equal(geometry.index.count, original.attributes.position.count, label);
+    const expanded = geometry.toNonIndexed();
+    for (const [name, attribute] of Object.entries(original.attributes)) {
+      const actual = expanded.getAttribute(name);
+      assert.deepEqual(
+        Buffer.from(actual.array.buffer, actual.array.byteOffset, actual.array.byteLength),
+        Buffer.from(attribute.array.buffer, attribute.array.byteOffset, attribute.array.byteLength),
+        label + ' ' + name
+      );
+    }
+    geometry.dispose();
+    original.dispose();
+    expanded.dispose();
   }
 });
