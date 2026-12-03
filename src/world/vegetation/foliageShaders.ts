@@ -43,18 +43,36 @@ function buildDistFadeFragSnippet(hasFade: boolean, hasLodIn: boolean): string {
 `;
 }
 
-const ZERO_INTENSITY_DIR_SHADOW_CHUNK = THREE.ShaderChunk.lights_fragment_begin.replace(
+const FAST_DIR_SHADOW_LIGHTS_CHUNK = THREE.ShaderChunk.lights_fragment_begin.replace(
   'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ],',
-  'directLight.color *= ( directLight.visible && receiveShadow && directionalLightShadow.shadowIntensity > 0.001 ) ? getShadow( directionalShadowMap[ i ],'
+  'directLight.color *= ( directLight.visible && receiveShadow && directionalLightShadow.shadowIntensity > 0.001 && dot( geometryNormal, directLight.direction ) > 0.0 ) ? getShadow( directionalShadowMap[ i ],'
+);
+
+const FAST_VOGEL_PCF_TARGET = `float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;\n\t\t\t\tshadow = (\n\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 0, 5, phi ) * radius, shadowCoord.z ) ) +\n\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 1, 5, phi ) * radius, shadowCoord.z ) ) +\n\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 2, 5, phi ) * radius, shadowCoord.z ) ) +\n\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 3, 5, phi ) * radius, shadowCoord.z ) ) +\n\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 4, 5, phi ) * radius, shadowCoord.z ) )\n\t\t\t\t) * 0.2;`;
+
+const FAST_VOGEL_PCF_REPLACEMENT = `float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;
+\t\t\t\tfloat vc = cos( phi );
+\t\t\t\tfloat vs = sin( phi );
+\t\t\t\tmat2 vRot = mat2( vc, vs, -vs, vc );
+\t\t\t\tshadow = (
+\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + ( vRot * vec2( 0.3162278, 0.0 ) ) * radius, shadowCoord.z ) ) +
+\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + ( vRot * vec2( -0.4038736, 0.3699813 ) ) * radius, shadowCoord.z ) ) +
+\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + ( vRot * vec2( 0.0618193, -0.7043993 ) ) * radius, shadowCoord.z ) ) +
+\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + ( vRot * vec2( 0.5090565, 0.6639740 ) ) * radius, shadowCoord.z ) ) +
+\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + ( vRot * vec2( -0.9341812, -0.1652435 ) ) * radius, shadowCoord.z ) )
+\t\t\t\t) * 0.2;`;
+
+const FAST_SHADOWMAP_PARS_CHUNK = THREE.ShaderChunk.shadowmap_pars_fragment.replace(
+  FAST_VOGEL_PCF_TARGET,
+  FAST_VOGEL_PCF_REPLACEMENT
 );
 
 export function patchZeroIntensityShadowSkip(
   shader: THREE.WebGLProgramParametersWithUniforms
 ): void {
-  shader.fragmentShader = shader.fragmentShader.replace(
-    '#include <lights_fragment_begin>',
-    ZERO_INTENSITY_DIR_SHADOW_CHUNK
-  );
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <shadowmap_pars_fragment>', FAST_SHADOWMAP_PARS_CHUNK)
+    .replace('#include <lights_fragment_begin>', FAST_DIR_SHADOW_LIGHTS_CHUNK);
 }
 
 export function addDistanceFade(

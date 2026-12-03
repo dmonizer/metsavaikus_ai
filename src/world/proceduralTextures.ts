@@ -100,6 +100,15 @@ export async function createWorldTextures(maxAnisotropy: number): Promise<WorldT
       imgMeadowGrass,
       imgForestFloor,
     });
+    const cardAniso = Math.min(2, scope.aniso);
+    foliageCards.birchLeafCard.anisotropy = cardAniso;
+    foliageCards.bushLeafCard.anisotropy = cardAniso;
+    foliageCards.pineNeedleCard.anisotropy = cardAniso;
+    foliageCards.spruceBoughCard.anisotropy = cardAniso;
+    foliageCards.fernFrondCard.anisotropy = cardAniso;
+    foliageCards.grassClumpCard.anisotropy = 1;
+    foliageCards.shortGrassCard.anisotropy = 1;
+    foliageCards.tallUndergrowthCard.anisotropy = 1;
 
     return {
       ...bark,
