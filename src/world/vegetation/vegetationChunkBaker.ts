@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import type { CircleCollider } from '../architectureAndProps';
 import { classifySpruceGrowthForm } from '../botanicalGeometry';
 import { computeOpennessFactor } from '../grassScatter';
@@ -21,65 +20,12 @@ import {
   smoothNoise,
 } from '../terrainMath';
 import {
-  BakedSlab,
-  ChunkBucketBaked,
-  DeadfallLogTarget,
-  EMPTY_SLAB,
-  InstanceRecord,
-  SubCellBaked,
-  hashChunkSeed,
-  seededRand,
-} from './vegetationTypes';
+  bakeVegetationCells,
+  type VegetationRecordBuckets,
+} from './vegetationCellBaking';
+import { ChunkBucketBaked, InstanceRecord, hashChunkSeed, seededRand } from './vegetationTypes';
 
-const _bakeDummy = new THREE.Object3D();
-
-export function bakeRecords(
-  records: InstanceRecord[],
-  centerYOffset: number,
-  boundRadius: number
-): BakedSlab {
-  const n = records.length;
-  if (n === 0) return EMPTY_SLAB;
-  const matrices = new Float32Array(n * 16);
-  const colors = new Float32Array(n * 3);
-  const bounds = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) {
-    const rec = records[i];
-    _bakeDummy.position.set(rec.x, rec.y, rec.z);
-    _bakeDummy.rotation.set(0, rec.rotY, 0);
-    _bakeDummy.scale.setScalar(rec.scale);
-    _bakeDummy.updateMatrix();
-    _bakeDummy.matrix.toArray(matrices, i * 16);
-    colors[i * 3] = rec.r;
-    colors[i * 3 + 1] = rec.g;
-    colors[i * 3 + 2] = rec.b;
-    const bOff = i * 4;
-    bounds[bOff] = rec.x;
-    bounds[bOff + 1] = rec.y + centerYOffset * rec.scale;
-    bounds[bOff + 2] = rec.z;
-    bounds[bOff + 3] = boundRadius * rec.scale;
-  }
-  return { count: n, matrices, colors, bounds };
-}
-
-export function partitionByQuadrant(
-  records: InstanceRecord[],
-  midX: number,
-  midZ: number
-): [InstanceRecord[], InstanceRecord[], InstanceRecord[], InstanceRecord[]] {
-  const q: [InstanceRecord[], InstanceRecord[], InstanceRecord[], InstanceRecord[]] = [
-    [],
-    [],
-    [],
-    [],
-  ];
-  for (let i = 0; i < records.length; i++) {
-    const rec = records[i];
-    const idx = (rec.z >= midZ ? 2 : 0) + (rec.x >= midX ? 1 : 0);
-    q[idx].push(rec);
-  }
-  return q;
-}
+export { bakeRecords, partitionByQuadrant } from './vegetationCellBaking';
 
 export function bakeVegetationChunk(
   vcx: number,
@@ -498,127 +444,36 @@ export function bakeVegetationChunk(
     if (s > 0.68) colliders.push({ x: bx, z: bz, r: s * (isOutcrop ? 0.86 : 0.78) });
   }
 
-  // Partition into 2x2 spatial sub-cells (24x24m quadrants) for hierarchical frustum culling
-  const qBirch = partitionByQuadrant(birch, centerX, centerZ);
-  const qPine = partitionByQuadrant(pine, centerX, centerZ);
-  const qBogPine = partitionByQuadrant(bogPine, centerX, centerZ);
-  const qSpruce = partitionByQuadrant(spruce, centerX, centerZ);
-  const qLoneSpruce = partitionByQuadrant(loneSpruce, centerX, centerZ);
-  const qSapling = partitionByQuadrant(sapling, centerX, centerZ);
-  const qHazel = partitionByQuadrant(hazelBush, centerX, centerZ);
-  const qJuniper = partitionByQuadrant(juniperBush, centerX, centerZ);
-  const qFern = partitionByQuadrant(fern, centerX, centerZ);
-  const qShrub = partitionByQuadrant(shrub, centerX, centerZ);
-  const qMoss = partitionByQuadrant(mossHummock, centerX, centerZ);
-  const qReed = partitionByQuadrant(reed, centerX, centerZ);
-  const qBoulder = partitionByQuadrant(boulder, centerX, centerZ);
-  const qBoulderOutcrop = partitionByQuadrant(boulderOutcrop, centerX, centerZ);
-  const qDeadfall: [InstanceRecord[], InstanceRecord[], InstanceRecord[], InstanceRecord[]] = [
-    [],
-    [],
-    [],
-    [],
-  ];
-  const qDeadfallIds: [string[], string[], string[], string[]] = [[], [], [], []];
-  for (let i = 0; i < deadfall.length; i++) {
-    const rec = deadfall[i];
-    const idx = (rec.z >= centerZ ? 2 : 0) + (rec.x >= centerX ? 1 : 0);
-    qDeadfall[idx].push(rec);
-    qDeadfallIds[idx].push(deadfallIds[i]);
-  }
-
-  const quarter = CHUNK_SIZE * 0.25;
-  const cells: SubCellBaked[] = [];
-  const deadfallLogs: DeadfallLogTarget[] = [];
-  for (let q = 0; q < 4; q++) {
-    const sBirch = bakeRecords(qBirch[q], 6.6, 8.4);
-    const sPine = bakeRecords(qPine[q], 8.0, 9.4);
-    const sBogPine = bakeRecords(qBogPine[q], 1.6, 2.5);
-    const sSpruce = bakeRecords(qSpruce[q], 7.2, 8.8);
-    const sLoneSpruce = bakeRecords(qLoneSpruce[q], 7.0, 9.4);
-    const sSapling = bakeRecords(qSapling[q], 1.3, 2.0);
-    const sHazel = bakeRecords(qHazel[q], 1.1, 1.9);
-    const sJuniper = bakeRecords(qJuniper[q], 0.9, 1.6);
-    const sFern = bakeRecords(qFern[q], 0.4, 1.2);
-    const sShrub = bakeRecords(qShrub[q], 0.35, 1.1);
-    const sMoss = bakeRecords(qMoss[q], 0.25, 1.2);
-    const sReed = bakeRecords(qReed[q], 0.7, 1.4);
-    const sBoulder = bakeRecords(qBoulder[q], 0.4, 1.8);
-    const sBoulderOutcrop = bakeRecords(qBoulderOutcrop[q], 0.35, 1.9);
-    const sDeadfall = bakeRecords(qDeadfall[q], 0.35, 2.2);
-
-    const totalInstances =
-      sBirch.count +
-      sPine.count +
-      sBogPine.count +
-      sSpruce.count +
-      sLoneSpruce.count +
-      sSapling.count +
-      sHazel.count +
-      sJuniper.count +
-      sFern.count +
-      sShrub.count +
-      sMoss.count +
-      sReed.count +
-      sBoulder.count +
-      sBoulderOutcrop.count +
-      sDeadfall.count;
-    if (totalInstances === 0) continue;
-
-    const cellIdx = cells.length;
-    for (let di = 0; di < qDeadfall[q].length; di++) {
-      const rec = qDeadfall[q][di];
-      const id = qDeadfallIds[q][di];
-      deadfallLogs.push({
-        id,
-        vcx,
-        vcz,
-        cellIdx,
-        slabIdx: di,
-        x: rec.x,
-        y: rec.y,
-        z: rec.z,
-        scale: rec.scale,
-        rotY: rec.rotY,
-        kicksRemaining: deadfallKicksRemaining.get(id) ?? 2,
-        broken: false,
-      });
-    }
-
-    const qx = minX + ((q & 1) ? quarter * 3 : quarter);
-    const qz = minZ + ((q & 2) ? quarter * 3 : quarter);
-    const baseH = getTerrainHeight(qx, qz);
-    const hasTallTrees = sBirch.count + sPine.count + sSpruce.count + sLoneSpruce.count > 0;
-    const cy = baseH + (hasTallTrees ? 7.5 : 1.5);
-    const r = hasTallTrees ? 22.5 : 18.5;
-
-    cells.push({
-      cx: qx,
-      cy,
-      cz: qz,
-      r,
-      birch: sBirch,
-      pine: sPine,
-      bogPine: sBogPine,
-      spruce: sSpruce,
-      loneSpruce: sLoneSpruce,
-      sapling: sSapling,
-      hazelBush: sHazel,
-      juniperBush: sJuniper,
-      fern: sFern,
-      shrub: sShrub,
-      mossHummock: sMoss,
-      reed: sReed,
-      boulder: sBoulder,
-      boulderOutcrop: sBoulderOutcrop,
-      deadfall: sDeadfall,
-      totalInstances,
-    });
-  }
+  const recordBuckets: VegetationRecordBuckets = {
+    birch,
+    pine,
+    bogPine,
+    spruce,
+    loneSpruce,
+    sapling,
+    hazelBush,
+    juniperBush,
+    fern,
+    shrub,
+    mossHummock,
+    reed,
+    boulder,
+    boulderOutcrop,
+    deadfall,
+  };
+  const layout = bakeVegetationCells(recordBuckets, deadfallIds, {
+    vcx,
+    vcz,
+    minX,
+    minZ,
+    centerX,
+    centerZ,
+    deadfallKicksRemaining,
+  });
 
   return {
-    cells,
+    cells: layout.cells,
     colliders,
-    deadfallLogs,
+    deadfallLogs: layout.deadfallLogs,
   };
 }
