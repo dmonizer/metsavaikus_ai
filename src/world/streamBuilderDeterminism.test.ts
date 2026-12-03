@@ -103,9 +103,9 @@ function digestStreamSystem(seed: number): StreamSystemDigest {
   };
 }
 
-test('stream water and caustic GLSL stay byte-identical to the pre-split shader sources', () => {
+test('stream water and caustic GLSL stay locked to the current shader sources', () => {
   assert.equal(sha256(STREAM_VERTEX), '7e898d38d579f663274cb5ce8b458332fe7fae70197a6bd9d961f12e680794be');
-  assert.equal(sha256(STREAM_FRAGMENT), '984c71504a9f607a07b426a7765580b0426fcf7dfed3034a75d59c512956a897');
+  assert.equal(sha256(STREAM_FRAGMENT), '21d5284a4d0b777dba4bba1dbfa4f9af381c382937247a2803d36d3eab48a34e');
 
   const bed = patchedBedShaders();
   assert.equal(sha256(bed.vertex), '0b73b1bb647e85ce893a586a8d995ce19e39472a78e855f0377d823000e11d8f');

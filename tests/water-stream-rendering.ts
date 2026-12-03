@@ -364,8 +364,33 @@ async function verify(): Promise<void> {
     `Expected promoted stream cobble Mesh to render visibly while held, got rgbSum=${heldSum}`
   );
 
+  const flatStream = bp.streams.find((s) => s.regime === 'flat');
+  assert(Boolean(flatStream), 'Expected a flat-regime brook on seed 2026');
+  const flatPt = flatStream!.points[Math.floor(flatStream!.points.length * 0.45)];
+  const flatWaterMesh = freshwater.meshes.find((m) => m.name === flatStream!.name)!;
+  const flatCam = new THREE.PerspectiveCamera(55, 1, 0.1, 80);
+  flatCam.position.set(flatPt.x, flatPt.waterY + 1.8, flatPt.z + 1.5);
+  flatCam.lookAt(flatPt.x, flatPt.waterY, flatPt.z);
+  flatCam.updateMatrixWorld();
+  freshwater.updateUniforms(10.0, skyMidday, 'clear');
+  renderer.setRenderTarget(viewRT);
+  renderer.render(scene, flatCam);
+  renderer.readRenderTargetPixels(viewRT, 0, 0, 128, 128, rgba);
+  const flatWithWater = rgba.slice();
+  flatWaterMesh.visible = false;
+  renderer.render(scene, flatCam);
+  renderer.readRenderTargetPixels(viewRT, 0, 0, 128, 128, rgba);
+  flatWaterMesh.visible = true;
+  renderer.setRenderTarget(null);
+  const flatWithoutWater = rgba.slice();
+  const flatWaterDiff = diffRgb(flatWithWater, flatWithoutWater);
+  assert(
+    flatWaterDiff > 12000,
+    `Expected flat brook water surface to be clearly visible over streambed, diff=${flatWaterDiff}`
+  );
+
   lines.push(
-    `stream-render: daySum=${sumRgb(dayClear)} nightSum=${sumRgb(nightClear)} flowMotionDiff=${flowMotionDiff} avgNeighborDelta=${avgNeighborDelta.toFixed(2)} shelterRainDiff=${rainShelterDiff} clippedSum=${clippedSum} heldSum=${heldSum} nearbyBoulders=${nearbyObs.length}`
+    `stream-render: daySum=${sumRgb(dayClear)} nightSum=${sumRgb(nightClear)} flowMotionDiff=${flowMotionDiff} avgNeighborDelta=${avgNeighborDelta.toFixed(2)} shelterRainDiff=${rainShelterDiff} flatWaterDiff=${flatWaterDiff} clippedSum=${clippedSum} heldSum=${heldSum} nearbyBoulders=${nearbyObs.length}`
   );
 
   viewRT.dispose();

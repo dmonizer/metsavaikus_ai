@@ -240,7 +240,7 @@ void main() {
 
   vec3 V = normalize(cameraPosition - vWorldPos);
   float NoV = max(dot(N, V), 0.03);
-  float fresnel = clamp(0.045 + 0.955 * pow(1.0 - NoV, 3.8), 0.0, 0.90) * mix(0.45, 1.0, shoreSoft);
+  float fresnel = clamp(0.08 + 0.92 * pow(1.0 - NoV, 3.3), 0.0, 0.90) * mix(0.45, 1.0, shoreSoft);
 
   // Physically grounded clear shallow woodland brook tint (keeps submerged pebbles visible!)
   float depthT = clamp(vWaterDepth / 0.24, 0.0, 1.0);
@@ -293,16 +293,15 @@ void main() {
   float dayLight = clamp(L.y * 2.1 + 0.22, 0.08, 1.0);
   vec3 foamColor = mix(uSkyHorizon * 1.08, vec3(0.93, 0.96, 0.97) * uSunColor, 0.58) * (0.82 * dayLight + 0.16);
 
-  vec3 col = mix(waterBody, skyRefl, fresnel * 0.72) + sunSpec;
+  vec3 col = mix(waterBody * (0.76 * dayLight + 0.24), skyRefl, fresnel * 0.78) + sunSpec;
   col = mix(col, foamColor, totalFoam);
 
   float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
   col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
-  // Translucent shallow water so submerged pebbles, cobbles, sand, and twigs show clearly through!
-  float clarityAlpha = mix(0.14, 0.34, depthT) + steepT * 0.09;
+  float clarityAlpha = mix(0.25, 0.46, depthT) + steepT * 0.08;
   float horizonVis = 1.0 - smoothstep(uHorizonFadeStart, max(uHorizonFadeStart + 1.0, uHorizonFadeEnd), horizDist);
-  float alpha = edgeMask * clamp(clarityAlpha + fresnel * 0.48 + totalFoam * 0.64, 0.0, 0.94);
+  float alpha = edgeMask * clamp(clarityAlpha + fresnel * 0.55 + totalFoam * 0.60, 0.0, 0.95);
   alpha *= vMouthFade * horizonVis;
 
   gl_FragColor = vec4(col, alpha);
