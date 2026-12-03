@@ -279,12 +279,16 @@ void main() {
     reflCol = mix(skyFallback, planarCol, validMask);
   }
 
-  // Preset-driven depth absorption (humic bog vs clear lake vs shallow muddy puddle)
+  float skyLuma = dot(uSkyHorizon, vec3(0.28, 0.54, 0.18));
+  float sunLift = smoothstep(-0.10, 0.32, uSunDir.y);
+  float nightRainDim = mix(1.0, 0.72, clamp(uRainIntensity, 0.0, 1.0) * (1.0 - sunLift));
+  float waterLight = clamp(skyLuma * 1.95 + sunLift * 0.42, 0.008, 1.0) * nightRainDim;
+
   float shallowMix = smoothstep(0.015, max(0.03, uShallowDepthM), depth);
   float deepMix = smoothstep(max(0.04, uShallowDepthM * 0.9), max(0.1, uDeepDepthM), depth);
   vec3 waterBody = mix(uShallowColor, uMidColor, shallowMix);
   waterBody = mix(waterBody, uDeepColor, deepMix);
-  waterBody += uSkyHorizon * (0.008 * (1.0 - deepMix * 0.72));
+  waterBody = waterBody * waterLight + uSkyHorizon * (0.008 * (1.0 - deepMix * 0.72));
 
   float liveRingCrest = clamp(simH.r * 16.0, -0.35, 0.55) * simFade;
   float liveSlopeMag = clamp(length(simGrad), 0.0, 1.2);
@@ -318,9 +322,8 @@ void main() {
   float liveWakeFoam = simF.a * simFade * (0.45 + 0.55 * fn2) * 0.55
     + smoothstep(0.012, 0.065, simH.r * simFade) * (0.45 + 0.55 * fn2) * 0.36;
 
-  float skyLuma = dot(uSkyHorizon, vec3(0.28, 0.54, 0.18));
-  float foamLight = clamp(max(uSunDir.y * 1.65 + 0.14, skyLuma * 1.55), 0.07, 1.0);
-  vec3 foamCol = mix(uFoamTint * foamLight, uSkyHorizon * 0.92, 0.45);
+  float foamLight = clamp(skyLuma * 0.85 + sunLift * 0.65, 0.005, 1.0) * nightRainDim;
+  vec3 foamCol = mix(uFoamTint * foamLight, uSkyHorizon * mix(0.42, 0.92, sunLift), 0.45);
   col = mix(col, foamCol, clamp(calmMeniscus + crestFoam + shoreFoam + liveWakeFoam, 0.0, 0.52));
 
   // Exponential distance fog matching Three.js FogExp2

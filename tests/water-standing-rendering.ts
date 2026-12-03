@@ -308,7 +308,6 @@ async function verify(): Promise<void> {
     `Expected smooth organic shoreline feathering pixels, got ${translucentShoreCount}`
   );
 
-  // Night storm check: foam & waves at night must remain dark moonlit slate (NEVER glowing white dots!)
   const nightStormSky: SkyFrameState = {
     timeLabel: '01:00',
     weatherLabel: 'storm',
@@ -324,7 +323,11 @@ async function verify(): Promise<void> {
   };
   sharedScene.background = new THREE.Color(0x090f16);
   lakeLandmark.visible = false;
-  for (let i = 0; i < 25; i++) lakeBundle.updateEnvironment(7.0 + i * 0.04, nightStormSky, 'storm');
+  for (let i = 0; i < 25; i++) {
+    lakeBundle.updateEnvironment(7.0 + i * 0.04, nightStormSky, 'storm');
+    bogBundle.updateEnvironment(7.0 + i * 0.04, nightStormSky, 'storm');
+  }
+  reflection.render(renderer, sharedScene, lakeCam, false);
   reflection.render(renderer, sharedScene, lakeCam, true);
   const nightStormRgba = renderView(sharedScene, lakeCam);
   let maxNightChannel = 0;
@@ -332,14 +335,87 @@ async function verify(): Promise<void> {
     maxNightChannel = Math.max(maxNightChannel, nightStormRgba[i], nightStormRgba[i + 1], nightStormRgba[i + 2]);
   }
   assert(
-    maxNightChannel < 110,
-    `Expected dark moonlit night-storm water with no glowing white foam dots, got maxChannel=${maxNightChannel}`
+    maxNightChannel < 12,
+    `Expected dark moonlit night-storm water with no glowing foam or body, got maxChannel=${maxNightChannel}`
+  );
+
+  const nightClearSky: SkyFrameState = {
+    timeLabel: '01:00',
+    weatherLabel: 'clear',
+    lightningStrength: 0,
+    windStrength: 0.18,
+    sunDir: new THREE.Vector3(0.2, -0.45, 0.3).normalize(),
+    sunColor: new THREE.Color(0x182230),
+    skyTopColor: new THREE.Color(0x050912),
+    skyHorizonColor: new THREE.Color(0x111a26),
+    dayFactor: 0,
+    goldenFactor: 0,
+    fogDensity: 0.006,
+  };
+  sim.reset();
+  sim.step(13.0, 0.0, 1 / 60);
+  for (let i = 0; i < 25; i++) {
+    lakeBundle.updateEnvironment(8.0 + i * 0.04, nightClearSky, 'clear');
+    bogBundle.updateEnvironment(8.0 + i * 0.04, nightClearSky, 'clear');
+  }
+  reflection.render(renderer, sharedScene, shoreCam, false);
+  reflection.render(renderer, sharedScene, shoreCam, true);
+  const nightClearBankRgba = renderView(sharedScene, shoreCam);
+  let maxNightClearBank = 0;
+  for (let i = 0; i < nightClearBankRgba.length; i += 4) {
+    maxNightClearBank = Math.max(
+      maxNightClearBank,
+      nightClearBankRgba[i],
+      nightClearBankRgba[i + 1],
+      nightClearBankRgba[i + 2]
+    );
+  }
+  assert(
+    maxNightClearBank < 10,
+    `Expected dark shallow lake water near bank at clear night, got maxChannel=${maxNightClearBank}`
+  );
+
+  const nightRainSky: SkyFrameState = {
+    timeLabel: '01:00',
+    weatherLabel: 'rain',
+    lightningStrength: 0,
+    windStrength: 1.15,
+    sunDir: new THREE.Vector3(0.2, -0.45, 0.3).normalize(),
+    sunColor: new THREE.Color(0x182230),
+    skyTopColor: new THREE.Color(0x050912),
+    skyHorizonColor: new THREE.Color(0x111a26),
+    dayFactor: 0,
+    goldenFactor: 0,
+    fogDensity: 0.012,
+  };
+  sim.reset();
+  sim.pushImpulse({ x: 12.6, z: 0.0, radius: 0.35, strength: -0.65, foam: 0.7 });
+  for (let i = 0; i < 8; i++) sim.step(13.0, 0.0, 1 / 60);
+  for (let i = 0; i < 25; i++) {
+    lakeBundle.updateEnvironment(9.0 + i * 0.04, nightRainSky, 'rain');
+    bogBundle.updateEnvironment(9.0 + i * 0.04, nightRainSky, 'rain');
+  }
+  reflection.render(renderer, sharedScene, shoreCam, false);
+  reflection.render(renderer, sharedScene, shoreCam, true);
+  const nightRainBankRgba = renderView(sharedScene, shoreCam);
+  let maxNightRainBank = 0;
+  for (let i = 0; i < nightRainBankRgba.length; i += 4) {
+    maxNightRainBank = Math.max(
+      maxNightRainBank,
+      nightRainBankRgba[i],
+      nightRainBankRgba[i + 1],
+      nightRainBankRgba[i + 2]
+    );
+  }
+  assert(
+    maxNightRainBank < 10 && maxNightRainBank <= maxNightClearBank + 1,
+    `Expected dark shallow lake water near bank during night rain (clear=${maxNightClearBank}, rain=${maxNightRainBank})`
   );
   lakeLandmark.visible = true;
   sharedScene.background = new THREE.Color(0x1e2c22);
 
   lines.push(
-    `freshwater-lake: reflDiff=${lakeReflDiff} wakeDiff=${lakeWakeDiff} rainShelterDiff=${lakeRainShelterDiff} shoreBlendPx=${translucentShoreCount} maxNightStormRgb=${maxNightChannel}`
+    `freshwater-lake: reflDiff=${lakeReflDiff} wakeDiff=${lakeWakeDiff} rainShelterDiff=${lakeRainShelterDiff} shoreBlendPx=${translucentShoreCount} maxNightStormRgb=${maxNightChannel} maxNightClearBankRgb=${maxNightClearBank} maxNightRainBankRgb=${maxNightRainBank}`
   );
 
   lakeLandmark.geometry.dispose();
