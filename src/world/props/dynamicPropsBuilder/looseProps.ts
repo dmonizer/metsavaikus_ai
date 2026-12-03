@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { AuthoredModel } from '../authoredModel';
 import { ItemId, ITEM_CATALOG } from '../../../game/itemCatalog';
 import { getItemName, t } from '../../../i18n/i18n';
 import { ROAD_STYLES } from '../../roadStyles';
@@ -6,6 +7,9 @@ import { canPlaceStoneAt, distToRoadDetail, getTerrainHeight } from '../../terra
 import type { WorldBlueprint } from '../../worldBlueprint/types';
 import type { PropBuildContext } from '../propTypes';
 import type { PlacedPropRecord } from './spawnRecords';
+
+const BARREL_HEIGHT = 0.95;
+const AUTHORED_BARREL_SCALE = 1.12;
 
 export interface LooseProps {
   spawnCrate: (x: number, z: number, size?: number) => void;
@@ -24,7 +28,8 @@ export function createLooseProps(
   ctx: PropBuildContext,
   pickupItems: PlacedPropRecord[],
   woodHitProxyGeo: THREE.BufferGeometry,
-  woodHitProxyMat: THREE.Material
+  woodHitProxyMat: THREE.Material,
+  barrelModel?: AuthoredModel
 ): LooseProps {
   const crateMat = new THREE.MeshStandardMaterial({
     map: ctx.textures.plankWood,
@@ -35,12 +40,11 @@ export function createLooseProps(
     metalness: 0.0,
     envMapIntensity: 0.48,
   });
-  const barrelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.95, 14);
-  const barrelMat = new THREE.MeshStandardMaterial({
-    color: 0x5c372a,
-    roughness: 0.58,
-    metalness: 0.45,
-  });
+  const barrelFallback = barrelModel ? undefined : new THREE.Mesh(
+    new THREE.CylinderGeometry(0.34, 0.34, BARREL_HEIGHT, 14),
+    new THREE.MeshStandardMaterial({ color: 0x5c372a, roughness: 0.58, metalness: 0.45 })
+  );
+  if (barrelFallback) ctx.resources.own(barrelFallback.geometry, barrelFallback.material);
   const stonePropMat = new THREE.MeshStandardMaterial({
     map: ctx.textures.boulderGranite,
     normalMap: ctx.textures.fieldstoneNormal,
@@ -48,7 +52,7 @@ export function createLooseProps(
     roughness: 0.86,
     metalness: 0.02,
   });
-  ctx.resources.own(crateMat, barrelGeo, barrelMat, stonePropMat);
+  ctx.resources.own(crateMat, stonePropMat);
 
   function spawnCrate(x: number, z: number, size = 0.72): void {
     const y = getTerrainHeight(x, z) + size / 2;
@@ -76,9 +80,16 @@ export function createLooseProps(
   }
 
   function spawnBarrel(x: number, z: number): void {
-    const y = getTerrainHeight(x, z) + 0.95 / 2;
-    const mesh = new THREE.Mesh(barrelGeo, barrelMat);
-    mesh.position.set(x, y, z);
+    const yOffset = BARREL_HEIGHT / 2;
+    const mesh = barrelFallback?.clone() ?? new THREE.Group();
+    if (barrelModel) {
+      mesh.add(barrelModel.place(ctx.resources, {
+        castShadow: ctx.shadows,
+        yOffset,
+        scale: AUTHORED_BARREL_SCALE,
+      }));
+    }
+    mesh.position.set(x, getTerrainHeight(x, z) + yOffset, z);
     mesh.castShadow = ctx.shadows;
     mesh.receiveShadow = true;
     ctx.resources.add(mesh);
@@ -93,7 +104,7 @@ export function createLooseProps(
       materialType: 'metal',
       radius: 0.42,
       mass: 2.5,
-      onGroundYOffset: 0.95 / 2,
+      onGroundYOffset: yOffset,
     });
   }
 

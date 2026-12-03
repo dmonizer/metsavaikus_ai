@@ -6,6 +6,11 @@ export interface AuthoredModel {
   dispose(): void;
 }
 
+export interface WorldPropModels {
+  lamp?: AuthoredModel;
+  barrel?: AuthoredModel;
+}
+
 export async function loadGlbModel(url: string): Promise<AuthoredModel> {
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const { scene } = await new GLTFLoader().loadAsync(url);

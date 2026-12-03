@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AuthoredModel } from './props/authoredModel';
+import type { WorldPropModels } from './props/authoredModel';
 import { MushroomSpecies } from '../game/gameLogic';
 import { createBogMist } from './architectureAndProps/bogMist';
 import {
@@ -66,7 +66,7 @@ export function buildArchitectureAndProps(
   handlers?: WorldInteractionHandlers,
   isLowPowerGpu = false,
   waterSimUniforms?: WaterSimSharedUniforms,
-  lampModel?: AuthoredModel
+  propModels?: WorldPropModels
 ): WorldPropsContext {
   const bp = getActiveBlueprint();
   const rand = seededRand(bp.seed + 1337);
@@ -165,7 +165,7 @@ export function buildArchitectureAndProps(
 
   let mushroomSystem!: MushroomSystem;
   const dynamicProps = createDynamicPropsSystem(buildCtx, (x, z, species) =>
-    mushroomSystem.spawnMushroom(x, z, species), lampModel
+    mushroomSystem.spawnMushroom(x, z, species), propModels
   );
   mushroomSystem = createMushroomSystem(buildCtx);
   const tentsSys = createTentsSystem(buildCtx, assets, campfiresSys);

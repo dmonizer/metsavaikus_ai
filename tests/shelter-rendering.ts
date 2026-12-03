@@ -131,7 +131,7 @@ async function verify() {
     undefined,
     false,
     undefined,
-    lampModel
+    { lamp: lampModel }
   );
   const lamps = props.interactiveObjects.filter(entry => entry.mesh.getObjectByName('FixtureLamp'));
   const meshes = lamps.map(entry => entry.mesh.getObjectByName('FixtureLamp') as THREE.Mesh);

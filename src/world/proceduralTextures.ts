@@ -14,7 +14,7 @@ import meadowGrassUrl from '../assets/textures/meadow_grass.jpg';
 import leafPatchUrl from '../assets/textures/leaf_patch.jpg';
 import spruceFoliageUrl from '../assets/textures/spruce_foliage.jpg';
 
-import { loadGlbModel, type AuthoredModel } from './props/authoredModel';
+import { loadGlbModel, type WorldPropModels } from './props/authoredModel';
 import { createTextureFactoryScope, loadImage } from './textures/textureUtils';
 import { createArchitectureTextures, type ArchitectureTextures } from './textures/architectureTextures';
 import {
@@ -35,39 +35,48 @@ export interface WorldTextures
     TerrainAndStoneTextures,
     MushroomTextures,
     FoliageCardTextures {
-  lampModel?: AuthoredModel;
+  propModels?: WorldPropModels;
   dispose: () => void;
 }
 
-const modelUrls = import.meta.glob<string>('/src/assets/3d/lamp/lamp.glb', {
+const lampPath = '/src/assets/3d/lamp/lamp.glb';
+const barrelPath = '/src/assets/3d/barrel/barrel_rusty.glb';
+const modelUrls = import.meta.glob<string>([
+  '/src/assets/3d/lamp/lamp.glb',
+  '/src/assets/3d/barrel/barrel_rusty.glb',
+], {
   eager: true,
   query: '?url',
   import: 'default',
 });
 
 export async function createWorldTextures(maxAnisotropy: number): Promise<WorldTextures> {
-  const lampUrl = modelUrls['/src/assets/3d/lamp/lamp.glb'];
-  const [textures, lamp] = await Promise.allSettled([
+  const lampUrl = modelUrls[lampPath];
+  const barrelUrl = modelUrls[barrelPath];
+  const [textures, lamp, barrel] = await Promise.allSettled([
     loadWorldTextures(maxAnisotropy),
     lampUrl ? loadGlbModel(lampUrl) : undefined,
+    barrelUrl ? loadGlbModel(barrelUrl) : undefined,
   ]);
-  if (textures.status === 'rejected') {
-    if (lamp.status === 'fulfilled') lamp.value?.dispose();
-    throw textures.reason;
+
+  if (textures.status === 'fulfilled' && lamp.status === 'fulfilled' && barrel.status === 'fulfilled') {
+    const propModels = { lamp: lamp.value, barrel: barrel.value };
+    return {
+      ...textures.value,
+      propModels,
+      dispose: () => {
+        propModels.lamp?.dispose();
+        propModels.barrel?.dispose();
+        textures.value.dispose();
+      },
+    };
   }
-  if (lamp.status === 'rejected') {
-    textures.value.dispose();
-    throw lamp.reason;
+
+  const resources = [textures, lamp, barrel];
+  for (const resource of resources) {
+    if (resource.status === 'fulfilled') resource.value?.dispose();
   }
-  const lampModel = lamp.value;
-  return {
-    ...textures.value,
-    lampModel,
-    dispose: () => {
-      lampModel?.dispose();
-      textures.value.dispose();
-    },
-  };
+  throw resources.find((resource) => resource.status === 'rejected')?.reason;
 }
 
 async function loadWorldTextures(maxAnisotropy: number): Promise<WorldTextures> {

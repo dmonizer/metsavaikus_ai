@@ -83,7 +83,7 @@ export function startWorldInitialization(
         runtime.interactionHandlers,
         runtime.gpu.isLowPowerGpu,
         runtime.waterSim?.uniforms,
-        loadedTextures.lampModel
+        loadedTextures.propModels
       );
       runtime.soundscape.spatialQuery.setBoxColliders(runtime.propsCtx.boxColliders);
       runtime.weatherSky.setShelterGeometry(runtime.propsCtx.shelters);
