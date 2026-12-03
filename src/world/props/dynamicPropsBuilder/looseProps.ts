@@ -1,0 +1,212 @@
+import * as THREE from 'three';
+import { ItemId, ITEM_CATALOG } from '../../../game/itemCatalog';
+import { getItemName, t } from '../../../i18n/i18n';
+import { ROAD_STYLES } from '../../roadStyles';
+import { canPlaceStoneAt, distToRoadDetail, getTerrainHeight } from '../../terrainMath';
+import type { WorldBlueprint } from '../../worldBlueprint/types';
+import type { PropBuildContext } from '../propTypes';
+import type { PlacedPropRecord } from './spawnRecords';
+
+export interface LooseProps {
+  spawnCrate: (x: number, z: number, size?: number) => void;
+  spawnBarrel: (x: number, z: number) => void;
+  spawnStone: (x: number, z: number) => void;
+  spawnScatteredStones: (bp: WorldBlueprint) => void;
+  spawnCatalogItemPickup: (x: number, z: number, itemId: ItemId) => {
+    x: number;
+    y: number;
+    z: number;
+    itemId: ItemId;
+  };
+}
+
+export function createLooseProps(
+  ctx: PropBuildContext,
+  pickupItems: PlacedPropRecord[],
+  woodHitProxyGeo: THREE.BufferGeometry,
+  woodHitProxyMat: THREE.Material
+): LooseProps {
+  const crateMat = new THREE.MeshStandardMaterial({
+    map: ctx.textures.plankWood,
+    normalMap: ctx.textures.plankNormal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    color: 0x856a49,
+    roughness: 0.9,
+    metalness: 0.0,
+    envMapIntensity: 0.48,
+  });
+  const barrelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.95, 14);
+  const barrelMat = new THREE.MeshStandardMaterial({
+    color: 0x5c372a,
+    roughness: 0.58,
+    metalness: 0.45,
+  });
+  const stonePropMat = new THREE.MeshStandardMaterial({
+    map: ctx.textures.boulderGranite,
+    normalMap: ctx.textures.fieldstoneNormal,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughness: 0.86,
+    metalness: 0.02,
+  });
+  ctx.resources.own(crateMat, barrelGeo, barrelMat, stonePropMat);
+
+  function spawnCrate(x: number, z: number, size = 0.72): void {
+    const y = getTerrainHeight(x, z) + size / 2;
+    const crateGeo = new THREE.BoxGeometry(size, size, size);
+    ctx.resources.own(crateGeo);
+    const mesh = new THREE.Mesh(crateGeo, crateMat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = ctx.shadows;
+    mesh.receiveShadow = true;
+    ctx.resources.add(mesh);
+    ctx.registerInteractive(mesh, {
+      name: t('prop.woodenCrate'),
+      desc: t('prop.woodenCrateDesc'),
+      getName: () => t('prop.woodenCrate'),
+      getDesc: () => t('prop.woodenCrateDesc'),
+      carryable: true,
+      kickable: true,
+      breakable: true,
+      isDynamic: true,
+      materialType: 'wood',
+      radius: size * 0.55,
+      mass: 1.8,
+      onGroundYOffset: size * 0.5,
+    });
+  }
+
+  function spawnBarrel(x: number, z: number): void {
+    const y = getTerrainHeight(x, z) + 0.95 / 2;
+    const mesh = new THREE.Mesh(barrelGeo, barrelMat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = ctx.shadows;
+    mesh.receiveShadow = true;
+    ctx.resources.add(mesh);
+    ctx.registerInteractive(mesh, {
+      name: t('prop.oilDrum'),
+      desc: t('prop.oilDrumDesc'),
+      getName: () => t('prop.oilDrum'),
+      getDesc: () => t('prop.oilDrumDesc'),
+      carryable: false,
+      kickable: true,
+      isDynamic: true,
+      materialType: 'metal',
+      radius: 0.42,
+      mass: 2.5,
+      onGroundYOffset: 0.95 / 2,
+    });
+  }
+
+  function spawnStone(x: number, z: number): void {
+    const r = 0.18 + ctx.rand() * 0.12;
+    const y = getTerrainHeight(x, z) + r;
+    const stoneGeo = new THREE.DodecahedronGeometry(r, 0);
+    ctx.resources.own(stoneGeo);
+    const mesh = new THREE.Mesh(stoneGeo, stonePropMat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = ctx.shadows;
+    mesh.receiveShadow = true;
+    ctx.resources.add(mesh);
+    ctx.registerInteractive(mesh, {
+      name: t('prop.fieldstoneName'),
+      desc: t('prop.fieldstoneDesc'),
+      getName: () => t('prop.fieldstoneName'),
+      getDesc: () => t('prop.fieldstoneDesc'),
+      carryable: true,
+      kickable: true,
+      isDynamic: true,
+      materialType: 'stone',
+      radius: r,
+      mass: 1.2,
+      onGroundYOffset: r,
+    });
+  }
+
+  function spawnScatteredStones(bp: WorldBlueprint): void {
+    for (let i = 0; i < 48; i++) {
+      const sx = (ctx.rand() - 0.5) * 900;
+      const sz = (ctx.rand() - 0.5) * 900;
+      const stoneRoad = distToRoadDetail(sx, sz, bp);
+      if (canPlaceStoneAt(sx, sz, bp) && stoneRoad.dist > ROAD_STYLES[stoneRoad.kind].propClearance) {
+        spawnStone(sx, sz);
+      }
+    }
+  }
+
+  function spawnCatalogItemPickup(
+    x: number,
+    z: number,
+    itemId: ItemId
+  ): { x: number; y: number; z: number; itemId: ItemId } {
+    const def = ITEM_CATALOG[itemId];
+    const y = getTerrainHeight(x, z) + 0.16;
+    const itemGroup = new THREE.Group();
+    itemGroup.position.set(x, y, z);
+    itemGroup.rotation.y = ctx.rand() * Math.PI * 2;
+    itemGroup.userData.debugLayer = 'pickup';
+    itemGroup.userData.debugName = def.name;
+    itemGroup.userData.debugMeta = { itemId, category: def.category, weightKg: def.weightKg };
+
+    const catColor =
+      def.category === 'water'
+        ? 0x3b7699
+        : def.category === 'food'
+          ? 0x9c6538
+          : def.category === 'clothing'
+            ? 0x3c5942
+            : def.category === 'camp'
+              ? 0x5c6d45
+              : def.category === 'navigation'
+                ? 0xb58d46
+                : 0x4f565d;
+    const mat = new THREE.MeshStandardMaterial({
+      color: catColor,
+      roughness: def.category === 'water' ? 0.35 : 0.78,
+      metalness: def.category === 'water' || def.category === 'gear' ? 0.25 : 0.04,
+    });
+    const bodyGeo =
+      def.category === 'water'
+        ? new THREE.CylinderGeometry(0.085, 0.085, 0.28, 12)
+        : def.category === 'camp'
+          ? new THREE.CylinderGeometry(0.14, 0.14, 0.42, 10)
+          : new THREE.BoxGeometry(0.28, 0.16, 0.22);
+    if (def.category === 'camp') {
+      bodyGeo.rotateZ(Math.PI / 2);
+    }
+    const bodyMesh = new THREE.Mesh(bodyGeo, mat);
+    bodyMesh.castShadow = ctx.shadows;
+    bodyMesh.receiveShadow = true;
+    const hitProxy = new THREE.Mesh(woodHitProxyGeo, woodHitProxyMat);
+    itemGroup.add(bodyMesh, hitProxy);
+    ctx.resources.add(itemGroup);
+    ctx.resources.own(mat, bodyGeo);
+
+    const entry = ctx.registerInteractive(itemGroup, {
+      name: getItemName(itemId),
+      desc: def.description,
+      getName: () => getItemName(itemId),
+      getDesc: () => def.description,
+      pickupItemId: itemId,
+      pickupLabel: getItemName(itemId),
+      getPickupLabel: () => getItemName(itemId),
+      carryable: false,
+      kickable: true,
+      isDynamic: true,
+      radius: 0.2,
+      mass: Math.max(0.3, def.weightKg),
+      onGroundYOffset: 0.14,
+    });
+    entry.resting = true;
+    pickupItems.push({ x, z, entry });
+    ctx.markLightShadowsDirty();
+    return { x, y, z, itemId };
+  }
+
+  return {
+    spawnCrate,
+    spawnBarrel,
+    spawnStone,
+    spawnScatteredStones,
+    spawnCatalogItemPickup,
+  };
+}
