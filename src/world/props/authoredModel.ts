@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { WorldResources } from '../worldResources';
 
 export interface AuthoredModel {
-  place(resources: WorldResources, options: { castShadow: boolean; yOffset: number }): THREE.Group;
+  place(resources: WorldResources, options: { castShadow: boolean; yOffset: number; scale?: number }): THREE.Group;
   dispose(): void;
 }
 
@@ -31,10 +31,11 @@ export async function loadGlbModel(url: string): Promise<AuthoredModel> {
   let disposed = false;
 
   const model: AuthoredModel = {
-    place(resources, { castShadow, yOffset }) {
+    place(resources, { castShadow, yOffset, scale = 1 }) {
       if (disposed) throw new Error(`Model ${url} has been disposed`);
       const instance = template.clone();
       instance.position.y = -yOffset;
+      instance.scale.setScalar(scale);
       instance.traverse((object) => {
         if (object instanceof THREE.Mesh) object.castShadow = castShadow;
       });

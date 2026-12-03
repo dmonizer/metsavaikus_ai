@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { buildArchitectureAndProps, type InteractiveEntry } from './architectureAndProps';
+import { applyCarriedItemHold } from '../components/runtime/playerController/carriedItem';
+import { t } from '../i18n/i18n';
 import { setActiveWorldSeed } from './terrainMath';
 import { sphereIntersectsFrustum } from './forestFrustumCuller';
 import type { WorldTextures } from './proceduralTextures';
@@ -200,3 +202,33 @@ test('pooled point lights update shadows on movement/reassignment without redund
 });
 
 
+
+test('carrying a resting lantern moves its rendered meshes, interaction entry and pooled light', () => {
+  const { scene, props } = makeWorld();
+  try {
+    const lantern = props.dynamicObjects.find((entry) => entry.name === t('prop.lanternName'))!;
+    const porch = lantern.mesh.position.clone();
+    const body = lantern.mesh.children[0];
+    lantern.resting = true;
+    props.updateDynamicProps(1, porch.x, porch.z);
+    assert.equal(body.matrixWorldAutoUpdate, false);
+
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.copy(porch).add(new THREE.Vector3(12, 1, 0));
+    const lanternBeforePickup = body.getWorldPosition(new THREE.Vector3());
+    applyCarriedItemHold(props, lantern, camera, 0, 0, false, 0);
+    props.updateDynamicProps(2, camera.position.x, camera.position.z);
+
+    const bodyPosition = body.getWorldPosition(new THREE.Vector3());
+    assert.ok(bodyPosition.distanceTo(lanternBeforePickup) > 10, 'rendered lantern must leave the porch');
+    assert.ok(bodyPosition.distanceTo(camera.position) < 1, 'rendered lantern must stay in front of the camera');
+    const nearby: InteractiveEntry[] = [];
+    props.queryInteractiveObjects(camera.position.x, camera.position.z, 1, nearby);
+    assert.ok(nearby.includes(lantern), 'interaction index must follow the carried lantern');
+    assert.ok(scene.children.some((object) =>
+      object instanceof THREE.PointLight &&
+      object.intensity > 0 &&
+      object.position.distanceTo(bodyPosition) < 0.1
+    ), 'lit lantern must carry its light with it');
+  } finally { props.dispose(); }
+});

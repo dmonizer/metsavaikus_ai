@@ -11,6 +11,8 @@ import type { AuthoredModel } from '../authoredModel';
 import { makeCylPart, prepNonIndexed } from '../propMaterials';
 import type { PropBuildContext } from '../propTypes';
 
+const AUTHORED_LANTERN_SCALE = 2;
+
 export interface HouseLanternAnchor {
   x: number;
   z: number;
@@ -129,7 +131,11 @@ export function createHouseLanternProps(ctx: PropBuildContext, model?: AuthoredM
     flame.visible = initiallyLit;
 
     if (model) {
-      group.add(model.place(ctx.resources, { castShadow: ctx.shadows, yOffset: 0.18 }));
+      group.add(model.place(ctx.resources, {
+        castShadow: ctx.shadows,
+        yOffset: 0.18,
+        scale: AUTHORED_LANTERN_SCALE,
+      }));
     } else {
       group.add(chassis, globe);
     }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { InteractiveEntry, WorldPropsContext } from '../../../world/architectureAndProps';
 import { moveSphere } from '../../../world/spatialPhysics';
+import { unfreezeObject } from '../../../world/staticTransforms';
 
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _lookDir = new THREE.Vector3();
@@ -19,6 +20,7 @@ export function releaseCarriedItem(
   onCarryChange: (label: string) => void
 ): void {
   item.resting = false;
+  unfreezeObject(item.mesh);
   _euler.set(pitch, yaw, 0, 'YXZ');
   _lookDir.set(0, 0, -1).applyEuler(_euler);
   item.mesh.position.copy(camera.position);
@@ -41,6 +43,8 @@ export function applyCarriedItemHold(
   isInWater: boolean,
   activeWaterY: number
 ): void {
+  carried.resting = false;
+  unfreezeObject(carried.mesh);
   carried.mesh.visible = true;
   _euler.set(pitch, yaw, 0, 'YXZ');
   _lookDir.set(0, 0, -1).applyEuler(_euler);

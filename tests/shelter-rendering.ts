@@ -143,8 +143,8 @@ async function verify() {
   const lampBounds = new THREE.Box3().setFromObject(meshes[0]);
   if (Math.abs(lampBounds.min.y - lamp.position.y + 0.18) > 0.0001 ||
       Math.abs(lampBounds.getCenter(new THREE.Vector3()).x - lamp.position.x) > 0.0001 ||
-      Math.abs(lampBounds.getSize(new THREE.Vector3()).y - 0.3) > 0.0001) {
-    throw new Error('Authored lantern must preserve its metre scale and rest on the placement surface');
+      Math.abs(lampBounds.getSize(new THREE.Vector3()).y - 0.6) > 0.0001) {
+    throw new Error('Authored lantern must double its source size and rest on the placement surface');
   }
   const village = getActiveBlueprint().villages[0],
     house = village.buildings[0];
