@@ -43,6 +43,20 @@ function buildDistFadeFragSnippet(hasFade: boolean, hasLodIn: boolean): string {
 `;
 }
 
+const ZERO_INTENSITY_DIR_SHADOW_CHUNK = THREE.ShaderChunk.lights_fragment_begin.replace(
+  'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ],',
+  'directLight.color *= ( directLight.visible && receiveShadow && directionalLightShadow.shadowIntensity > 0.001 ) ? getShadow( directionalShadowMap[ i ],'
+);
+
+export function patchZeroIntensityShadowSkip(
+  shader: THREE.WebGLProgramParametersWithUniforms
+): void {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <lights_fragment_begin>',
+    ZERO_INTENSITY_DIR_SHADOW_CHUNK
+  );
+}
+
 export function addDistanceFade(
   mat: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial,
   fade?: FadeUniformPair,
@@ -110,6 +124,7 @@ export function addDistanceFade(
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>\n${fragSnippet}`
       );
+    patchZeroIntensityShadowSkip(shader);
   };
 }
 
@@ -264,6 +279,7 @@ export function addWindSway(
           #include <opaque_fragment>`
         );
     }
+    patchZeroIntensityShadowSkip(shader);
   };
 }
 

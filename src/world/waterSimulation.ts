@@ -84,6 +84,7 @@ export function createWaterSimulation(
 
   let currentTier: QualityTier = options.initialTier;
   let userEnabled = true;
+  let waterPresent = true;
   let activeConfig: WaterSimTierConfig = resolveWaterSimTierConfig(
     currentTier,
     effectiveSoftwareGl,
@@ -290,6 +291,22 @@ export function createWaterSimulation(
         }
       }
     },
+    setWaterPresent: (present: boolean) => {
+      if (waterPresent === present) return;
+      waterPresent = present;
+      if (!present) {
+        initialized = false;
+        accumulator = 0;
+        impulseBuf.count = 0;
+        lastImpulseCount = 0;
+        lastObstacleCount = 0;
+        substepsLastFrame = 0;
+        uniforms.uWaterSimHeight.value = neutralTex;
+        uniforms.uWaterSimField.value = neutralTex;
+        uniforms.uWaterSimEnabled.value = 0;
+        uniforms.uWaterSimHasFlow.value = 0;
+      }
+    },
     isEnabled: () => userEnabled && gpuCompute !== null,
     reset: () => {
       initialized = false;
@@ -301,6 +318,9 @@ export function createWaterSimulation(
       substepsLastFrame = 0;
       if (!gpuCompute || !heightVar || !fieldVar || !userEnabled) {
         impulseBuf.count = 0;
+        return;
+      }
+      if (!waterPresent && !testObstacle && impulseBuf.count === 0) {
         return;
       }
       if (!Number.isFinite(dt) || dt <= 0) return;

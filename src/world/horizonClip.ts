@@ -41,26 +41,58 @@ export function syncHorizonFadeUniforms(
   uniforms.uHorizonFadeEnd.value = fadeEnd;
 }
 
-/**
- * Patches any standard/instanced Three.js material with a world-XZ horizon fade & discard
- * synchronized to TerrainChunkManager's chunk rim (handles both regular and instanced meshes).
- */
+export interface HorizonClipOptions {
+  instancedVertexCull?: boolean;
+}
+
 export function applyHorizonDistanceClip(
   material: THREE.Material,
-  horizonUniforms: HorizonFadeUniforms
+  horizonUniforms: HorizonFadeUniforms,
+  options?: HorizonClipOptions
 ): void {
   const prevCompile = material.onBeforeCompile;
   const prevKey = material.customProgramCacheKey();
+  const instancedVertexCull = options?.instancedVertexCull === true;
   material.onBeforeCompile = function (shader, renderer) {
     prevCompile.call(this, shader, renderer);
     shader.uniforms.uHorizonFadeStart = horizonUniforms.uHorizonFadeStart;
     shader.uniforms.uHorizonFadeEnd = horizonUniforms.uHorizonFadeEnd;
 
-    shader.vertexShader =
-      `varying vec3 vHorizonWorldPos;\n` +
-      shader.vertexShader.replace(
-        '#include <worldpos_vertex>',
-        `
+    if (instancedVertexCull) {
+      shader.vertexShader =
+        `uniform float uHorizonFadeEnd;\nvarying vec3 vHorizonWorldPos;\n` +
+        shader.vertexShader
+          .replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+            bool hzVertCulled = false;
+            #ifdef USE_INSTANCING
+              vec3 hzInstOrigin = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+              hzVertCulled = length(hzInstOrigin.xz - cameraPosition.xz) >= uHorizonFadeEnd + 8.0;
+            #endif`
+          )
+          .replace(
+            '#include <project_vertex>',
+            `#include <project_vertex>
+            if (hzVertCulled) {
+              gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            }`
+          )
+          .replace(
+            '#include <worldpos_vertex>',
+            `#include <worldpos_vertex>
+            vec4 hzLocal = vec4(transformed, 1.0);
+            #ifdef USE_INSTANCING
+              hzLocal = instanceMatrix * hzLocal;
+            #endif
+            vHorizonWorldPos = (modelMatrix * hzLocal).xyz;`
+          );
+    } else {
+      shader.vertexShader =
+        `varying vec3 vHorizonWorldPos;\n` +
+        shader.vertexShader.replace(
+          '#include <worldpos_vertex>',
+          `
         #include <worldpos_vertex>
         vec4 hzLocal = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
@@ -68,7 +100,8 @@ export function applyHorizonDistanceClip(
         #endif
         vHorizonWorldPos = (modelMatrix * hzLocal).xyz;
         `
-      );
+        );
+    }
 
     shader.fragmentShader =
       `
@@ -96,6 +129,7 @@ export function applyHorizonDistanceClip(
           `
         );
   };
-  material.customProgramCacheKey = () => prevKey + '_horizon_clip_v1';
+  material.customProgramCacheKey = () =>
+    prevKey + (instancedVertexCull ? '_horizon_clip_v2' : '_horizon_clip_v1');
   material.needsUpdate = true;
 }

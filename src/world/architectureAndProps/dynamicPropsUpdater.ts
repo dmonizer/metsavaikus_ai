@@ -213,6 +213,7 @@ export function createDynamicPropsUpdater(
       bogWater.updateUniforms(elapsed, skyState, weather as WeatherId | undefined);
     }
     freshwater.updateUniforms(elapsed, skyState, weather as WeatherId | undefined);
+    freshwater.updateVisibility(camX, camZ, maxRenderDist, 64, frustumPlanes, pooledPointLights);
     if (skyState) {
       const duskGlow = THREE.MathUtils.clamp((0.86 - skyState.dayFactor) / 0.36, 0, 1);
       activeWindowMaterial.emissiveIntensity = 0.02 + duskGlow * 1.65;

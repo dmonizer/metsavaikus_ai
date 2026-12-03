@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { patchZeroIntensityShadowSkip } from '../vegetation/foliageShaders';
 import type { TerrainRoadField } from './roadField';
 
 export interface TerrainSplatTextures {
@@ -28,6 +29,7 @@ export class TerrainChunkMaterial {
   private readonly roadField: Pick<TerrainRoadField, 'map' | 'bounds'>;
   private readonly sunDayUniform = { value: 1.0 };
   private readonly timeUniform = { value: 0.0 };
+  private readonly dappleOffsetUniform = { value: new THREE.Vector2(0.0, 0.06) };
   private readonly windUniform = { value: 0.25 };
   private readonly skyHorizonUniform = { value: new THREE.Color(0xb9d1df) };
   private readonly fallbackShoreDepthTex: THREE.DataTexture;
@@ -65,6 +67,7 @@ export class TerrainChunkMaterial {
   ): void {
     this.sunDayUniform.value = dayFactor;
     this.timeUniform.value = elapsed;
+    this.dappleOffsetUniform.value.set(Math.sin(elapsed * 0.45) * 0.08, Math.cos(elapsed * 0.38) * 0.06);
     this.windUniform.value = windStrength;
     if (skyHorizon) {
       this.skyHorizonUniform.value.copy(skyHorizon);
@@ -101,7 +104,7 @@ export class TerrainChunkMaterial {
       metalness: 0.0,
       envMapIntensity: 0.36,
     });
-    material.customProgramCacheKey = () => 'terrain_pbr_splat_roads_v10';
+    material.customProgramCacheKey = () => 'terrain_pbr_splat_roads_v11';
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uMeadowTex = { value: meadowTex };
       shader.uniforms.uRoadTex = { value: roadTex };
@@ -111,6 +114,7 @@ export class TerrainChunkMaterial {
       shader.uniforms.uRoadFieldBounds = this.roadField.bounds;
       shader.uniforms.uSunDay = this.sunDayUniform;
       shader.uniforms.uTime = this.timeUniform;
+      shader.uniforms.uDappleOffset = this.dappleOffsetUniform;
       shader.uniforms.uWindStrength = this.windUniform;
       shader.uniforms.uSkyHorizon = this.skyHorizonUniform;
       shader.uniforms.uShoreDepthMap = this.shoreDepthUniform;
@@ -128,7 +132,7 @@ export class TerrainChunkMaterial {
         );
 
       shader.fragmentShader =
-        `uniform sampler2D uMeadowTex;\nuniform sampler2D uRoadTex;\nuniform sampler2D uTrackTex;\nuniform sampler2D uMossTex;\nuniform sampler2D uRoadFieldMap;\nuniform vec3 uRoadFieldBounds;\nuniform sampler2D uShoreDepthMap;\nuniform vec3 uBogCenterRadius;\nuniform float uSunDay;\nuniform float uTime;\nuniform float uWindStrength;\nuniform vec3 uSkyHorizon;\nuniform float uTerrainFadeStart;\nuniform float uTerrainFadeEnd;\nvarying vec3 vTerrainWorldPos;\nvarying vec4 vSplat;\n` +
+        `uniform sampler2D uMeadowTex;\nuniform sampler2D uRoadTex;\nuniform sampler2D uTrackTex;\nuniform sampler2D uMossTex;\nuniform sampler2D uRoadFieldMap;\nuniform vec3 uRoadFieldBounds;\nuniform sampler2D uShoreDepthMap;\nuniform vec3 uBogCenterRadius;\nuniform float uSunDay;\nuniform float uTime;\nuniform vec2 uDappleOffset;\nuniform float uWindStrength;\nuniform vec3 uSkyHorizon;\nuniform float uTerrainFadeStart;\nuniform float uTerrainFadeEnd;\nvarying vec3 vTerrainWorldPos;\nvarying vec4 vSplat;\n` +
         shader.fragmentShader
           .replace(
             '#include <color_fragment>',
@@ -149,39 +153,60 @@ export class TerrainChunkMaterial {
               vec2 roadFieldUv = (vTerrainWorldPos.xz - uRoadFieldBounds.xy) / uRoadFieldBounds.z;
               float fieldMargin = min(min(roadFieldUv.x, 1.0 - roadFieldUv.x), min(roadFieldUv.y, 1.0 - roadFieldUv.y));
               float inRoadField = smoothstep(0.015, 0.08, fieldMargin);
-              vec4 roadField = texture2D(uRoadFieldMap, clamp(roadFieldUv, vec2(0.002), vec2(0.998)));
-              float dGravel = mix(8.0, roadField.r * 8.0, inRoadField);
-              float dTrack = mix(6.0, roadField.g * 6.0, inRoadField);
-              float dSingle = mix(4.0, roadField.b * 4.0, inRoadField);
+              float dGravel = 8.0;
+              float dTrack = 6.0;
+              float dSingle = 4.0;
+              if (inRoadField > 0.001) {
+                vec4 roadField = texture2D(uRoadFieldMap, clamp(roadFieldUv, vec2(0.002), vec2(0.998)));
+                dGravel = mix(8.0, roadField.r * 8.0, inRoadField);
+                dTrack = mix(6.0, roadField.g * 6.0, inRoadField);
+                dSingle = mix(4.0, roadField.b * 4.0, inRoadField);
+              }
 
-              float gEdge = dGravel + edgeNoise * 0.85;
-              float gravelCore = 1.0 - smoothstep(2.72, 3.32, gEdge);
-              float gravelSkirt = (1.0 - smoothstep(3.15, 3.85, gEdge)) * (1.0 - gravelCore);
-              float gravelMask = clamp(gravelCore + gravelSkirt * 0.56, 0.0, 1.0);
-              float gravelVerge = (1.0 - smoothstep(2.95, 4.75, dGravel)) * (1.0 - gravelCore);
+              float gravelMask = 0.0;
+              float gravelVerge = 0.0;
+              if (dGravel < 4.8) {
+                float gEdge = dGravel + edgeNoise * 0.85;
+                float gravelCore = 1.0 - smoothstep(2.72, 3.32, gEdge);
+                float gravelSkirt = (1.0 - smoothstep(3.15, 3.85, gEdge)) * (1.0 - gravelCore);
+                gravelMask = clamp(gravelCore + gravelSkirt * 0.56, 0.0, 1.0);
+                gravelVerge = (1.0 - smoothstep(2.95, 4.75, dGravel)) * (1.0 - gravelCore);
+              }
 
-              float rutDist = abs(dTrack - 0.80) + edgeNoise * 0.42;
-              float rutMask = 1.0 - smoothstep(0.24, 0.44, rutDist);
-              float rutInner = 1.0 - smoothstep(0.0, 0.26, rutDist);
-              float rawMedian = sin(vTerrainWorldPos.x * 0.55 + cos(vTerrainWorldPos.z * 0.48)) * 0.42
-                              + cos(vTerrainWorldPos.x * 1.35 - vTerrainWorldPos.z * 1.18) * 0.34
-                              + sin(vTerrainWorldPos.x * 2.75 + vTerrainWorldPos.z * 2.35) * 0.24;
-              float medianPatch = clamp(rawMedian * 0.5 + 0.5, 0.0, 1.0);
-              float inTrackMedian = 1.0 - smoothstep(0.36, 0.54, dTrack + edgeNoise * 0.28);
-              float medianFoliage = smoothstep(0.34, 0.66, medianPatch);
-              float trackCenterDirt = inTrackMedian * (1.0 - medianFoliage * 0.90) * 0.80;
-              float trackCenterGrass = inTrackMedian * medianFoliage * (1.0 - gravelMask);
-              float trackSoilMask = clamp(max(rutMask, trackCenterDirt), 0.0, 1.0) * (1.0 - gravelMask);
+              float rutInner = 0.0;
+              float trackCenterGrass = 0.0;
+              float trackSoilMask = 0.0;
+              if (dTrack < 1.65) {
+                float rutDist = abs(dTrack - 0.80) + edgeNoise * 0.42;
+                float rutMask = 1.0 - smoothstep(0.24, 0.44, rutDist);
+                rutInner = 1.0 - smoothstep(0.0, 0.26, rutDist);
+                float trackCenterDirt = 0.0;
+                float inTrackMedian = 1.0 - smoothstep(0.36, 0.54, dTrack + edgeNoise * 0.28);
+                if (inTrackMedian > 0.001) {
+                  float rawMedian = sin(vTerrainWorldPos.x * 0.55 + cos(vTerrainWorldPos.z * 0.48)) * 0.42
+                                  + cos(vTerrainWorldPos.x * 1.35 - vTerrainWorldPos.z * 1.18) * 0.34
+                                  + sin(vTerrainWorldPos.x * 2.75 + vTerrainWorldPos.z * 2.35) * 0.24;
+                  float medianPatch = clamp(rawMedian * 0.5 + 0.5, 0.0, 1.0);
+                  float medianFoliage = smoothstep(0.34, 0.66, medianPatch);
+                  trackCenterDirt = inTrackMedian * (1.0 - medianFoliage * 0.90) * 0.80;
+                  trackCenterGrass = inTrackMedian * medianFoliage * (1.0 - gravelMask);
+                }
+                trackSoilMask = clamp(max(rutMask, trackCenterDirt), 0.0, 1.0) * (1.0 - gravelMask);
+              }
 
-              float singleHalfW = 0.41 + sin(vTerrainWorldPos.x * 0.48 - vTerrainWorldPos.z * 0.53) * 0.07 + edgeNoise * 0.44;
-              float singleMask = (1.0 - smoothstep(singleHalfW - 0.14, singleHalfW + 0.17, dSingle))
-                               * (1.0 - clamp(gravelMask + trackSoilMask + trackCenterGrass, 0.0, 1.0));
-              float singleInner = 1.0 - smoothstep(0.0, max(0.12, singleHalfW * 0.7), dSingle);
+              float singleMask = 0.0;
+              float singleInner = 0.0;
+              if (dSingle < 1.15) {
+                float singleHalfW = 0.41 + sin(vTerrainWorldPos.x * 0.48 - vTerrainWorldPos.z * 0.53) * 0.07 + edgeNoise * 0.44;
+                singleMask = (1.0 - smoothstep(singleHalfW - 0.14, singleHalfW + 0.17, dSingle))
+                           * (1.0 - clamp(gravelMask + trackSoilMask + trackCenterGrass, 0.0, 1.0));
+                singleInner = 1.0 - smoothstep(0.0, max(0.12, singleHalfW * 0.7), dSingle);
+              }
 
-              float wFarRoad = smoothstep(0.18, 0.72, vSplat.x + edgeNoise) * (1.0 - inRoadField);
+              float wFarRoad = inRoadField < 0.999 ? smoothstep(0.18, 0.72, vSplat.x + edgeNoise) * (1.0 - inRoadField) : 0.0;
               float wRoadSurface = clamp(max(max(gravelMask, trackSoilMask), max(singleMask, wFarRoad)), 0.0, 1.0);
 
-              float wBog = smoothstep(0.12, 0.78, vSplat.w + edgeNoise * 0.7);
+              float wBog = vSplat.w > -0.1 ? smoothstep(0.12, 0.78, vSplat.w + edgeNoise * 0.7) : 0.0;
               float wMeadow = clamp(vSplat.y + edgeNoise * 0.45, 0.0, 1.0);
               float wForest = clamp(vSplat.z, 0.0, 1.0);
 
@@ -240,7 +265,7 @@ export class TerrainChunkMaterial {
                 float outerWindrow = smoothstep(2.05, 2.95, dGravel);
                 colGravel = mix(colGravel, colGravelCoarse * vec3(0.90, 0.86, 0.80), outerWindrow * 0.55);
                 gravelTireLane = exp(-pow((dGravel - 1.25) / 0.58, 2.0)) * gravelMask;
-                if (gravelMask > 0.01) {
+                if (gravelMask > 0.01 && gravelTireLane > 0.005) {
                   float tStep = 1.0 / 512.0;
                   float gx = texture2D(uRoadFieldMap, clamp(roadFieldUv + vec2(tStep, 0.0), vec2(0.002), vec2(0.998))).r
                            - texture2D(uRoadFieldMap, clamp(roadFieldUv - vec2(tStep, 0.0), vec2(0.002), vec2(0.998))).r;
@@ -262,23 +287,30 @@ export class TerrainChunkMaterial {
                 + 0.07 * cos(vTerrainWorldPos.x * 0.39 - vTerrainWorldPos.z * 0.33);
               baseGround *= macroVar;
 
-              vec2 dappleUv = vTerrainWorldPos.xz * 0.31 + vec2(sin(uTime * 0.45) * 0.08, cos(uTime * 0.38) * 0.06);
-              float canopyRaw = sin(dappleUv.x * 1.7 + sin(dappleUv.y * 1.3))
-                              * cos(dappleUv.y * 1.9 - cos(dappleUv.x * 1.1));
-              float dappleMask = smoothstep(-0.18, 0.55, canopyRaw);
               float roadDappleSuppress = clamp(gravelMask * 0.88 + wFarRoad * 0.72 + trackSoilMask * 0.24 + singleMask * 0.08, 0.0, 0.92);
               float forestDappleAmt = wForest * (1.0 - roadDappleSuppress) * (1.0 - wBog * 0.8) * uSunDay;
-              vec3 dappleTint = mix(vec3(0.68, 0.74, 0.78), vec3(1.24, 1.18, 0.96), dappleMask);
-              baseGround *= mix(vec3(1.0), dappleTint, forestDappleAmt * 0.52);
+              if (forestDappleAmt > 0.001) {
+                vec2 dappleUv = vTerrainWorldPos.xz * 0.31 + uDappleOffset;
+                float canopyRaw = sin(dappleUv.x * 1.7 + sin(dappleUv.y * 1.3))
+                                * cos(dappleUv.y * 1.9 - cos(dappleUv.x * 1.1));
+                float dappleMask = smoothstep(-0.18, 0.55, canopyRaw);
+                vec3 dappleTint = mix(vec3(0.68, 0.74, 0.78), vec3(1.24, 1.18, 0.96), dappleMask);
+                baseGround *= mix(vec3(1.0), dappleTint, forestDappleAmt * 0.52);
+              }
 
             #endif
 
               float swashWaterMask = 0.0;
               float residualFilm = 0.0;
               float wetGloss = 0.0;
+              float bogShoreMask = 0.0;
               vec2 sp = vTerrainWorldPos.xz;
-              float bogDist = length(sp - uBogCenterRadius.xy);
-              float bogShoreMask = 1.0 - smoothstep(uBogCenterRadius.z - 12.0, uBogCenterRadius.z + 4.0, bogDist);
+              vec2 bogDelta = sp - uBogCenterRadius.xy;
+              float bogOuter = uBogCenterRadius.z + 4.0;
+              if (dot(bogDelta, bogDelta) < bogOuter * bogOuter) {
+                float bogDist = length(bogDelta);
+                bogShoreMask = 1.0 - smoothstep(uBogCenterRadius.z - 12.0, bogOuter, bogDist);
+              }
               if (bogShoreMask > 0.005) {
                 float shoreWindNorm = clamp((uWindStrength - 0.14) / 2.15, 0.0, 1.0);
                 vec2 shoreUv = clamp((sp - (uBogCenterRadius.xy - vec2(uBogCenterRadius.z))) / (2.0 * uBogCenterRadius.z), vec2(0.002), vec2(0.998));
@@ -350,6 +382,7 @@ export class TerrainChunkMaterial {
               gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, terrainHorizonFade);
             #endif`
           );
+      patchZeroIntensityShadowSkip(shader);
     };
 
     return material;

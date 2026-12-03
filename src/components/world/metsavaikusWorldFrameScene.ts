@@ -1,4 +1,4 @@
-import { getWaterSurfaceAt, worldToVirtualChunk } from '../../world/terrainMath';
+import { getNearestWaterFeatureDistances, getWaterSurfaceAt, worldToVirtualChunk } from '../../world/terrainMath';
 import { computeFogCullDistance } from '../../world/forestFrustumCuller';
 import { collectDynamicWaterObstacles } from '../../world/streamBoulderPromotion';
 import { BASE_GAME_HOURS_PER_SEC } from '../../world/weatherAndSky';
@@ -184,7 +184,12 @@ export function stepWorldFrameScene(
   if (runtime.waterSim) {
     runtime.waterSim.setQualityTier(atmosphere.qualityProfile.tier);
     const win = runtime.waterSim.previewWindow(runtime.player.pos.x, runtime.player.pos.z);
-    if (win.enabled && runtime.streamBaseFlow && runtime.propsCtx) {
+    const waterReach = win.span * 0.9 + 16;
+    const nearWater =
+      runtime.waterSim.getTestObstacle() !== null ||
+      getNearestWaterFeatureDistances(runtime.player.pos.x, runtime.player.pos.z).waterM <= waterReach;
+    runtime.waterSim.setWaterPresent(nearWater);
+    if (nearWater && win.enabled && runtime.streamBaseFlow && runtime.propsCtx) {
       const flowRes = runtime.streamBaseFlow.update(
         win.originX,
         win.originZ,

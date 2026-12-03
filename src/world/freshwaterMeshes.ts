@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { sphereIntersectsFrustum } from './forestFrustumCuller';
 import type { HorizonFadeUniforms } from './horizonClip';
 import { ShelterGeometry } from './shelterGeometry';
+import { getTerrainHeight } from './terrainMath';
 import {
   computeLakeOpticalProfile,
   createStandingWaterMaterial,
@@ -28,6 +30,14 @@ export interface FreshwaterSystem {
   streamObstacles: StreamObstacleRegistry;
   streamBoulderAssets: StreamBoulderBatchAssets;
   updateUniforms: (elapsed: number, skyState?: SkyFrameState, weather?: WeatherId) => void;
+  updateVisibility: (
+    camX: number,
+    camZ: number,
+    maxRenderDist: number,
+    shadowExtent: number,
+    frustumPlanes?: Float32Array,
+    pointLights?: readonly THREE.PointLight[]
+  ) => void;
   dispose: () => void;
 }
 
@@ -157,9 +167,22 @@ export function createFreshwaterSystem(
   geometries.push(...streamVisuals.geometries);
   materials.push(...streamVisuals.materials);
   textures.push(...streamVisuals.textures);
+  const streamBounds = streams.map((st) => {
+    const cx = (st.minX + st.maxX) * 0.5;
+    const cz = (st.minZ + st.maxZ) * 0.5;
+    const cy = getTerrainHeight(cx, cz);
+    const r = Math.hypot(st.maxX - st.minX, st.maxZ - st.minZ) * 0.5 + 10;
+    return { minX: st.minX, maxX: st.maxX, minZ: st.minZ, maxZ: st.maxZ, cx, cy, cz, r };
+  });
+  const streamDecoBatches: THREE.InstancedMesh[] = [];
+  const streamShadowBatches: THREE.InstancedMesh[] = [];
   for (const m of streamVisuals.meshes) {
     group.add(m);
     meshes.push(m);
+    if (m instanceof THREE.InstancedMesh) {
+      streamDecoBatches.push(m);
+      if (m.castShadow) streamShadowBatches.push(m);
+    }
   }
 
   let rainSmoothed = 0;
@@ -185,6 +208,46 @@ export function createFreshwaterSystem(
       }
       for (let i = 0; i < lakeBundles.length; i++) {
         lakeBundles[i].updateEnvironment(elapsed, skyState, weather);
+      }
+    },
+    updateVisibility: (camX, camZ, maxRenderDist, shadowExtent, frustumPlanes, pointLights) => {
+      if (streamDecoBatches.length === 0) return;
+      const viewCapSq = (maxRenderDist + 16) * (maxRenderDist + 16);
+      const sunShadowCapSq = (shadowExtent + 12) * (shadowExtent + 12);
+      let anyInView = false;
+      let anyInShadow = false;
+      for (let i = 0; i < streamBounds.length; i++) {
+        const b = streamBounds[i];
+        const dx = Math.max(b.minX - camX, 0, camX - b.maxX);
+        const dz = Math.max(b.minZ - camZ, 0, camZ - b.maxZ);
+        const dSq = dx * dx + dz * dz;
+        if (dSq <= viewCapSq) {
+          if (!frustumPlanes || dSq < 400 || sphereIntersectsFrustum(frustumPlanes, b.cx, b.cy, b.cz, b.r)) {
+            anyInView = true;
+          }
+        }
+        if (!anyInShadow && dSq <= sunShadowCapSq) {
+          anyInShadow = true;
+        }
+        if (!anyInShadow && pointLights) {
+          for (let li = 0; li < pointLights.length; li++) {
+            const pl = pointLights[li];
+            if (!pl.castShadow || pl.intensity <= 0) continue;
+            const ldx = Math.max(b.minX - pl.position.x, 0, pl.position.x - b.maxX);
+            const ldz = Math.max(b.minZ - pl.position.z, 0, pl.position.z - b.maxZ);
+            const reach = pl.distance + 4;
+            if (ldx * ldx + ldz * ldz <= reach * reach) {
+              anyInShadow = true;
+              break;
+            }
+          }
+        }
+      }
+      for (let i = 0; i < streamDecoBatches.length; i++) {
+        streamDecoBatches[i].visible = anyInView;
+      }
+      for (let i = 0; i < streamShadowBatches.length; i++) {
+        streamShadowBatches[i].castShadow = anyInShadow;
       }
     },
     dispose: () => {

@@ -79,7 +79,7 @@ export function createStreamDecorationBatches(
     roughness: 0.68,
     metalness: 0.04,
   });
-  applyHorizonDistanceClip(boulderMat, horizonUniforms);
+  applyHorizonDistanceClip(boulderMat, horizonUniforms, { instancedVertexCull: true });
   const promotedBoulderMat = new THREE.MeshStandardMaterial({
     map: stoneTexture,
     vertexColors: true,
@@ -104,7 +104,7 @@ export function createStreamDecorationBatches(
     roughness: 0.36,
     metalness: 0.05,
   });
-  applyHorizonDistanceClip(pebbleMat, horizonUniforms);
+  applyHorizonDistanceClip(pebbleMat, horizonUniforms, { instancedVertexCull: true });
   const pebbleBatch = buildInstancedBatch('stream_pebbles', pebbleGeo, pebbleMat, pebbles, false, true);
   if (pebbleBatch) {
     pebbleBatch.userData = { debugLayer: 'props', debugName: 'Submerged Stream Pebbles' };
@@ -121,7 +121,7 @@ export function createStreamDecorationBatches(
     roughness: 0.76,
     metalness: 0.02,
   });
-  applyHorizonDistanceClip(twigMat, horizonUniforms);
+  applyHorizonDistanceClip(twigMat, horizonUniforms, { instancedVertexCull: true });
   const twigBatch = buildInstancedBatch('stream_twigs', twigGeo, twigMat, twigs, false, true);
   if (twigBatch) {
     twigBatch.userData = { debugLayer: 'props', debugName: 'Submerged Stream Twigs' };
@@ -140,7 +140,7 @@ export function createStreamDecorationBatches(
     roughness: 0.84,
     metalness: 0.02,
   });
-  applyHorizonDistanceClip(logMat, horizonUniforms);
+  applyHorizonDistanceClip(logMat, horizonUniforms, { instancedVertexCull: true });
   const logBatch = buildInstancedBatch('stream_logs', logGeo, logMat, logs, true, true);
   if (logBatch) {
     logBatch.userData = { debugLayer: 'props', debugName: 'Fallen Mossy Stream Logs' };

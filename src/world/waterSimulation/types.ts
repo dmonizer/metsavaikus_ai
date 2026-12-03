@@ -44,6 +44,7 @@ export interface WaterSimulationController {
   setBaseFlowTexture: (texture: THREE.Texture | null, hasStreamInBubble: boolean) => void;
   setQualityTier: (tier: QualityTier) => void;
   setEnabled: (enabled: boolean) => void;
+  setWaterPresent: (present: boolean) => void;
   isEnabled: () => boolean;
   step: (focusX: number, focusZ: number, dt: number) => void;
   reset: () => void;
