@@ -94,10 +94,10 @@ export function buildWaterWell(
       stale ? t('prop.wellDecrepitName', { label }) : t('prop.wellCleanName', { label }),
     getDesc: () => (stale ? t('prop.wellDecrepitDesc') : t('prop.wellCleanDesc')),
     onUse: () => {
-      ctx.sound.playFootstep('water');
       if (ctx.handlers?.onRefillWell) {
-        ctx.handlers.onRefillWell(stale ? 'stale_well' : 'clean_well', label);
+        ctx.handlers.onRefillWell(stale ? 'stale_well' : 'clean_well', { x: wx, y: wy, z: wz });
       } else {
+        ctx.sound.playFootstep('water');
         ctx.showToast(stale ? t('prop.wellDecrepitUse') : t('prop.wellCleanUse'));
       }
     },

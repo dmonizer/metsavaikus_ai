@@ -21,6 +21,46 @@ import {
 } from './survivalEngine';
 
 describe('Hydration, Dynamic Bottle Weight & Water Quality', () => {
+  it('fills only the bottle with the least water on each action', () => {
+    const inventory = createInventoryFromPacking({ bottle_05l: 1, bottle_2l: 1 });
+    const [small, large] = inventory.bottles;
+    small.waterLiters = 0.3;
+    large.waterLiters = 0.4;
+    const result = refillBottlesFromSource(inventory, 'bog_lake');
+    assert.equal(result.refilledCount, 1);
+    assert.deepEqual(inventory.bottles.map((b) => [b.waterLiters, b.waterQuality]), [[0.5, 'bog'], [0.4, 'clean']]);
+    assert.equal(refillBottlesFromSource(inventory, 'stale_well').refilledCount, 1);
+    assert.equal(large.waterLiters, 2);
+    assert.equal(large.waterQuality, 'stale');
+  });
+
+  it('chooses among tied bottles and preserves clean-well replacement of unsafe water', () => {
+    const inventory = createInventoryFromPacking({ bottle_1l: 2 });
+    const [first, second] = inventory.bottles;
+    first.waterLiters = second.waterLiters = 0.2;
+    const result = refillBottlesFromSource(inventory, 'stale_well', () => 0.75);
+    assert.equal(result.refilledCount && result.bottle.uid, second.uid);
+    assert.equal(first.waterLiters, 0.2);
+    assert.equal(refillBottlesFromSource(inventory, 'clean_well').refilledCount, 1);
+    assert.equal(second.waterQuality, 'stale');
+    assert.equal(refillBottlesFromSource(inventory, 'clean_well').refilledCount, 1);
+    assert.equal(second.waterQuality, 'clean');
+    assert.equal(refillBottlesFromSource(inventory, 'clean_well').refilledCount, 0);
+  });
+
+  it('turns one rye bread into an edible toast that warms the player', () => {
+    const inventory = createInventoryFromPacking({ rye_bread: 2 });
+    assert.equal(cookCampfireRecipe(inventory, 'toasted_rye_bread').ok, true);
+    assert.equal(inventory.stacks.rye_bread, 1);
+    assert.equal(inventory.stacks.toasted_rye_bread, 1);
+
+    const state = createInitialSurvivalState();
+    const before = state.bodyTempC;
+    assert.equal(eatFoodItem(state, inventory, 'toasted_rye_bread').ok, true);
+    assert.ok(state.bodyTempC > before);
+    assert.equal(inventory.stacks.toasted_rye_bread ?? 0, 0);
+  });
+
   it('makes full bottles heavier than empty ones, lightens on drinking, and blocks drinking empty bottles', () => {
     const inv = createInventoryFromPacking({ bottle_1l: 1 });
     const state = createInitialSurvivalState();

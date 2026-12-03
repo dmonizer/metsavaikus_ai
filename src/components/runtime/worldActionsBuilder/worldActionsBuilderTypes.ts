@@ -3,7 +3,7 @@ import type { InventoryState, PackingSelection } from '../../../game/itemCatalog
 import type { FpsDropLogger } from '../../../game/perfLogger';
 import type { QualityProfile } from '../../../game/qualityGovernor';
 import type { DiscoveryTracker, PlayerSurvivalState } from '../../../game/survivalEngine';
-import type { SleepSpotInfo, WorldPropsContext } from '../../../world/architectureAndProps';
+import type { CampfireInfo, SleepSpotInfo, WorldPropsContext } from '../../../world/architectureAndProps';
 import type { FogOfWarMap, MinimapRenderer } from '../../../world/minimapMath';
 import type { SoundEngine } from '../../../world/soundEngine';
 import type { SimulatorSoundscape } from '../../../world/soundscapeAdapter';
@@ -73,6 +73,7 @@ export interface WorldActionsBuilderDeps {
 }
 
 export interface WorldInteractionHandlerDeps {
+  onToggleCampfire: (campfire: CampfireInfo) => void;
   player: PlayerController;
   camera: THREE.PerspectiveCamera;
   sound: SoundEngine;

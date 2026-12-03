@@ -161,11 +161,16 @@ export function createCampfiresSystem(
       desc: t('prop.campfireDesc'),
       getName: () => t('prop.campfireName', { label: getCampfireLabel() }),
       getDesc: () => t('prop.campfireDesc'),
-      getSecondaryActionLabel: () =>
-        ctx.handlers?.hasFirewoodInPack?.() ? t('prop.campfireThrowLogAction') : undefined,
-      onUse: () => {
+      getPickupLabel: () => t(entry.lit ? 'hearth.bankFire' : 'hearth.igniteFire'),
+      getSecondaryActionLabel: () => {
         if (ctx.handlers?.onOpenCampfire) {
-          ctx.handlers.onOpenCampfire(toCampfireInfo());
+          return entry.lit ? t('hearth.cookAction') : undefined;
+        }
+        return ctx.handlers?.hasFirewoodInPack?.() ? t('prop.campfireThrowLogAction') : undefined;
+      },
+      onUse: () => {
+        if (ctx.handlers?.onToggleCampfire) {
+          ctx.handlers.onToggleCampfire(toCampfireInfo());
         } else {
           entry.lit = !entry.lit;
           entry.fire.setLit(entry.lit);
@@ -174,7 +179,11 @@ export function createCampfiresSystem(
         }
       },
       onSecondaryAction: () => {
-        ctx.handlers?.onThrowFirewoodAtCampfire?.(toCampfireInfo());
+        if (ctx.handlers?.onOpenCampfire) {
+          if (entry.lit) ctx.handlers.onOpenCampfire(toCampfireInfo());
+        } else {
+          ctx.handlers?.onThrowFirewoodAtCampfire?.(toCampfireInfo());
+        }
       },
       onTouch: () =>
         ctx.showToast(entry.lit ? t('prop.campfireTouchLit') : t('prop.campfireTouchCold')),

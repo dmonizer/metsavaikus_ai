@@ -27,6 +27,8 @@ export {
 export {
   boilBottleAtCampfire,
   cookCampfireRecipe,
+  CAMPFIRE_MUSHROOM_COUNT,
+  getCampfireIngredient,
   drinkFromBottle,
   eatFoodItem,
   loadFlashlightBattery,
@@ -43,3 +45,5 @@ export {
   DiscoveryTracker,
   formatGameHour,
 } from './survivalDiscovery';
+
+export type { CampfireRecipe, WaterRefillSource } from './survivalConsumables';

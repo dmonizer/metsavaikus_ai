@@ -11,9 +11,9 @@ import {
 import { ITEM_CATALOG, ItemId } from '../game/itemCatalog';
 import { MUSHROOM_SPECIES_INFO, MushroomSpecies } from '../game/gameLogic';
 
-test('all 27 catalog items and 7 mushroom species have EN and ET translations', () => {
+test('all 28 catalog items and 7 mushroom species have EN and ET translations', () => {
   const allItemIds = Object.keys(ITEM_CATALOG) as ItemId[];
-  assert.equal(allItemIds.length, 27);
+  assert.equal(allItemIds.length, 28);
   for (const meta of SUPPORTED_LANGUAGES) {
     const itemRecord = getItemTranslationRecord(meta.code);
     for (const itemId of allItemIds) {

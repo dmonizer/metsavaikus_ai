@@ -1,6 +1,6 @@
 import { addItemToInventory, CAMPFIRE_WOOD_COST, ITEM_CATALOG, MUSHROOM_TO_ITEM_ID } from '../../../game/itemCatalog';
 import { MUSHROOM_SPECIES_INFO } from '../../../game/gameLogic';
-import { refillBottlesFromSource } from '../../../game/survivalEngine';
+import { refillPlayerBottle } from '../refillPlayerBottle';
 import { getItemName, getMushroomCopy, t } from '../../../i18n/i18n';
 import { getEntryName } from './interactionControllerLabels';
 import type { InteractionActionHost } from './interactionControllerTypes';
@@ -35,12 +35,7 @@ export const handleInteractionPrimaryAction = (host: InteractionActionHost): voi
       return;
     }
     if (!host.hoveredDeadfall && host.canRefillBogWater && inventory.bottles.length > 0) {
-      const res = refillBottlesFromSource(inventory, 'bog_lake');
-      host.deps.onToast(res.message);
-      if (res.refilledCount > 0) {
-        sound.playFootstep('water');
-        host.deps.onFinishInventoryChange();
-      }
+      refillPlayerBottle(host.deps, 'bog_lake', player.pos);
     }
     return;
   }

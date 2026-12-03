@@ -1,3 +1,4 @@
+import type { CampfireRecipe } from '../game/survivalEngine';
 import type React from 'react';
 import type { InteractionPromptData, MushroomSpecies } from '../game/gameLogic';
 import type { ItemId, NavigationMode, PackingSelection } from '../game/itemCatalog';
@@ -133,8 +134,8 @@ export interface WorldActions {
   openSleepForSeatedTent: () => void;
   toggleWearItem: (itemId: ItemId) => void;
   sleepInSleepingBag: () => void;
-  cookAtCampfire: (recipe: 'seared_steak' | 'roasted_mushrooms') => void;
-  boilBottle: (uid: string) => void;
+  cookAtCampfire: (campfireId: string, recipe: CampfireRecipe) => boolean;
+  boilBottle: (campfireId: string, uid: string) => void;
   startSleep: (spot: SleepSpotInfo, hours: number) => void;
   wakeEarly: () => void;
   renderFullMap: (canvas: HTMLCanvasElement, zoom: number, panX: number, panZ: number) => void;

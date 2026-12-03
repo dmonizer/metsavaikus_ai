@@ -44,6 +44,10 @@ export const ITEM_COPY_EN: Record<ItemId, LocalizedItemCopy> = {
     secondary: 'Suitsuvorst',
     description: 'Ready-to-eat cured Baltic sausage. Dense calories, long staying power.',
   },
+  toasted_rye_bread: {
+    name: 'Toasted Rye Bread',
+    description: 'Dark rye bread toasted over a campfire. Gives a little warmth when eaten.',
+  },
   rye_bread: {
     name: 'Dark Rye Bread',
     secondary: 'Must leib',
@@ -177,6 +181,10 @@ export const ITEM_COPY_ET: Record<ItemId, LocalizedItemCopy> = {
   smoked_sausage: {
     name: 'Suitsuvorst',
     description: 'Söömiseks valmis maasuitsuvorst. Toekad ja kauapüsivad kalorid.',
+  },
+  toasted_rye_bread: {
+    name: 'Röstitud rukkileib',
+    description: 'Lõkkel röstitud must leib, mis annab süües veidi sooja.',
   },
   rye_bread: {
     name: 'Must leib',

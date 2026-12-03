@@ -15,10 +15,18 @@ import {
   eatFoodItem,
   loadFlashlightBattery,
   tryIgniteCampfire,
+  type CampfireRecipe,
 } from '../../../game/survivalEngine';
 import { getItemName, t } from '../../../i18n/i18n';
+import type { CampfireInfo } from '../../../world/architectureAndProps';
 import type { WorldActions } from '../../worldRuntimeContracts';
 import type { WorldActionsBuilderDeps } from './worldActionsBuilderTypes';
+
+const COOKING_EVENTS = {
+  seared_steak: 'player.campfire.sear_meat',
+  roasted_mushrooms: 'player.campfire.roast_mushrooms',
+  toasted_rye_bread: 'player.campfire.toast_bread',
+} satisfies Record<CampfireRecipe, string>;
 
 export function buildWorldItemActions(
   deps: WorldActionsBuilderDeps
@@ -39,6 +47,26 @@ export function buildWorldItemActions(
   | 'cookAtCampfire'
   | 'boilBottle'
 > {
+  const getLitCampfire = (id: string) => {
+    const campfire = deps.getPropsCtx()?.getCampfireInfo(id);
+    if (campfire?.lit) return campfire;
+    deps.getCallbacks().onToast(t('surv.fireMustBeLit'));
+    return null;
+  };
+
+  const emitCampfireEvent = (
+    type: string, { id, x, y, z }: CampfireInfo, payload: Record<string, unknown>
+  ) => {
+    deps.soundscape.engine.emitEvent({
+      type,
+      origin: 'player',
+      simulationTimestamp: deps.getSimClockMs(),
+      position: { x, y, z },
+      sourceEntityId: id,
+      payload,
+    });
+  };
+
   return {
     eatItem: (itemId: ItemId) => {
       if (deps.onRejectIfSwimming()) return;
@@ -94,6 +122,7 @@ export function buildWorldItemActions(
     },
     igniteCampfire: (campfireId: string) => {
       const propsCtx = deps.getPropsCtx();
+      if (!propsCtx?.getCampfireInfo(campfireId)) return null;
       const res = tryIgniteCampfire(
         deps.getInventory(),
         deps.weatherSky.currentWeather,
@@ -194,17 +223,27 @@ export function buildWorldItemActions(
       );
       deps.onFinishInventoryChange();
     },
-    cookAtCampfire: (recipe: 'seared_steak' | 'roasted_mushrooms') => {
+    cookAtCampfire: (campfireId, recipe) => {
+      const fire = getLitCampfire(campfireId);
+      if (!fire) return false;
       const res = cookCampfireRecipe(deps.getInventory(), recipe);
-      if (res.ok) deps.sound.playCookSizzle();
       deps.getCallbacks().onToast(res.message);
-      if (res.ok) deps.onFinishInventoryChange();
+      if (!res.ok) return false;
+      emitCampfireEvent(COOKING_EVENTS[recipe], fire, { itemId: recipe });
+      if (recipe !== 'toasted_rye_bread') deps.sound.playCookSizzle();
+      deps.onFinishInventoryChange();
+      return true;
     },
-    boilBottle: (uid: string) => {
+    boilBottle: (campfireId, uid) => {
+      const fire = getLitCampfire(campfireId);
+      if (!fire) return;
       const res = boilBottleAtCampfire(deps.getInventory(), uid);
-      if (res.ok) deps.sound.playCookSizzle();
       deps.getCallbacks().onToast(res.message);
-      if (res.ok) deps.onFinishInventoryChange();
+      if (!res.ok) return;
+      emitCampfireEvent(res.boiled ? 'player.campfire.boil_water' : 'player.campfire.warm_water', fire, {
+        bottleUid: uid,
+      });
+      deps.onFinishInventoryChange();
     },
   };
 }

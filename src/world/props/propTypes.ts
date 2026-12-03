@@ -121,9 +121,10 @@ export interface TentInfo {
 
 export interface WorldInteractionHandlers {
   onOpenSleep?: (spot: SleepSpotInfo) => void;
+  onToggleCampfire?: (campfire: CampfireInfo) => void;
   onOpenCampfire?: (campfire: CampfireInfo) => void;
   onPackUpTent?: (tentId: string) => void;
-  onRefillWell?: (source: 'clean_well' | 'stale_well', label: string) => void;
+  onRefillWell?: (source: 'clean_well' | 'stale_well', position: { x: number; y: number; z: number }) => void;
   onLootCrate?: (
     crateId: string,
     label: string,

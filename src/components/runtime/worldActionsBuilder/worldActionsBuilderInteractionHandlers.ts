@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { addItemToInventory, removeStackItem } from '../../../game/itemCatalog';
-import { refillBottlesFromSource } from '../../../game/survivalEngine';
+import { refillPlayerBottle } from '../refillPlayerBottle';
 import { getItemName, t } from '../../../i18n/i18n';
 import type { WorldInteractionHandlers } from '../../../world/architectureAndProps';
 import type { WorldInteractionHandlerDeps } from './worldActionsBuilderTypes';
@@ -19,6 +19,7 @@ export function buildWorldInteractionHandlers(
       deps.onPushSurvivalSnapshot();
       deps.getCallbacks().onOpenSleepModal(spot);
     },
+    onToggleCampfire: deps.onToggleCampfire,
     onOpenCampfire: (campfire) => {
       deps.setUiModalOpen(true);
       deps.player.resetIdleMotionFlags();
@@ -35,10 +36,8 @@ export function buildWorldInteractionHandlers(
       deps.getCallbacks().onToast(t('prop.tentPackedUp'));
       deps.onFinishInventoryChange();
     },
-    onRefillWell: (source) => {
-      const res = refillBottlesFromSource(deps.getInventory(), source);
-      deps.getCallbacks().onToast(res.message);
-      if (res.refilledCount > 0) deps.onFinishInventoryChange();
+    onRefillWell: (source, position) => {
+      refillPlayerBottle({ ...deps, onToast: deps.getCallbacks().onToast }, source, position);
     },
     onLootCrate: (_crateId, label, loot) => {
       const names: string[] = [];
