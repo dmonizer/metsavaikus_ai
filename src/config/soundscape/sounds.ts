@@ -1,280 +1,13 @@
 import type { SoundDefinition } from '../../soundscape/types';
 
-/*
- * ============================================================================
- * SoundDefinition Reference & Examples (see src/soundscape/types.ts)
- * ============================================================================
- *
- * Shared input formats:
- *   DurationInput : number (ms) | string ('250ms' | '3s' | '5m' | '1h')
- *   DistanceInput : number (m)  | string ('15m' | '1.5km')
- *   RangeInput    : number | [min, max]
- *   ClockDomain   : 'simulation' | 'real'
- *   BusId         : 'master' | 'environment' | 'environment.ambience'
- *                 | 'environment.weather' | 'environment.weather.rain'
- *                 | 'environment.weather.wind' | 'environment.weather.thunder'
- *                 | 'environment.water' | 'environment.wildlife'
- *                 | 'environment.wildlife.birds' | 'environment.wildlife.mammals'
- *                 | 'environment.wildlife.insects' | 'player' | 'player.movement'
- *                 | 'player.breathing' | 'player.vocalisation' | 'player.equipment'
- *                 | 'objects' | 'weapons' | 'music' | 'ui'
- *   FeatureType   : 'river' | 'bog' | 'water' | 'road' | 'village' | 'campfire' | 'shelter'
- *   WeatherType   : 'clear' | 'mist' | 'cloudy' | 'rain' | 'light_rain' | 'storm'
- *   BiomeId       : 'village' | 'abandoned' | 'island' | 'swamp' | 'road'
- *                 | 'thicket' | 'forest' | 'meadow' | 'marsh'
- *   SurfaceMaterial: 'forest_floor' | 'grass' | 'gravel' | 'soil' | 'mud' | 'wood'
- *                 | 'wooden_boardwalk' | 'wooden_floor' | 'decrepit_wooden_floor'
- *                 | 'stone' | 'concrete' | 'metal' | 'glass' | 'snow' | 'ice' | 'water'
- *   GaitType      : 'walk' | 'run' | 'sprint' | 'crouch' | 'wade' | 'swim' | 'jump' | 'land' | 'slide'
- *
- * ----------------------------------------------------------------------------
- * Plain-English Glossary: What Each Option Actually Means
- * ----------------------------------------------------------------------------
- *
- * CLOCKS (`clock`)
- *   'simulation' : Uses in-game world clock (speeds up during sleep/time-scale, pauses when sim is paused).
- *   'real'       : Uses real wall-clock time in seconds/ms (best for UI, impacts, cooldowns).
- *
- * TRIGGER TYPES (`trigger.type`)
- *   'event'        : Fires only when the game emits a specific event (e.g. 'water.impact.stone', 'player.jump').
- *   'continuous'   : Always-on bed/layer (like forest ambience or rain); starts when conditions are true, stops when false.
- *   'state_driven' : Like 'continuous', but controlled by live player/material state (footsteps, wading, swimming, breathing).
- *   'stochastic'   : Random wildlife/nature one-shots checked on an interval or rate with a probability roll (e.g. occasional owl/splash).
- *   'scheduled'    : Plans a target count of occurrences (`occurrencesPerWindow`) spread across a time window (e.g. 2–4 cuckoos per morning).
- *   'repeating'    : Repeats on a timer (`interval`) while conditions remain true.
- *
- * ASSET SELECTION (`playback.selection`) - how a clip is picked when `assets` has multiple entries:
- *   'weighted'    : Random roll biased by each asset's `weight` (weight 2 plays ~2x as often as weight 1). Repeats can happen back-to-back.
- *   'random'      : Pure uniform coin-flip across all assets (ignores weights; can play the same clip twice in a row).
- *   'sequential'  : Plays in strict order 0 -> 1 -> 2 -> 0 -> 1...
- *   'shuffle_bag' : Like drawing cards from a shuffled deck — plays EVERY clip once in random order before reshuffling,
- *                   so you get variety without hearing the same clip 3 times in a row while another never plays.
- *   avoidConsecutiveRepetition : Extra guard that tries not to pick the exact same clip twice in a row (even across reshuffles).
- *
- * CONCURRENCY POLICY (`playback.concurrencyPolicy`) - what happens if a sound hits `maxInstances` (or its bus cap):
- *   'allow'                   : Ignore the cap and layer the new sound on top anyway.
- *   'reject_new'              : Drop/ignore the new sound; keep existing ones playing.
- *   'restart'                 : Cut off the existing instance and start the new one from 0:00 (good for UI clicks / rapid re-triggers).
- *   'replace_oldest'          : Stop the oldest playing instance so the newest one can play (good for splashes/impacts).
- *   'replace_quietest'        : Stop the quietest playing instance (only if its priority <= new priority) to make room.
- *   'replace_lowest_priority' : Stop the lowest-priority playing instance (only if strictly lower priority than the new sound).
- *   'queue'                   : Wait until a slot frees up and play it then, unless it waited longer than `maxQueueAgeMs`.
- *   'virtualise'              : Track the sound silently in the engine (keeps its timer/phase alive without using an audio voice)
- *                               and resume audible playback if a voice slot opens later.
- *
- * CONDITION LOSS (`playback.onConditionLost`) - what happens to a playing sound when `conditions` become false:
- *   'finish'           : Let the current clip play out naturally to the end, then don't restart it.
- *   'fade_out'         : Smoothly fade volume to 0 over `fadeOutMs`, then stop.
- *   'crossfade'        : Fade out over `crossfadeMs` while transitioning to another layer (e.g. day -> night ambience).
- *   'pause'            : Freeze playback where it is so it can resume seamlessly if conditions return (`preserveOffsetOnResume`).
- *   'stop_immediately' : Hard cut right away (0 ms).
- *
- * SPATIAL MODES (`spatial.mode`) - where the sound comes from in 3D space:
- *   'non_spatial'       : Pure stereo / in-your-head (music, UI, global ambience beds — no 3D panning or distance fade).
- *   'world'             : Fixed 3D point in the world (a splash, campfire, or stone clack at exact x/y/z coordinates).
- *   'listener_relative' : Positioned at a fixed offset relative to your ears/head.
- *   'player_attached'   : Moves with the player (footsteps, clothing rustle, breathing, falls).
- *   'moving_entity'     : Tracks a moving world object/entity over time.
- *   'linear_feature'    : Positioned along the nearest point of a line feature like a stream or road (`onFeature`).
- *   'area' / 'volume'   : Spread across a 2D area or 3D volume (e.g. bog basin or forest canopy).
- *   'generated_point'   : Engine picks a random 3D point around the player within `spawnDistanceM` & `elevationOffsetM` (e.g. distant bird).
- *
- * SPATIAL ACOUSTICS & DISTANCE FIELDS (`spatial.*`)
- *   attenuation            : How volume drops with distance:
- *                              'none'             = same volume at any distance.
- *                              'inverse_distance' = realistic natural falloff (drops fast near you, lingers quietly far away).
- *                              'linear'           = straight-line fade from full volume at `referenceDistanceM` to 0 at `maximumDistanceM`.
- *   referenceDistanceM     : Distance (meters) inside which the sound stays at full 100% volume before fading out.
- *   maximumDistanceM       : Distance (meters) beyond which the sound is culled / inaudible.
- *   rolloffFactor          : Steepness multiplier for distance falloff (1.0 = normal, >1 = fades faster, <1 = carries farther).
- *   occlusion              : If true, walls/roofs/structures between the sound and you muffle it (lower volume & treble).
- *   environmentalAcoustics : If true, being inside a hut/tent applies indoor muffled filtering, roof attenuation, and room reverb.
- *   doppler                : Pitch-shift as a fast sound moves toward/away from you (like a passing siren).
- *                            Note: parsed by config, but currently unsupported / no-op in WebAudioHybridBackend.
- *   spawnDistanceM         : [min, max] distance from the player when placing a random world sound (e.g. ['15m', '60m']).
- *   elevationOffsetM       : Vertical height offset in meters above ground/water (e.g. [4, 14] puts bird calls up in treetops).
- *   onFeature              : Anchors spawned position onto the nearest matching map feature ('water', 'river', 'bog', 'campfire', etc.).
- *   attachTo               : Binds the sound to a named runtime emitter (e.g. 'campfire').
- *
- * CONDITIONS TIMING (`conditions.*`)
- *   durationMs   : Debounce / sustain time — condition must stay TRUE continuously for this long before triggering.
- *   hysteresisMs : Anti-flicker hold — once true, stays considered true for this long after turning false (stops rapid on/off jitter).
- *
- * SCHEDULE & LIMITS (`schedule.*`, `limits.*`)
- *   interval              : [min, max] time between attempts or repeats.
- *   ratePerMinute         : Average random attempts per minute (alternative to fixed `interval`).
- *   probabilityPerAttempt : 0..1 chance each attempt actually plays (0.35 = plays 35% of the time).
- *   occurrencesPerWindow  : [min, max] total times a 'scheduled' sound plans to fire inside its active time window.
- *   windowProbability     : 0..1 chance the sound participates at all in a given time window (e.g. 0.5 = some mornings silent).
- *   minInterval           : Hard minimum gap between two plays of this sound (never fires faster than this).
- *   cooldown              : Lockout duration after playing before the sound can trigger again.
- *   quotaScope            : Where the occurrence counter is tracked ('global', 'biome', 'region', 'player', 'emitter', 'entity').
- *   quotaPeriod           : When the occurrence counter resets ('day', 'night', 'window', 'rolling', 'all_time').
- *   quotaGroup            : Shared bucket name so several different sounds share one combined quota limit.
- *   missedOccurrence      : If a scheduled time passed while conditions were false: 'skip' drops it, 'play_latest' catches up once.
- *
- * OTHER FIELDS
- *   extends / $remove         : Copy all fields from another sound id, override what you change, and optionally delete parent keys.
- *   isLongGaitLoop / gaitRole : Marks a continuous footstep/swim recording so the engine crossfades it smoothly with player movement.
- *   embeddedThunderSuppressed : Silences thunder baked into a rain recording when separate dynamic thunder is already handling it.
- *
- * ----------------------------------------------------------------------------
- * Example 1: Full kitchen-sink reference showing EVERY field & option
- * ----------------------------------------------------------------------------
- * {
- *   id: 'example_full_sound',              // REQUIRED (string, unique across SOUNDSCAPE_SOUNDS)
- *   extends: 'base_sound_id',              // OPTIONAL (string: inherit & deep-merge another SoundDefinition id)
- *   $remove: ['schedule', 'limits'],       // OPTIONAL (string[]: top-level keys to delete from parent when using extends)
- *   bus: 'environment.wildlife.birds',     // REQUIRED (BusId from buses.ts; inherits if omitted when using extends)
- *
- *   trigger: {                             // REQUIRED
- *     type: 'stochastic',                  // REQUIRED: 'event' | 'scheduled' | 'stochastic' | 'continuous' | 'repeating' | 'state_driven'
- *     event: 'water.impact.stone',         // OPTIONAL (string: single event name; used when type === 'event')
- *     events: ['water.impact.stone', 'water.impact.wood'], // OPTIONAL (string[]: multiple event names; used when type === 'event')
- *   },
- *
- *   assets: [                              // REQUIRED (PlaybackAssetRef[]; assetId must exist in assets.ts)
- *     { assetId: 'distant-water-splash', weight: 0.7 }, // assetId: REQUIRED (string), weight: OPTIONAL (number, default 1)
- *     { assetId: 'proc_water_plunge_splash', weight: 0.3 },
- *   ],
- *
- *   playback: {                            // REQUIRED (object; all inner fields are OPTIONAL)
- *     volume: [0.35, 0.75],                // OPTIONAL (RangeInput, 0..1+ gain)
- *     pitch: [0.92, 1.08],                 // OPTIONAL (RangeInput, playbackRate / pitch multiplier)
- *     speed: [0.95, 1.05],                 // OPTIONAL (RangeInput, playback speed multiplier)
- *     loop: {                              // OPTIONAL (repeat / looping policy)
- *       count: 'infinite',                 //   OPTIONAL (number | 'infinite'; omit or 1 for one-shot)
- *       pause: ['2s', '6s'],               //   OPTIONAL ([DurationInput, DurationInput] gap between repeats)
- *       preserveOffsetOnResume: true,      //   OPTIONAL (boolean: resume long loop from previous offset)
- *     },
- *     fadeInMs: 400,                       // OPTIONAL (DurationInput)
- *     fadeOutMs: '1.2s',                   // OPTIONAL (DurationInput)
- *     crossfadeMs: 600,                    // OPTIONAL (DurationInput)
- *     onConditionLost: 'fade_out',         // OPTIONAL: 'finish' | 'fade_out' | 'crossfade' | 'pause' | 'stop_immediately'
- *     priority: 50,                        // OPTIONAL (number, higher wins under concurrency limits)
- *     maxInstances: 3,                     // OPTIONAL (number, max concurrent voices for this sound)
- *     concurrencyPolicy: 'replace_oldest', // OPTIONAL: 'allow' | 'reject_new' | 'restart' | 'replace_oldest'
- *                                          //         | 'replace_quietest' | 'replace_lowest_priority' | 'queue' | 'virtualise'
- *     selection: 'shuffle_bag',            // OPTIONAL: 'weighted' | 'random' | 'sequential' | 'shuffle_bag'
- *     avoidConsecutiveRepetition: true,    // OPTIONAL (boolean)
- *     maxQueueAgeMs: '200ms',              // OPTIONAL (DurationInput, used with concurrencyPolicy: 'queue')
- *     isLongGaitLoop: false,               // OPTIONAL (boolean: marks long continuous footstep/gait loops)
- *   },
- *
- *   spatial: {                             // REQUIRED
- *     mode: 'world',                       // REQUIRED: 'non_spatial' | 'world' | 'listener_relative' | 'player_attached'
- *                                          //         | 'moving_entity' | 'linear_feature' | 'area' | 'volume' | 'generated_point'
- *     attenuation: 'inverse_distance',     // OPTIONAL: 'none' | 'inverse_distance' | 'linear'
- *     referenceDistanceM: '5m',            // OPTIONAL (DistanceInput)
- *     maximumDistanceM: 90,                // OPTIONAL (DistanceInput)
- *     rolloffFactor: 1.0,                  // OPTIONAL (number)
- *     occlusion: true,                     // OPTIONAL (boolean: shelter/wall ray occlusion)
- *     environmentalAcoustics: true,        // OPTIONAL (boolean: interior/tent roof/wall filtering & reverb)
- *     doppler: false,                      // OPTIONAL (boolean)
- *     spawnDistanceM: ['12m', '45m'],      // OPTIONAL ([DistanceInput, DistanceInput] for stochastic/generated world spawns)
- *     elevationOffsetM: [2, 12],           // OPTIONAL (RangeInput: vertical spawn offset in meters, e.g. tree canopy)
- *     onFeature: 'water',                  // OPTIONAL (FeatureType: anchor generated point onto nearest feature)
- *     attachTo: 'campfire',                // OPTIONAL (string: named runtime emitter anchor)
- *   },
- *
- *   conditions: {                          // OPTIONAL (ConditionNode; supports recursive all / any / not)
- *     all: [                               // OPTIONAL (ConditionNode[]: every child must match)
- *       { 'weather.type': { in: ['clear', 'cloudy', 'light_rain'] } },
- *       { 'weather.windSpeed': { between: [0, 0.8] } },
- *       { 'astronomy.is_night': false },
- *       { 'listener.underwater': false },
- *       { 'listener.biome': { not_in: ['village'] } },
- *       { 'listener.distanceToFeature': { type: 'water', lte: '40m' } }, // DistanceToFeatureCondition: gt | gte | lt | lte
- *       { 'player.activity': { ne: 'sleeping' } },
- *       { any: [{ 'structure.enclosure': { lt: 0.5 } }, { 'structure.has_roof': false }] }, // OPTIONAL (ConditionNode[])
- *       { not: { 'weather.type': 'storm' } },                                               // OPTIONAL (ConditionNode)
- *     ],
- *     time: {                              // OPTIONAL (TimeConditionDef: 'HH:MM' 24h strings, may cross midnight)
- *       from: '04:30',                     //   OPTIONAL ('HH:MM')
- *       to: '21:00',                       //   OPTIONAL ('HH:MM')
- *       windows: [['04:30', '09:00'], { from: '18:00', to: '21:00' }], // OPTIONAL (Array<[from, to] | { from, to }>)
- *     },
- *     custom: {                            // OPTIONAL ({ name: string, params?: Record<string, unknown> })
- *       name: 'myCustomEvaluator',
- *       params: { threshold: 0.5 },
- *     },
- *     durationMs: '2s',                    // OPTIONAL (DurationInput: condition must stay true for this long)
- *     hysteresisMs: '1s',                  // OPTIONAL (DurationInput: hold true briefly after becoming false)
- *     // Comparison operators for any context path lookup:
- *     //   literal value (exact eq) OR { eq, ne, gt, gte, lt, lte, in, not_in, between: [min, max], within: DurationInput }
- *   },
- *
- *   schedule: {                            // OPTIONAL (ScheduleDef: used with 'stochastic' | 'scheduled' | 'repeating')
- *     occurrencesPerWindow: [1, 3],        // OPTIONAL ([min, max] scheduled occurrences per active window)
- *     interval: ['2m', '8m'],              // OPTIONAL ([DurationInput, DurationInput] between attempts/repeats)
- *     ratePerMinute: 0.4,                  // OPTIONAL (number, Poisson-like attempt rate per minute)
- *     probabilityPerAttempt: 0.5,          // OPTIONAL (number 0..1)
- *     initialDelay: '10s',                 // OPTIONAL (DurationInput)
- *     clock: 'simulation',                 // OPTIONAL (ClockDomain: 'simulation' | 'real')
- *     quotaScope: 'biome',                 // OPTIONAL: 'global' | 'player' | 'region' | 'biome' | 'emitter' | 'entity'
- *     quotaPeriod: 'day',                  // OPTIONAL: 'day' | 'night' | 'window' | 'rolling' | 'all_time'
- *     quotaGroup: 'morning_birds',         // OPTIONAL (string: shared quota bucket across multiple sounds)
- *     minInterval: '90s',                  // OPTIONAL (DurationInput)
- *     maxOccurrences: 4,                   // OPTIONAL (number)
- *     missedOccurrence: 'skip',            // OPTIONAL: 'skip' | 'play_latest'
- *     windowProbability: 0.75,             // OPTIONAL (number 0..1: chance the sound is active in a given window)
- *   },
- *
- *   limits: {                              // OPTIONAL (LimitsDef: rate-limiting & quotas for any trigger type)
- *     quotaPeriod: 'rolling',              // OPTIONAL: 'day' | 'night' | 'window' | 'rolling' | 'all_time'
- *     quotaGroup: 'splash_group',          // OPTIONAL (string)
- *     maxOccurrences: 10,                  // OPTIONAL (number)
- *     minInterval: '120ms',                // OPTIONAL (DurationInput)
- *     cooldown: '500ms',                   // OPTIONAL (DurationInput)
- *     scope: 'global',                     // OPTIONAL (QuotaScope)
- *     clock: 'real',                       // OPTIONAL (ClockDomain)
- *   },
- *
- *   tags: ['wildlife', 'birds', 'day'],    // OPTIONAL (string[]: used by disturbances, exceptions, diagnostics)
- *   gaitRole: {                            // OPTIONAL (links a state_driven loop to player gait/surface matching)
- *     surface: 'forest_floor',             //   OPTIONAL (SurfaceMaterial)
- *     gait: 'walk',                        //   OPTIONAL (GaitType)
- *   },
- *   embeddedThunderSuppressed: false,      // OPTIONAL (boolean: suppress embedded thunder tail in storm rain loops)
- * }
- *
- * ----------------------------------------------------------------------------
- * Example 2: Minimal event-driven object impact sound (e.g. stone into water)
- * ----------------------------------------------------------------------------
- * {
- *   id: 'example_stone_plop',
- *   bus: 'objects',
- *   trigger: { type: 'event', event: 'water.impact.stone' },
- *   assets: [{ assetId: 'proc_water_plunge_splash' }],
- *   playback: { volume: [0.45, 0.8], pitch: [1.0, 1.2], priority: 66, maxInstances: 4 },
- *   spatial: { mode: 'world', attenuation: 'inverse_distance', referenceDistanceM: 3.5, maximumDistanceM: 65 },
- *   tags: ['impact', 'water', 'stone'],
- * }
- *
- * ----------------------------------------------------------------------------
- * Example 3: Inherited variant using `extends` and `$remove`
- * ----------------------------------------------------------------------------
- * {
- *   id: 'example_quiet_variant',
- *   extends: 'example_stone_plop',
- *   $remove: ['limits'],
- *   bus: 'objects',
- *   trigger: { type: 'event', event: 'water.impact.object' },
- *   assets: [{ assetId: 'distant-water-splash' }],
- *   playback: { volume: [0.25, 0.45] },
- *   spatial: { mode: 'world', maximumDistanceM: 40 },
- * }
- */
-
 export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
-  // =========================================================================
-  // 1. Biome Ambience Layers
-  // =========================================================================
   {
     id: 'forest_day_ambience',
     bus: 'environment.ambience',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'forest-day-ambience' }],
+    assets: [
+      { assetId: 'forest-day-ambience' },
+    ],
     playback: {
       volume: 0.24,
       loop: { count: 'infinite' },
@@ -299,7 +32,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'forest_night_ambience',
     bus: 'environment.ambience',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'forest-night-ambience' }],
+    assets: [
+      { assetId: 'forest-night-ambience' },
+    ],
     playback: {
       volume: 0.22,
       loop: { count: 'infinite' },
@@ -320,13 +55,14 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     tags: ['ambience', 'forest', 'night'],
   },
   {
-    id: 'marsh_ambience',
+    id: 'marsh_ambience_morning',
     bus: 'environment.ambience',
     trigger: { type: 'continuous' },
     assets: [
-      { assetId: 'marsh-ambience' },
+      { assetId: 'marsh-ambience-03' },
       { assetId: 'marsh-ambience-01' },
       { assetId: 'marsh-ambience-02' },
+      { assetId: 'marsh-ambience-05', weight: 1 },
     ],
     playback: {
       volume: 0.25,
@@ -344,6 +80,7 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
         { 'listener.underwater': false },
         { 'listener.biome': { in: ['swamp', 'marsh', 'island'] } },
       ],
+      time: { from: '05:00', to: '09:00' },
     },
     tags: ['ambience', 'marsh'],
   },
@@ -351,7 +88,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'indoor_room_tone',
     bus: 'environment.ambience',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'proc_room_tone' }],
+    assets: [
+      { assetId: 'proc_room_tone' },
+    ],
     playback: {
       volume: 0.14,
       loop: { count: 'infinite' },
@@ -371,15 +110,13 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     },
     tags: ['indoor', 'room_tone'],
   },
-
-  // =========================================================================
-  // 2. Weather & Water Layers
-  // =========================================================================
   {
     id: 'wind_open',
     bus: 'environment.weather.wind',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'wind-open-loop' }],
+    assets: [
+      { assetId: 'wind-open-loop' },
+    ],
     playback: {
       volume: 0.22,
       loop: { count: 'infinite' },
@@ -403,7 +140,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'wind_forest_trees',
     bus: 'environment.weather.wind',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'wind-forest-trees-loop' }],
+    assets: [
+      { assetId: 'wind-forest-trees-loop' },
+    ],
     playback: {
       volume: 0.28,
       loop: { count: 'infinite' },
@@ -428,7 +167,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'rain_clean_loop',
     bus: 'environment.weather.rain',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'rain-clean-loop' }],
+    assets: [
+      { assetId: 'rain-clean-loop' },
+    ],
     playback: {
       volume: 0.36,
       loop: { count: 'infinite' },
@@ -453,7 +194,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'rain_embedded_thunder_loop',
     bus: 'environment.weather.rain',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'rain_and_thunder_bg_mp3' }],
+    assets: [
+      { assetId: 'rain_and_thunder_bg_mp3' },
+    ],
     playback: {
       volume: 0.34,
       loop: { count: 'infinite' },
@@ -478,7 +221,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'rain_roof_loop',
     bus: 'environment.weather.rain',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'proc_rain_roof' }],
+    assets: [
+      { assetId: 'proc_rain_roof' },
+    ],
     playback: {
       volume: 0.34,
       loop: { count: 'infinite' },
@@ -489,10 +234,7 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
       maxInstances: 1,
       concurrencyPolicy: 'reject_new',
     },
-    spatial: {
-      mode: 'non_spatial',
-      environmentalAcoustics: false,
-    },
+    spatial: { mode: 'non_spatial', environmentalAcoustics: false },
     conditions: {
       all: [
         { 'weather.precipitation': 'rain' },
@@ -507,7 +249,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'rain_tent_loop',
     bus: 'environment.weather.rain',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'rain-on-tent-loop' }],
+    assets: [
+      { assetId: 'rain-on-tent-loop' },
+    ],
     playback: {
       volume: 0.42,
       loop: { count: 'infinite' },
@@ -518,10 +262,7 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
       maxInstances: 1,
       concurrencyPolicy: 'reject_new',
     },
-    spatial: {
-      mode: 'non_spatial',
-      environmentalAcoustics: false,
-    },
+    spatial: { mode: 'non_spatial', environmentalAcoustics: false },
     conditions: {
       all: [
         { 'weather.precipitation': 'rain' },
@@ -542,7 +283,7 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
       { assetId: 'thunder_clap_close_04_mp3' },
     ],
     playback: {
-      volume: [0.75, 1.0],
+      volume: [0.75, 1],
       pitch: [0.92, 1.06],
       fadeInMs: 20,
       fadeOutMs: 600,
@@ -562,18 +303,16 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
       environmentalAcoustics: true,
     },
     embeddedThunderSuppressed: true,
-    limits: {
-      minInterval: '3s',
-      scope: 'global',
-      clock: 'simulation',
-    },
+    limits: { minInterval: '3s', scope: 'global', clock: 'simulation' },
     tags: ['weather', 'thunder'],
   },
   {
     id: 'roof_water_trickling',
     bus: 'environment.water',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'roof-water-trickling-loop' }],
+    assets: [
+      { assetId: 'roof-water-trickling-loop' },
+    ],
     playback: {
       volume: 0.24,
       loop: { count: 'infinite' },
@@ -606,10 +345,6 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     },
     tags: ['water', 'drip', 'post_rain'],
   },
-
-  // =========================================================================
-  // 3. Scheduled & Stochastic Wildlife Rules
-  // =========================================================================
   {
     id: 'forest_birds_chirp',
     bus: 'environment.wildlife.birds',
@@ -651,18 +386,16 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
         { 'listener.underwater': false },
       ],
     },
-    schedule: {
-      interval: ['3s', '11s'],
-      probabilityPerAttempt: 0.72,
-      clock: 'simulation',
-    },
+    schedule: { interval: ['3s', '11s'], probabilityPerAttempt: 0.72, clock: 'simulation' },
     tags: ['wildlife', 'birds', 'songbird'],
   },
   {
     id: 'field_crickets',
     bus: 'environment.wildlife.insects',
     trigger: { type: 'stochastic' },
-    assets: [{ assetId: 'proc_cricket' }],
+    assets: [
+      { assetId: 'proc_cricket' },
+    ],
     playback: {
       volume: [0.18, 0.34],
       pitch: [0.95, 1.06],
@@ -694,25 +427,23 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
         { 'listener.underwater': false },
       ],
     },
-    schedule: {
-      interval: ['2s', '8s'],
-      probabilityPerAttempt: 0.78,
-      clock: 'simulation',
-    },
+    schedule: { interval: ['2s', '8s'], probabilityPerAttempt: 0.78, clock: 'simulation' },
     tags: ['wildlife', 'insects', 'crickets'],
   },
   {
     id: 'bog_mosquitoes',
     bus: 'environment.wildlife.insects',
     trigger: { type: 'stochastic' },
-    assets: [{ assetId: 'proc_insect_buzz' }],
+    assets: [
+      { assetId: 'marsh-ambience-04' },
+    ],
     playback: {
       volume: [0.16, 0.3],
       pitch: [0.94, 1.08],
       fadeInMs: 80,
       fadeOutMs: 160,
       priority: 18,
-      maxInstances: 2,
+      maxInstances: 1,
       concurrencyPolicy: 'reject_new',
     },
     spatial: {
@@ -733,18 +464,16 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
         { 'listener.underwater': false },
       ],
     },
-    schedule: {
-      interval: ['5s', '16s'],
-      probabilityPerAttempt: 0.65,
-      clock: 'simulation',
-    },
+    schedule: { interval: ['5s', '16s'], probabilityPerAttempt: 0.65, clock: 'simulation' },
     tags: ['wildlife', 'insects', 'mosquito'],
   },
   {
     id: 'woodpecker_drumming_close',
     bus: 'environment.wildlife.birds',
     trigger: { type: 'scheduled' },
-    assets: [{ assetId: 'woodpecker_close_mp3' }],
+    assets: [
+      { assetId: 'woodpecker_close_mp3' },
+    ],
     playback: {
       volume: [0.55, 0.85],
       pitch: [0.96, 1.04],
@@ -766,7 +495,14 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     },
     conditions: {
       all: [
-        { time: { windows: [['05:00', '08:00'], ['16:00', '19:00']] } },
+        {
+          time: {
+            windows: [
+              ['05:00', '08:00'],
+              ['16:00', '19:00'],
+            ],
+          },
+        },
         { 'weather.type': { in: ['clear', 'cloudy', 'mist'] } },
         { 'listener.biome': { in: ['forest', 'thicket', 'island', 'abandoned'] } },
         { 'listener.underwater': false },
@@ -788,7 +524,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     extends: 'woodpecker_drumming_close',
     bus: 'environment.wildlife.birds',
     trigger: { type: 'scheduled' },
-    assets: [{ assetId: 'woodpecker_distant_mp3' }],
+    assets: [
+      { assetId: 'woodpecker_distant_mp3' },
+    ],
     playback: {
       volume: [0.32, 0.58],
       pitch: [0.97, 1.03],
@@ -813,7 +551,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'nighttime_bird_escape',
     bus: 'environment.wildlife.birds',
     trigger: { type: 'event', event: 'wildlife.bird.escape' },
-    assets: [{ assetId: 'bird_escaping_flight_mp3' }],
+    assets: [
+      { assetId: 'bird_escaping_flight_mp3' },
+    ],
     playback: {
       volume: [0.5, 0.78],
       pitch: [0.95, 1.05],
@@ -852,7 +592,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'bird_escaping_flight_gunshot',
     bus: 'environment.wildlife.birds',
     trigger: { type: 'event', event: 'wildlife.bird.startled_gunshot' },
-    assets: [{ assetId: 'bird_escaping_flight_mp3' }],
+    assets: [
+      { assetId: 'bird_escaping_flight_mp3' },
+    ],
     playback: {
       volume: [0.65, 0.92],
       pitch: [0.95, 1.06],
@@ -872,16 +614,16 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
       occlusion: true,
       environmentalAcoustics: true,
     },
-    conditions: {
-      'listener.underwater': false,
-    },
+    conditions: { 'listener.underwater': false },
     tags: ['wildlife', 'birds', 'startled', 'gunshot_reaction'],
   },
   {
     id: 'wolf_howl',
     bus: 'environment.wildlife.mammals',
     trigger: { type: 'scheduled' },
-    assets: [{ assetId: 'wolf_howl_mp3' }],
+    assets: [
+      { assetId: 'wolf_howl_mp3' },
+    ],
     playback: {
       volume: [0.45, 0.78],
       pitch: [0.97, 1.03],
@@ -923,7 +665,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'tawny_owl_hooting',
     bus: 'environment.wildlife.birds',
     trigger: { type: 'stochastic' },
-    assets: [{ assetId: 'tawny_owl_mp3' }],
+    assets: [
+      { assetId: 'tawny_owl_mp3' },
+    ],
     playback: {
       volume: [0.3, 0.6],
       pitch: [0.96, 1.04],
@@ -951,12 +695,7 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
         { 'listener.underwater': false },
       ],
     },
-    schedule: {
-      interval: ['3m', '12m'],
-      probabilityPerAttempt: 0.45,
-      minInterval: '2m',
-      clock: 'simulation',
-    },
+    schedule: { interval: ['3m', '12m'], probabilityPerAttempt: 0.45, minInterval: '2m', clock: 'simulation' },
     tags: ['wildlife', 'birds', 'nocturnal'],
   },
   {
@@ -988,24 +727,28 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     },
     conditions: {
       all: [
-        { time: { windows: [['21:00', '23:59'], ['00:00', '05:00']] } },
+        {
+          time: {
+            windows: [
+              ['21:00', '23:59'],
+              ['00:00', '05:00'],
+            ],
+          },
+        },
         { 'weather.type': { in: ['clear', 'cloudy', 'mist'] } },
         { 'listener.underwater': false },
       ],
     },
-    schedule: {
-      interval: ['8m', '24m'],
-      probabilityPerAttempt: 0.35,
-      minInterval: '6m',
-      clock: 'simulation',
-    },
+    schedule: { interval: ['8m', '24m'], probabilityPerAttempt: 0.35, minInterval: '6m', clock: 'simulation' },
     tags: ['wildlife', 'mammals', 'nocturnal'],
   },
   {
     id: 'occasional_waterside_splash',
     bus: 'environment.water',
     trigger: { type: 'stochastic' },
-    assets: [{ assetId: 'distant-water-splash' }],
+    assets: [
+      { assetId: 'distant-water-splash' },
+    ],
     playback: {
       volume: [0.28, 0.55],
       pitch: [0.9, 1.12],
@@ -1034,11 +777,7 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
         { 'listener.underwater': false },
       ],
     },
-    schedule: {
-      interval: ['5m', '30m'],
-      probabilityPerAttempt: 0.4,
-      clock: 'simulation',
-    },
+    schedule: { interval: ['5m', '30m'], probabilityPerAttempt: 0.4, clock: 'simulation' },
     tags: ['water', 'splash'],
   },
   {
@@ -1046,7 +785,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     extends: 'occasional_waterside_splash',
     bus: 'environment.water',
     trigger: { type: 'event', event: 'water.splash' },
-    assets: [{ assetId: 'distant-water-splash' }],
+    assets: [
+      { assetId: 'distant-water-splash' },
+    ],
     playback: {
       volume: [0.35, 0.6],
       pitch: [0.92, 1.1],
@@ -1067,18 +808,16 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
       environmentalAcoustics: true,
     },
   },
-
-  // =========================================================================
-  // 4. Player Movement, Gait Loops & Physiology
-  // =========================================================================
   {
     id: 'forest_floor_walk',
     bus: 'player.movement',
     trigger: { type: 'state_driven' },
-    assets: [{ assetId: 'footsteps_moss_twigs_mp3' }],
+    assets: [
+      { assetId: 'footsteps_moss_twigs_mp3' },
+    ],
     playback: {
       volume: 0.46,
-      pitch: 1.0,
+      pitch: 1,
       loop: { count: 'infinite', preserveOffsetOnResume: true },
       fadeInMs: 120,
       fadeOutMs: 160,
@@ -1096,10 +835,12 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'gravel_walk_loop',
     bus: 'player.movement',
     trigger: { type: 'state_driven' },
-    assets: [{ assetId: 'walking_gravel_mp3' }],
+    assets: [
+      { assetId: 'walking_gravel_mp3' },
+    ],
     playback: {
       volume: 0.48,
-      pitch: 1.0,
+      pitch: 1,
       loop: { count: 'infinite', preserveOffsetOnResume: true },
       fadeInMs: 120,
       fadeOutMs: 160,
@@ -1117,10 +858,12 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'water_wade_loop',
     bus: 'player.movement',
     trigger: { type: 'state_driven' },
-    assets: [{ assetId: 'walking_water_mp3' }],
+    assets: [
+      { assetId: 'walking_water_mp3' },
+    ],
     playback: {
       volume: 0.56,
-      pitch: 1.0,
+      pitch: 1,
       loop: { count: 'infinite', preserveOffsetOnResume: true },
       fadeInMs: 140,
       fadeOutMs: 200,
@@ -1138,10 +881,12 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'water_swim_loop',
     bus: 'player.movement',
     trigger: { type: 'state_driven' },
-    assets: [{ assetId: 'proc_water_swim_loop' }],
+    assets: [
+      { assetId: 'proc_water_swim_loop' },
+    ],
     playback: {
       volume: 0.62,
-      pitch: 1.0,
+      pitch: 1,
       loop: { count: 'infinite', preserveOffsetOnResume: true },
       fadeInMs: 140,
       fadeOutMs: 160,
@@ -1159,7 +904,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'swamp_mud_wade',
     bus: 'player.movement',
     trigger: { type: 'event', event: 'material.step.mud' },
-    assets: [{ assetId: 'proc_swamp_mud_wade' }],
+    assets: [
+      { assetId: 'proc_swamp_mud_wade' },
+    ],
     playback: {
       volume: 0.56,
       pitch: [0.88, 1.12],
@@ -1224,7 +971,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'floorboard_creak',
     bus: 'objects',
     trigger: { type: 'event', event: 'player.step.creak' },
-    assets: [{ assetId: 'proc_floorboard_creak' }],
+    assets: [
+      { assetId: 'proc_floorboard_creak' },
+    ],
     playback: {
       volume: [0.24, 0.45],
       pitch: [0.88, 1.12],
@@ -1248,7 +997,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'breathing_rest',
     bus: 'player.breathing',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'breathing-rest-loop' }],
+    assets: [
+      { assetId: 'breathing-rest-loop' },
+    ],
     playback: {
       volume: 0.14,
       loop: { count: 'infinite' },
@@ -1272,7 +1023,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'breathing_walk',
     bus: 'player.breathing',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'breathing-walk-loop' }],
+    assets: [
+      { assetId: 'breathing-walk-loop' },
+    ],
     playback: {
       volume: 0.2,
       loop: { count: 'infinite' },
@@ -1296,7 +1049,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'breathing_exerted',
     bus: 'player.breathing',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'breathing-exerted-loop' }],
+    assets: [
+      { assetId: 'breathing-exerted-loop' },
+    ],
     playback: {
       volume: 0.3,
       loop: { count: 'infinite' },
@@ -1320,7 +1075,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'breathing_exhausted',
     bus: 'player.breathing',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'proc_breathing_exhausted' }],
+    assets: [
+      { assetId: 'proc_breathing_exhausted' },
+    ],
     playback: {
       volume: 0.4,
       loop: { count: 'infinite' },
@@ -1345,7 +1102,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'clothing_rustle',
     bus: 'player.equipment',
     trigger: { type: 'event', events: ['player.jump', 'player.land', 'player.equipment.rustle'] },
-    assets: [{ assetId: 'proc_clothing_rustle' }],
+    assets: [
+      { assetId: 'proc_clothing_rustle' },
+    ],
     playback: {
       volume: [0.25, 0.4],
       pitch: [0.92, 1.08],
@@ -1362,7 +1121,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'player_fall_water',
     bus: 'player.movement',
     trigger: { type: 'event', event: 'material.fall.water' },
-    assets: [{ assetId: 'proc_water_plunge_splash' }],
+    assets: [
+      { assetId: 'proc_water_plunge_splash' },
+    ],
     playback: {
       volume: 0.78,
       pitch: [0.92, 1.08],
@@ -1399,7 +1160,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'player_fall_mud',
     bus: 'player.movement',
     trigger: { type: 'event', event: 'material.fall.mud' },
-    assets: [{ assetId: 'proc_fall_land_mud' }],
+    assets: [
+      { assetId: 'proc_fall_land_mud' },
+    ],
     playback: {
       volume: 0.68,
       pitch: [0.9, 1.08],
@@ -1416,7 +1179,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'player_fall_wood',
     bus: 'player.movement',
     trigger: { type: 'event', event: 'material.fall.wood' },
-    assets: [{ assetId: 'proc_fall_land_wood' }],
+    assets: [
+      { assetId: 'proc_fall_land_wood' },
+    ],
     playback: {
       volume: 0.68,
       pitch: [0.92, 1.06],
@@ -1433,7 +1198,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'player_fall_stone',
     bus: 'player.movement',
     trigger: { type: 'event', event: 'material.fall.stone' },
-    assets: [{ assetId: 'proc_fall_land_stone' }],
+    assets: [
+      { assetId: 'proc_fall_land_stone' },
+    ],
     playback: {
       volume: 0.66,
       pitch: [0.92, 1.08],
@@ -1450,7 +1217,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'player_fall_forest',
     bus: 'player.movement',
     trigger: { type: 'event', event: 'material.fall.forest' },
-    assets: [{ assetId: 'proc_fall_land_soft' }],
+    assets: [
+      { assetId: 'proc_fall_land_soft' },
+    ],
     playback: {
       volume: 0.62,
       pitch: [0.92, 1.08],
@@ -1463,15 +1232,13 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     spatial: { mode: 'player_attached', environmentalAcoustics: false },
     tags: ['fall', 'forest_floor'],
   },
-
-  // =========================================================================
-  // 5. Objects, Doors, Impacts, Breakage, Campfire, Weapon & UI
-  // =========================================================================
   {
     id: 'wood_impact_solid',
     bus: 'objects',
     trigger: { type: 'event', event: 'object.impact.solid_wood' },
-    assets: [{ assetId: 'wood-impact-solid-01' }],
+    assets: [
+      { assetId: 'wood-impact-solid-01' },
+    ],
     playback: {
       volume: [0.45, 0.72],
       pitch: [0.9, 1.08],
@@ -1496,7 +1263,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'crate_impact_hollow',
     bus: 'objects',
     trigger: { type: 'event', event: 'object.impact.hollow_wood' },
-    assets: [{ assetId: 'proc_hollow_crate_impact' }],
+    assets: [
+      { assetId: 'proc_hollow_crate_impact' },
+    ],
     playback: {
       volume: [0.5, 0.76],
       pitch: [0.92, 1.08],
@@ -1521,7 +1290,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'stone_impact_solid',
     bus: 'objects',
     trigger: { type: 'event', event: 'object.impact.stone' },
-    assets: [{ assetId: 'proc_stone_impact' }],
+    assets: [
+      { assetId: 'proc_stone_impact' },
+    ],
     playback: {
       volume: [0.45, 0.72],
       pitch: [0.9, 1.1],
@@ -1546,7 +1317,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'metal_impact_solid',
     bus: 'objects',
     trigger: { type: 'event', event: 'object.impact.metal' },
-    assets: [{ assetId: 'proc_metal_impact' }],
+    assets: [
+      { assetId: 'proc_metal_impact' },
+    ],
     playback: {
       volume: [0.5, 0.78],
       pitch: [0.92, 1.08],
@@ -1679,7 +1452,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'wood_break',
     bus: 'objects',
     trigger: { type: 'event', event: 'object.break.wood' },
-    assets: [{ assetId: 'two_wood_cracks_mp3' }],
+    assets: [
+      { assetId: 'two_wood_cracks_mp3' },
+    ],
     playback: {
       volume: [0.7, 0.95],
       pitch: [0.95, 1.05],
@@ -1730,7 +1505,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'intact_door_open',
     bus: 'objects',
     trigger: { type: 'event', event: 'object.door.open.intact' },
-    assets: [{ assetId: 'proc_intact_door' }],
+    assets: [
+      { assetId: 'proc_intact_door' },
+    ],
     playback: {
       volume: 0.62,
       pitch: [0.96, 1.04],
@@ -1755,7 +1532,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     extends: 'intact_door_open',
     bus: 'objects',
     trigger: { type: 'event', event: 'object.door.close.intact' },
-    assets: [{ assetId: 'proc_intact_door' }],
+    assets: [
+      { assetId: 'proc_intact_door' },
+    ],
     playback: {
       volume: 0.68,
       pitch: 0.88,
@@ -1778,7 +1557,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'decrepid_door_creak',
     bus: 'objects',
     trigger: { type: 'event', event: 'object.door.creak' },
-    assets: [{ assetId: 'decrepid_door_creak_mp3' }],
+    assets: [
+      { assetId: 'decrepid_door_creak_mp3' },
+    ],
     playback: {
       volume: [0.68, 0.88],
       pitch: [0.95, 1.05],
@@ -1802,7 +1583,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'campfire_crackle',
     bus: 'objects',
     trigger: { type: 'continuous' },
-    assets: [{ assetId: 'campfire_loop' }],
+    assets: [
+      { assetId: 'campfire_loop' },
+    ],
     playback: {
       volume: 0.36,
       loop: { count: 'infinite' },
@@ -1834,7 +1617,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'gunshot_shot',
     bus: 'weapons',
     trigger: { type: 'event', event: 'player.weapon.fire' },
-    assets: [{ assetId: 'proc_gunshot_crack' }],
+    assets: [
+      { assetId: 'proc_gunshot_crack' },
+    ],
     playback: {
       volume: 0.88,
       pitch: [0.96, 1.04],
@@ -1858,7 +1643,9 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     id: 'ui_click',
     bus: 'ui',
     trigger: { type: 'event', event: 'ui.click' },
-    assets: [{ assetId: 'proc_ui_click' }],
+    assets: [
+      { assetId: 'proc_ui_click' },
+    ],
     playback: {
       volume: 0.35,
       fadeInMs: 2,
@@ -1869,5 +1656,40 @@ export const SOUNDSCAPE_SOUNDS: SoundDefinition[] = [
     },
     spatial: { mode: 'non_spatial', environmentalAcoustics: false },
     tags: ['ui'],
+  },
+  {
+    id: 'marsh_ambience_evening',
+    bus: 'environment.ambience',
+    trigger: { type: 'continuous' },
+    assets: [
+      { assetId: 'marsh-ambience-03' },
+      { assetId: 'marsh-ambience-01' },
+      { assetId: 'marsh-ambience-02' },
+      { assetId: 'marsh-ambience-05', weight: 1 },
+    ],
+    playback: {
+      volume: 0.25,
+      loop: { count: 'infinite' },
+      fadeInMs: 2400,
+      fadeOutMs: 2400,
+      onConditionLost: 'fade_out',
+      priority: 15,
+      maxInstances: 1,
+      concurrencyPolicy: 'reject_new',
+    },
+    spatial: {
+      mode: 'area',
+      environmentalAcoustics: true,
+      attenuation: 'inverse_distance',
+      occlusion: false,
+    },
+    conditions: {
+      all: [
+        { 'listener.underwater': false },
+        { 'listener.biome': { in: ['swamp', 'marsh', 'island'] } },
+      ],
+      time: { from: '20:00', to: '23:00' },
+    },
+    tags: ['ambience', 'marsh'],
   },
 ];

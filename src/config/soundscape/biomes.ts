@@ -4,9 +4,9 @@ export const SOUNDSCAPE_BIOMES: BiomeProfile[] = [
   {
     id: 'forest',
     layers: [
-      { sound: 'forest_day_ambience', weight: 1.0, tags: ['day'] },
-      { sound: 'forest_night_ambience', weight: 1.0, tags: ['night'] },
-      { sound: 'wind_forest_trees', weight: 1.0 },
+      { sound: 'forest_day_ambience', weight: 1, tags: ['day'] },
+      { sound: 'forest_night_ambience', weight: 1, tags: ['night'] },
+      { sound: 'wind_forest_trees', weight: 1 },
       { sound: 'wind_open', weight: 0.55 },
     ],
   },
@@ -14,8 +14,8 @@ export const SOUNDSCAPE_BIOMES: BiomeProfile[] = [
     id: 'thicket',
     extends: 'forest',
     layers: [
-      { sound: 'forest_day_ambience', weight: 1.0, tags: ['day'] },
-      { sound: 'forest_night_ambience', weight: 1.0, tags: ['night'] },
+      { sound: 'forest_day_ambience', weight: 1, tags: ['day'] },
+      { sound: 'forest_night_ambience', weight: 1, tags: ['night'] },
       { sound: 'wind_forest_trees', weight: 1.15 },
     ],
   },
@@ -24,7 +24,7 @@ export const SOUNDSCAPE_BIOMES: BiomeProfile[] = [
     layers: [
       { sound: 'forest_day_ambience', weight: 0.7, tags: ['day'] },
       { sound: 'forest_night_ambience', weight: 0.75, tags: ['night'] },
-      { sound: 'wind_open', weight: 1.0 },
+      { sound: 'wind_open', weight: 1 },
     ],
   },
   {
@@ -33,7 +33,7 @@ export const SOUNDSCAPE_BIOMES: BiomeProfile[] = [
     layers: [
       { sound: 'forest_day_ambience', weight: 0.7, tags: ['day'] },
       { sound: 'forest_night_ambience', weight: 0.75, tags: ['night'] },
-      { sound: 'wind_open', weight: 1.0 },
+      { sound: 'wind_open', weight: 1 },
     ],
   },
   {
@@ -58,7 +58,7 @@ export const SOUNDSCAPE_BIOMES: BiomeProfile[] = [
   {
     id: 'marsh',
     layers: [
-      { sound: 'marsh_ambience', weight: 1.0 },
+      { sound: 'marsh_ambience_morning', weight: 1 },
       { sound: 'forest_night_ambience', weight: 0.6, tags: ['night'] },
       { sound: 'wind_open', weight: 0.95 },
     ],
@@ -67,7 +67,7 @@ export const SOUNDSCAPE_BIOMES: BiomeProfile[] = [
     id: 'swamp',
     extends: 'marsh',
     layers: [
-      { sound: 'marsh_ambience', weight: 1.0 },
+      { sound: 'marsh_ambience_morning', weight: 1 },
       { sound: 'forest_night_ambience', weight: 0.6, tags: ['night'] },
       { sound: 'wind_open', weight: 0.95 },
     ],
@@ -76,7 +76,7 @@ export const SOUNDSCAPE_BIOMES: BiomeProfile[] = [
     id: 'island',
     extends: 'marsh',
     layers: [
-      { sound: 'marsh_ambience', weight: 0.9 },
+      { sound: 'marsh_ambience_morning', weight: 0.9 },
       { sound: 'forest_day_ambience', weight: 0.6, tags: ['day'] },
       { sound: 'wind_open', weight: 0.9 },
     ],
