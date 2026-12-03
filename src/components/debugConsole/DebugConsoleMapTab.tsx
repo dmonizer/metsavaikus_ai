@@ -1,0 +1,112 @@
+import React from 'react';
+import { MapPin } from 'lucide-react';
+import { DebugActions, DebugSnapshot } from '../../game/debugTypes';
+
+interface DebugConsoleMapTabProps {
+  snapshot: DebugSnapshot;
+  actions: DebugActions;
+  teleportX: string;
+  teleportZ: string;
+  onTeleportXChange: (value: string) => void;
+  onTeleportZChange: (value: string) => void;
+}
+
+export const DebugConsoleMapTab: React.FC<DebugConsoleMapTabProps> = ({
+  snapshot,
+  actions,
+  teleportX,
+  teleportZ,
+  onTeleportXChange,
+  onTeleportZChange,
+}) => {
+  return (
+    <div className="space-y-3">
+      <div className="rounded-md bg-[#0f1712] border border-white/10 p-3 flex items-center justify-between gap-3">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9ec79f]">
+            Fog-of-War & Cartography
+          </div>
+          <div className="text-[11px] font-mono tabular-nums text-[#b9cab8] mt-0.5">
+            Explored: {snapshot.discoveredPercent}%
+          </div>
+        </div>
+        <button
+          type="button"
+          data-testid="reveal-whole-map-btn"
+          onClick={() => actions.revealFullMap()}
+          className="px-3 py-1.5 rounded bg-[#2d4a34] hover:bg-[#3a6043] border border-[#729e7a]/55 text-xs font-medium text-[#eef5ec] cursor-pointer whitespace-nowrap"
+        >
+          Reveal Whole Map (100%)
+        </button>
+      </div>
+
+      <div className="rounded-md bg-[#0f1712] border border-white/10 p-3 space-y-2">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9ec79f]">
+          Custom Teleport Coordinates
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-1.5 flex-1">
+            <span className="font-mono text-[#9bb09a]">X</span>
+            <input
+              type="number"
+              data-testid="tp-x-input"
+              value={teleportX}
+              onChange={(e) => onTeleportXChange(e.target.value)}
+              className="w-full px-2 py-1 rounded bg-black/45 border border-white/14 font-mono text-xs"
+            />
+          </label>
+          <label className="flex items-center gap-1.5 flex-1">
+            <span className="font-mono text-[#9bb09a]">Z</span>
+            <input
+              type="number"
+              data-testid="tp-z-input"
+              value={teleportZ}
+              onChange={(e) => onTeleportZChange(e.target.value)}
+              className="w-full px-2 py-1 rounded bg-black/45 border border-white/14 font-mono text-xs"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="tp-custom-btn"
+            onClick={() => {
+              const nx = parseFloat(teleportX);
+              const nz = parseFloat(teleportZ);
+              if (Number.isFinite(nx) && Number.isFinite(nz)) {
+                actions.teleportTo(nx, nz, `Custom (${nx.toFixed(0)}, ${nz.toFixed(0)})`);
+              }
+            }}
+            className="px-3 py-1.5 rounded bg-[#243a2c] hover:bg-[#31503c] border border-white/12 text-xs font-medium cursor-pointer whitespace-nowrap"
+          >
+            Teleport
+          </button>
+        </div>
+      </div>
+
+      <div className="rounded-md bg-[#0f1712] border border-white/10 divide-y divide-white/8 max-h-[340px] overflow-y-auto">
+        {snapshot.teleportLocations.map((loc) => (
+          <div key={loc.id} className="p-2.5 flex items-center justify-between gap-2">
+            <div className="min-w-0 flex items-center gap-2">
+              <MapPin className="w-3.5 h-3.5 text-[#9ec79f] shrink-0" />
+              <div className="min-w-0">
+                <div className="text-[11.5px] font-medium text-[#eef5ec] truncate">
+                  {loc.label}
+                </div>
+                <div className="text-[10px] font-mono tabular-nums text-[#8ca18b]">
+                  [{loc.kind}] X {loc.x.toFixed(1)}, Z {loc.z.toFixed(1)}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid={`tp-loc-${loc.id}`}
+              onClick={() => actions.teleportTo(loc.x, loc.z, loc.label)}
+              className="px-2.5 py-1 rounded bg-[#1d2e23] hover:bg-[#2b4434] border border-white/12 text-[11px] font-medium cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              Teleport
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
