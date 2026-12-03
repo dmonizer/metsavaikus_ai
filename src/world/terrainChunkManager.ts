@@ -5,6 +5,7 @@ import {
   worldToVirtualChunk,
 } from './terrainMath';
 import { ComputeEngine } from './wasmCompute';
+import { freezeStaticObject } from './staticTransforms';
 import { buildTerrainChunk } from './terrainChunkGeometry';
 import { TerrainChunkPrefetch } from './terrainChunkPrefetch';
 import { TerrainChunkIndices } from './terrainChunkManager/gridIndices';
@@ -117,6 +118,7 @@ export class TerrainChunkManager {
       });
     }
 
+    freezeStaticObject(this.group);
     this.recenterWindow(0, 0);
   }
 

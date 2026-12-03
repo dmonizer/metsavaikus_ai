@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { t } from '../../../i18n/i18n';
 import { ROAD_STYLES } from '../../roadStyles';
+import { freezeStaticObject } from '../../staticTransforms';
+import { prepNonIndexed } from '../propMaterials';
 import {
   SWAMP_WATER_Y,
   distToRoadDetail,
@@ -16,6 +19,7 @@ export interface WoodProps {
   shatterWoodAt: (x: number, y: number, z: number, yaw: number, pieceCount?: number) => number;
   spawnLyingStump: (x: number, z: number) => void;
   spawnScatteredStumps: (bp: WorldBlueprint) => void;
+  readonly breakableStumps: readonly PlacedPropRecord[];
   getBreakableStumps: () => PlacedPropRecord[];
   woodHitProxyGeo: THREE.SphereGeometry;
   woodHitProxyMat: THREE.MeshBasicMaterial;
@@ -160,10 +164,67 @@ export function createWoodProps(
 
     const trunkLen = 1.65 * scale;
     const trunkR = 0.23 * scale;
-    const trunkGeo = new THREE.CylinderGeometry(trunkR * 0.82, trunkR * 1.12, trunkLen, 8);
-    const trunk = new THREE.Mesh(trunkGeo, deadwoodBarkMat);
-    trunk.rotation.z = Math.PI / 2;
-    trunk.position.set(0, trunkR * 0.82, 0);
+    const euler = new THREE.Euler();
+    const rotMat = new THREE.Matrix4();
+    const applyPart = (
+      geo: THREE.BufferGeometry,
+      px: number,
+      py: number,
+      pz: number,
+      rx = 0,
+      ry = 0,
+      rz = 0
+    ): THREE.BufferGeometry => {
+      if (rx || ry || rz) {
+        euler.set(rx, ry, rz);
+        rotMat.makeRotationFromEuler(euler);
+        geo.applyMatrix4(rotMat);
+      }
+      geo.translate(px, py, pz);
+      return prepNonIndexed(geo);
+    };
+
+    const barkParts = [
+      applyPart(
+        new THREE.CylinderGeometry(trunkR * 0.82, trunkR * 1.12, trunkLen, 8),
+        0,
+        trunkR * 0.82,
+        0,
+        0,
+        0,
+        Math.PI / 2
+      ),
+      applyPart(
+        new THREE.ConeGeometry(trunkR * 0.52, 0.62 * scale, 5),
+        -trunkLen * 0.52,
+        trunkR * 1.1,
+        0.22 * scale,
+        0.55,
+        0,
+        1.05
+      ),
+      applyPart(
+        new THREE.ConeGeometry(trunkR * 0.52, 0.62 * scale, 5),
+        -trunkLen * 0.52,
+        trunkR * 0.75,
+        -0.24 * scale,
+        -0.6,
+        0,
+        1.25
+      ),
+      applyPart(
+        new THREE.CylinderGeometry(0.055 * scale, 0.085 * scale, 0.48 * scale, 6),
+        0.2 * scale,
+        trunkR * 1.45,
+        0.12 * scale,
+        0.35,
+        0,
+        -0.55
+      ),
+    ];
+    const barkGeo = mergeGeometries(barkParts)!;
+    for (let i = 0; i < barkParts.length; i++) barkParts[i].dispose();
+    const trunk = new THREE.Mesh(barkGeo, deadwoodBarkMat);
     trunk.castShadow = ctx.shadows;
     trunk.receiveShadow = true;
 
@@ -172,26 +233,14 @@ export function createWoodProps(
     heartEnd.rotation.z = Math.PI / 2;
     heartEnd.position.set(trunkLen * 0.5 + 0.01, trunkR * 0.82, 0);
 
-    const rootGeo = new THREE.ConeGeometry(trunkR * 0.52, 0.62 * scale, 5);
-    const rootA = new THREE.Mesh(rootGeo, deadwoodBarkMat);
-    rootA.position.set(-trunkLen * 0.52, trunkR * 1.1, 0.22 * scale);
-    rootA.rotation.set(0.55, 0, 1.05);
-    const rootB = new THREE.Mesh(rootGeo, deadwoodBarkMat);
-    rootB.position.set(-trunkLen * 0.52, trunkR * 0.75, -0.24 * scale);
-    rootB.rotation.set(-0.6, 0, 1.25);
-
-    const stubGeo = new THREE.CylinderGeometry(0.055 * scale, 0.085 * scale, 0.48 * scale, 6);
-    const stub = new THREE.Mesh(stubGeo, deadwoodBarkMat);
-    stub.position.set(0.2 * scale, trunkR * 1.45, 0.12 * scale);
-    stub.rotation.set(0.35, 0, -0.55);
-
     const mossGeo = new THREE.BoxGeometry(0.68 * scale, 0.05, 0.24 * scale);
     const moss = new THREE.Mesh(mossGeo, stumpMossMat);
     moss.position.set(-0.12 * scale, trunkR * 1.62, 0);
 
-    g.add(trunk, heartEnd, rootA, rootB, stub, moss);
+    g.add(trunk, heartEnd, moss);
     ctx.resources.add(g);
-    ctx.resources.own(trunkGeo, heartGeo, rootGeo, stubGeo, mossGeo);
+    freezeStaticObject(g);
+    ctx.resources.own(barkGeo, heartGeo, mossGeo);
 
     let kicksRemaining = 2;
     const stumpEntry = ctx.registerInteractive(g, {
@@ -212,6 +261,7 @@ export function createWoodProps(
       if (kicksRemaining > 0) {
         g.rotation.z += 0.12;
         g.rotation.y += 0.09;
+        g.updateMatrix();
         g.updateMatrixWorld(true);
         if (ctx.handlers?.onStumpKick) {
           ctx.handlers.onStumpKick({ broken: false, material: 'wood', x, y: y + 0.25, z });
@@ -285,6 +335,7 @@ export function createWoodProps(
     shatterWoodAt,
     spawnLyingStump,
     spawnScatteredStumps,
+    breakableStumps,
     getBreakableStumps: () => breakableStumps.filter((s) => !s.entry.gathered),
     woodHitProxyGeo,
     woodHitProxyMat,

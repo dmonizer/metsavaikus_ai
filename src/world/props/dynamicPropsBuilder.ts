@@ -17,6 +17,7 @@ export interface DynamicPropsSystem {
   spawnFirewoodLog: (x: number, z: number, yOverride?: number) => InteractiveEntry;
   shatterWoodAt: (x: number, y: number, z: number, yaw: number, pieceCount?: number) => number;
   collectPickupItem: (entry: InteractiveEntry) => ItemId | null;
+  readonly breakableStumps: readonly PlacedPropRecord[];
   getBreakableStumps: () => Array<{ x: number; z: number; entry: InteractiveEntry }>;
   getPickupItems: () => Array<{ x: number; z: number; entry: InteractiveEntry }>;
   spawnPickupItemAt: (
@@ -105,6 +106,7 @@ export function createDynamicPropsSystem(
       ctx.sound.playImpact(0.42);
       return entry.pickupItemId;
     },
+    breakableStumps: woodProps.breakableStumps,
     getBreakableStumps: woodProps.getBreakableStumps,
     getPickupItems: () =>
       pickupItems

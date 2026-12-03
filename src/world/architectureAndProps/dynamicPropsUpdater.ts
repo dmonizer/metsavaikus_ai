@@ -6,11 +6,13 @@ import { syncHorizonFadeUniforms } from '../horizonClip';
 import type { CampfiresSystem } from '../props/campfiresAndTents';
 import type { MushroomSystem } from '../props/mushroomBuilder';
 import type {
+  InteractiveEntry,
   StructureNode,
   VirtualPointLight,
   WorldInteractionHandlers,
   WorldPropsContext,
 } from '../props/propTypes';
+import { freezeStaticObject, unfreezeObject } from '../staticTransforms';
 import type { SoundEngine } from '../soundEngine';
 import { clamp, SWAMP_WATER_Y } from '../terrainMath';
 import type { ReflectiveWaterController } from '../waterSurface';
@@ -40,6 +42,8 @@ export interface DynamicPropsUpdaterDeps {
   activeWindowMaterial: THREE.MeshStandardMaterial;
   mushrooms: MushroomSystem;
   structureNodes: StructureNode[];
+  dynamicObjects: InteractiveEntry[];
+  breakableStumps: readonly { x: number; z: number; entry: InteractiveEntry }[];
   lightShadowState: LightShadowState;
 }
 
@@ -86,6 +90,8 @@ export function createDynamicPropsUpdater(
     activeWindowMaterial,
     mushrooms,
     structureNodes,
+    dynamicObjects,
+    breakableStumps,
     lightShadowState,
   } = deps;
   let prevPropsElapsed: number | null = null;
@@ -247,6 +253,56 @@ export function createDynamicPropsUpdater(
         );
       } else {
         s.obj.visible = true;
+      }
+    }
+
+    for (let i = 0; i < breakableStumps.length; i++) {
+      const s = breakableStumps[i];
+      if (s.entry.gathered) continue;
+      const dx = s.x - camX;
+      const dz = s.z - camZ;
+      const dSq = dx * dx + dz * dz;
+      if (dSq >= fogCapSq) {
+        s.entry.mesh.visible = false;
+      } else if (frustumPlanes && dSq > 16 * 16) {
+        s.entry.mesh.visible = sphereIntersectsFrustum(
+          frustumPlanes,
+          s.x,
+          s.entry.mesh.position.y + 0.5,
+          s.z,
+          2.5
+        );
+      } else {
+        s.entry.mesh.visible = true;
+      }
+    }
+
+    for (let i = 0; i < dynamicObjects.length; i++) {
+      const entry = dynamicObjects[i];
+      if (entry.gathered) continue;
+      if (!entry.resting) {
+        unfreezeObject(entry.mesh);
+        entry.mesh.visible = true;
+        continue;
+      }
+      if (entry.mesh.matrixAutoUpdate) {
+        freezeStaticObject(entry.mesh);
+      }
+      const dx = entry.mesh.position.x - camX;
+      const dz = entry.mesh.position.z - camZ;
+      const dSq = dx * dx + dz * dz;
+      if (dSq >= fogCapSq) {
+        entry.mesh.visible = false;
+      } else if (frustumPlanes && dSq > 16 * 16) {
+        entry.mesh.visible = sphereIntersectsFrustum(
+          frustumPlanes,
+          entry.mesh.position.x,
+          entry.mesh.position.y + 0.3,
+          entry.mesh.position.z,
+          Math.max(1.5, entry.radius * 2)
+        );
+      } else {
+        entry.mesh.visible = true;
       }
     }
   };

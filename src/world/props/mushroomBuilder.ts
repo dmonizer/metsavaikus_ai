@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { MushroomSpecies } from '../../game/gameLogic';
 import { sphereIntersectsFrustum } from '../forestFrustumCuller';
 import { PointSpatialIndex } from '../pointSpatialIndex';
+import { freezeStaticObject } from '../staticTransforms';
 import { getActiveBlueprint, getTerrainHeight } from '../terrainMath';
 import type { InteractiveEntry, PropBuildContext } from './propTypes';
 import { registerMushroomEntry } from './mushroomBuilder/mushroomInteractionRegistration';
@@ -61,6 +62,7 @@ export function createMushroomSystem(ctx: PropBuildContext): MushroomSystem {
     g.add(hitProxy);
 
     ctx.resources.add(g);
+    freezeStaticObject(g);
     mushroomCountTotal++;
 
     registerMushroomEntry(ctx, g, species, mushroomIndex, x, z);
@@ -113,11 +115,15 @@ export function createMushroomSystem(ctx: PropBuildContext): MushroomSystem {
           m.mesh.visible = isVis;
           if (isVis) {
             visibleMushrooms.push(m);
-            if (dSq <= mushFadeStartSq) {
-              m.mesh.scale.setScalar(1.0);
-            } else {
+            let nextScale = 1.0;
+            if (dSq > mushFadeStartSq) {
               const tScale = Math.min(1, Math.max(0, (mushroomDist - Math.sqrt(dSq)) / mushFadeSpan));
-              m.mesh.scale.setScalar(0.05 + 0.95 * tScale * tScale * (3 - 2 * tScale));
+              nextScale = 0.05 + 0.95 * tScale * tScale * (3 - 2 * tScale);
+            }
+            if (Math.abs(m.mesh.scale.x - nextScale) > 0.0005) {
+              m.mesh.scale.setScalar(nextScale);
+              m.mesh.updateMatrix();
+              m.mesh.updateMatrixWorld(true);
             }
           }
         }

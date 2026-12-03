@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { freezeStaticLeaf } from '../staticTransforms';
 
 export interface PairedFollower {
   readonly primary: THREE.InstancedMesh;
@@ -36,6 +37,7 @@ export class LayerResources {
     mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
     mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.parent.add(mesh);
+    freezeStaticLeaf(mesh);
     if (registerInChunkMeshes) this.primaryChunkMeshes.push(mesh);
     this.own(geo);
     this.own(mat);
@@ -59,6 +61,7 @@ export class LayerResources {
     follower.instanceMatrix = primary.instanceMatrix;
     follower.instanceColor = primary.instanceColor;
     this.parent.add(follower);
+    freezeStaticLeaf(follower);
     this.pairedFollowers.push({ primary, follower });
     this.own(geo);
     this.own(mat);

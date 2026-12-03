@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { sphereIntersectsFrustum } from './forestFrustumCuller';
 import type { HorizonFadeUniforms } from './horizonClip';
 import { ShelterGeometry } from './shelterGeometry';
+import { freezeStaticObject } from './staticTransforms';
 import { getTerrainHeight } from './terrainMath';
 import {
   computeLakeOpticalProfile,
@@ -191,6 +192,7 @@ export function createFreshwaterSystem(
   }
 
   let rainSmoothed = 0;
+  freezeStaticObject(group);
 
   return {
     group,

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { t } from '../../../i18n/i18n';
 import { getTerrainHeight } from '../../terrainMath';
+import { freezeStaticObject } from '../../staticTransforms';
 import { PropSharedAssets } from '../propMaterials';
 import { PropBuildContext } from '../propTypes';
 
@@ -84,6 +85,7 @@ export function buildWaterWell(
   }
 
   ctx.resources.add(wellGroup);
+  freezeStaticObject(wellGroup);
   ctx.structureNodes.push({ obj: wellGroup, x: wx, z: wz, maxDistSq: 220 * 220 });
   ctx.circleColliders.push({ x: wx, z: wz, r: 1.1 });
 

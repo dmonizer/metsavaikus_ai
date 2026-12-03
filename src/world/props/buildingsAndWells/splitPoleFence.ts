@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { t } from '../../../i18n/i18n';
 import { distToRoadDetail, getTerrainHeight } from '../../terrainMath';
+import { freezeStaticLeaf } from '../../staticTransforms';
 import type { WorldBlueprint } from '../../worldBlueprint';
 import { PropSharedAssets, makeBoxPart, makeCylPart, prepNonIndexed } from '../propMaterials';
 import { PropBuildContext } from '../propTypes';
@@ -227,6 +228,7 @@ export function createSplitPoleFenceBuilder(
       fenceMesh.castShadow = ctx.shadows;
       fenceMesh.receiveShadow = true;
       ctx.resources.add(fenceMesh);
+      freezeStaticLeaf(fenceMesh);
       ctx.structureNodes.push({
         obj: fenceMesh,
         x: (x0 + x1) * 0.5,

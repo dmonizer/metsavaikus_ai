@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { t } from '../../i18n/i18n';
 import { applyHorizonDistanceClip } from '../horizonClip';
+import { freezeStaticObject } from '../staticTransforms';
 import { SWAMP_WATER_Y, getActiveBlueprint, getTerrainHeight } from '../terrainMath';
 import { makeBoxPart } from './propMaterials';
 import { PropBuildContext } from './propTypes';
@@ -34,6 +35,7 @@ export function buildSignpostAndBoardwalk(
     board.castShadow = ctx.shadows;
     g.add(post, board);
     ctx.resources.add(g);
+    freezeStaticObject(g);
     ctx.circleColliders.push({ x, z, r: 0.22 });
 
     ctx.registerInteractive(board, {
@@ -191,6 +193,8 @@ export function buildSignpostAndBoardwalk(
     plankInst.instanceMatrix.needsUpdate = true;
     sleeperInst.instanceMatrix.needsUpdate = true;
     ctx.resources.add(plankInst, sleeperInst);
+    freezeStaticObject(plankInst);
+    freezeStaticObject(sleeperInst);
     // Instance transforms are world-space. Include the full trail in the fog-distance test.
     plankInst.computeBoundingBox();
     sleeperInst.computeBoundingBox();

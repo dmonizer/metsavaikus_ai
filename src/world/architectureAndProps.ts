@@ -189,8 +189,12 @@ export function buildArchitectureAndProps(
     activeWindowMaterial: assets.activeWinMat,
     mushrooms: mushroomSystem,
     structureNodes,
+    dynamicObjects,
+    breakableStumps: dynamicProps.breakableStumps,
     lightShadowState,
   });
+
+  const reflectionHiddenProps: THREE.Object3D[] = [];
 
   return {
     shelters,
@@ -261,9 +265,23 @@ export function buildArchitectureAndProps(
       waterReflection.render(renderer, renderScene, cam, enabled, (scope) => {
         const restoreMushrooms = mushroomSystem.beginReflectionPass(scope.edgeDist);
         const restoreFreshwater = freshwaterSystem.beginReflectionPass();
+        reflectionHiddenProps.length = 0;
+        if (scope.edgeDist > 20) {
+          for (let i = 0; i < dynamicObjects.length; i++) {
+            const entry = dynamicObjects[i];
+            if (!entry.gathered && entry.resting && entry.radius < 0.45 && entry.mesh.visible) {
+              entry.mesh.visible = false;
+              reflectionHiddenProps.push(entry.mesh);
+            }
+          }
+        }
         const restoreCaller = onBeforeRender?.(scope);
         return () => {
           restoreCaller?.();
+          for (let i = 0; i < reflectionHiddenProps.length; i++) {
+            reflectionHiddenProps[i].visible = true;
+          }
+          reflectionHiddenProps.length = 0;
           restoreFreshwater();
           restoreMushrooms();
         };

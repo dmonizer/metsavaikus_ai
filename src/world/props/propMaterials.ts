@@ -83,6 +83,8 @@ export function addBatchedMesh(
   const m = new THREE.Mesh(merged, mat);
   m.castShadow = castShadow;
   m.receiveShadow = true;
+  m.updateMatrix();
+  m.matrixAutoUpdate = false;
   parent.add(m);
   resources.own(merged);
 }
