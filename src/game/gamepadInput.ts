@@ -16,6 +16,9 @@ const LEGACY_GAMEPAD_BINDINGS = {
   pause: 9,
 } as const;
 
+export const TENT_SIT_BUTTON = 0;
+export const TENT_SLEEP_BUTTON = 3;
+
 export const OPTIONS_BUTTON = 9;
 export const TOUCHPAD_BUTTON = 17;
 export const TOUCHPAD_HOLD_BUTTON = 18;

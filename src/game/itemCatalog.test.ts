@@ -20,6 +20,7 @@ const CANONICAL_ITEM_ORDER: ItemId[] = [
   'seared_steak',
   'smoked_sausage',
   'rye_bread',
+  'toasted_rye_bread',
   'chocolate_bar',
   'dried_berries',
   'roasted_mushrooms',

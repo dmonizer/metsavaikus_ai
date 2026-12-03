@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo } from 'react';
 import { X } from 'lucide-react';
 import { InventoryState, ItemId } from '../game/itemCatalog';
 import { PlayerSurvivalState } from '../game/survivalEngine';
@@ -7,12 +7,8 @@ import { LanguageSwitcher } from './LanguageSwitcher';
 import { BackpackItemDetails } from './backpack/BackpackItemDetails';
 import { BackpackVitals } from './backpack/BackpackVitals';
 import { BackpackWheel } from './backpack/BackpackWheel';
-import {
-  buildWheelSlots,
-  WHEEL_HUB_RADIUS,
-  WHEEL_SIZE,
-  WheelSlot,
-} from './backpack/backpackWheelModel';
+import { buildWheelSlots } from './backpack/backpackWheelModel';
+import { useWheelSelection } from './backpack/useWheelSelection';
 
 interface BackpackStatusDrawerProps {
   survival: PlayerSurvivalState;
@@ -56,45 +52,13 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
   onDropBallast,
 }) => {
   const { lang, t } = useLanguage();
-  const wheelRef = useRef<HTMLDivElement | null>(null);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-
-  const slots = useMemo<WheelSlot[]>(() => buildWheelSlots(inventory, t), [inventory, t]);
-
-  const activeIndex = useMemo(() => {
-    if (slots.length === 0) return -1;
-    if (selectedKey) {
-      const found = slots.findIndex((s) => s.key === selectedKey);
-      if (found >= 0) return found;
-    }
-    return 0;
-  }, [slots, selectedKey]);
-
-  const activeSlot = activeIndex >= 0 ? slots[activeIndex] : null;
-
-  const handleWheelMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (slots.length <= 1 || !wheelRef.current) return;
-    const rect = wheelRef.current.getBoundingClientRect();
-    const dx = e.clientX - (rect.left + rect.width / 2);
-    const dy = e.clientY - (rect.top + rect.height / 2);
-    const dist = Math.hypot(dx, dy);
-    const scaledHubR = (WHEEL_HUB_RADIUS / WHEEL_SIZE) * rect.width;
-    if (dist < scaledHubR * 0.94) return;
-
-    let theta = Math.atan2(dy, dx) + Math.PI / 2;
-    if (theta < 0) theta += Math.PI * 2;
-    const step = (Math.PI * 2) / slots.length;
-    const idx = Math.floor((theta + step / 2) / step) % slots.length;
-    const nextSlot = slots[idx];
-    if (nextSlot && nextSlot.key !== selectedKey) {
-      setSelectedKey(nextSlot.key);
-    }
-  };
+  const slots = useMemo(() => buildWheelSlots(inventory, t), [inventory, t]);
+  const selection = useWheelSelection(slots);
 
   return (
     <div
       data-testid="backpack-drawer"
-      data-gamepad-backpack
+      data-gamepad-action-wheel
       role="dialog"
       aria-modal="true"
       aria-label={t('backpack.ariaLabel')}
@@ -142,17 +106,13 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
 
           <BackpackWheel
             slots={slots}
-            activeSlot={activeSlot}
-            activeIndex={activeIndex}
-            wheelRef={wheelRef}
-            onWheelMouseMove={handleWheelMouseMove}
-            onSelectSlot={setSelectedKey}
+            {...selection}
             controllerActionButton={controllerActionButton}
             lang={lang}
             t={t}
           >
             <BackpackItemDetails
-              slot={activeSlot}
+              slot={selection.activeSlot}
               inventory={inventory}
               lang={lang}
               t={t}

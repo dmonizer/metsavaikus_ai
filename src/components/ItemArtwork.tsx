@@ -184,6 +184,7 @@ export const ItemArtwork: React.FC<ItemArtworkProps> = ({
         </svg>
       );
 
+    case 'toasted_rye_bread':
     case 'rye_bread':
       return (
         <svg viewBox="0 0 64 64" className={className} aria-hidden="true">

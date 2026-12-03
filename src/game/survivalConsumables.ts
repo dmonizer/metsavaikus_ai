@@ -6,7 +6,7 @@ import {
   ITEM_CATALOG,
   ItemId,
   removeStackItem,
-  WaterQuality,
+  WaterBottleInstance,
 } from './itemCatalog';
 import { clamp } from '../world/terrainMath';
 import { getItemName, t } from '../i18n/i18n';
@@ -145,62 +145,43 @@ export function drinkFromBottle(
   return { ok: true, message, poisoned, tempDropC };
 }
 
+export type WaterRefillSource = 'clean_well' | 'stale_well' | 'bog_lake';
+
 export function refillBottlesFromSource(
   inv: InventoryState,
-  source: 'clean_well' | 'stale_well' | 'bog_lake'
-): { refilledCount: number; message: string } {
-  const quality: WaterQuality =
-    source === 'clean_well' ? 'clean' : source === 'stale_well' ? 'stale' : 'bog';
-  const waterTempC = source === 'clean_well' ? 6 : source === 'stale_well' ? 8 : 7;
-
-  let refilledCount = 0;
-  for (const b of inv.bottles) {
-    if (b.waterLiters < b.capacityLiters - 0.01 || (source === 'clean_well' && b.waterQuality !== 'clean')) {
-      b.waterLiters = b.capacityLiters;
-      b.waterQuality = quality;
-      b.waterTempC = waterTempC;
-      refilledCount++;
-    }
-  }
-
-  if (refilledCount === 0) {
-    if (inv.bottles.length === 0) {
-      return { refilledCount: 0, message: t('surv.noBottlesInPack') };
-    }
-    return { refilledCount: 0, message: t('surv.bottlesAlreadyFull') };
-  }
-
-  if (source === 'clean_well') {
+  source: WaterRefillSource,
+  random: () => number = Math.random
+): { refilledCount: 0; message: string } | { refilledCount: 1; message: string; bottle: WaterBottleInstance } {
+  const candidates = inv.bottles.filter((bottle) =>
+    bottle.waterLiters < bottle.capacityLiters - 0.01 ||
+    (source === 'clean_well' && bottle.waterQuality !== 'clean')
+  );
+  if (candidates.length === 0) {
     return {
-      refilledCount,
-      message:
-        refilledCount === 1
-          ? t('surv.refillCleanOne')
-          : t('surv.refillCleanMany', { count: refilledCount }),
+      refilledCount: 0,
+      message: t(inv.bottles.length === 0 ? 'surv.noBottlesInPack' : 'surv.bottlesAlreadyFull'),
     };
   }
-  if (source === 'stale_well') {
-    return {
-      refilledCount,
-      message:
-        refilledCount === 1
-          ? t('surv.refillStaleOne')
-          : t('surv.refillStaleMany', { count: refilledCount }),
-    };
-  }
-  return {
-    refilledCount,
-    message:
-      refilledCount === 1
-        ? t('surv.refillBogOne')
-        : t('surv.refillBogMany', { count: refilledCount }),
-  };
+
+  const leastWater = Math.min(...candidates.map((bottle) => bottle.waterLiters));
+  const tied = candidates.filter((bottle) => bottle.waterLiters === leastWater);
+  const bottle = tied.length === 1 ? tied[0] : tied[Math.floor(random() * tied.length)];
+  bottle.waterLiters = bottle.capacityLiters;
+  bottle.waterQuality = source === 'clean_well' ? 'clean' : source === 'stale_well' ? 'stale' : 'bog';
+  bottle.waterTempC = source === 'clean_well' ? 6 : source === 'stale_well' ? 8 : 7;
+
+  const message = {
+    clean_well: 'surv.refillCleanOne',
+    stale_well: 'surv.refillStaleOne',
+    bog_lake: 'surv.refillBogOne',
+  } as const;
+  return { refilledCount: 1, message: t(message[source]), bottle };
 }
 
 export function boilBottleAtCampfire(
   inv: InventoryState,
   bottleUid: string
-): { ok: boolean; message: string } {
+): { ok: false; message: string } | { ok: true; message: string; boiled: boolean } {
   const b = inv.bottles.find((item) => item.uid === bottleUid);
   if (!b || b.waterLiters <= 0.001) {
     return { ok: false, message: t('surv.cannotBoilEmpty') };
@@ -211,28 +192,38 @@ export function boilBottleAtCampfire(
   const name = getItemName(b.itemId);
   return {
     ok: true,
+    boiled: wasImpure,
     message: wasImpure
       ? t('surv.boiledPurified', { name })
       : t('surv.warmedBottle', { name }),
   };
 }
 
+export const CAMPFIRE_MUSHROOM_COUNT = 3;
+
+const CAMPFIRE_RECIPES = {
+  seared_steak: { ingredient: 'raw_steak', missing: 'surv.needRawSteak', ready: 'surv.cookedSteak' },
+  roasted_mushrooms: { ingredient: null, missing: 'surv.needEdibleMushrooms', ready: 'surv.cookedMushrooms' },
+  toasted_rye_bread: { ingredient: 'rye_bread', missing: 'surv.needRyeBread', ready: 'surv.toastedBread' },
+} as const;
+
+export type CampfireRecipe = keyof typeof CAMPFIRE_RECIPES;
+
+export function getCampfireIngredient(recipe: CampfireRecipe): ItemId | null {
+  return CAMPFIRE_RECIPES[recipe].ingredient;
+}
+
 export function cookCampfireRecipe(
   inv: InventoryState,
-  recipe: 'seared_steak' | 'roasted_mushrooms'
+  recipe: CampfireRecipe
 ): { ok: boolean; message: string } {
-  if (recipe === 'seared_steak') {
-    if (!removeStackItem(inv, 'raw_steak', 1)) {
-      return { ok: false, message: t('surv.needRawSteak') };
-    }
-    addItemToInventory(inv, 'seared_steak', 1);
-    return { ok: true, message: t('surv.cookedSteak') };
-  }
-  if (!consumeEdibleMushrooms(inv, 3)) {
-    return { ok: false, message: t('surv.needEdibleMushrooms') };
-  }
-  addItemToInventory(inv, 'roasted_mushrooms', 1);
-  return { ok: true, message: t('surv.cookedMushrooms') };
+  const { ingredient, missing, ready } = CAMPFIRE_RECIPES[recipe];
+  const consumed = ingredient
+    ? removeStackItem(inv, ingredient, 1)
+    : consumeEdibleMushrooms(inv, CAMPFIRE_MUSHROOM_COUNT);
+  if (!consumed) return { ok: false, message: t(missing) };
+  addItemToInventory(inv, recipe, 1);
+  return { ok: true, message: t(ready) };
 }
 
 export function loadFlashlightBattery(inv: InventoryState): { ok: boolean; message: string } {

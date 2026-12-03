@@ -97,6 +97,24 @@ export function useGamepadMenu(
         }
       }
 
+      const shortcut = [...scope.querySelectorAll<HTMLButtonElement>('[data-gamepad-shortcut]')]
+        .find((button) => !button.disabled && reader.wasPressed(Number(button.dataset.gamepadShortcut)));
+      if (shortcut) {
+        clearAction();
+        shortcut.click();
+        return;
+      }
+
+      const next = reader.wasPressed(13);
+      const previous = reader.wasPressed(12);
+      const increase = reader.wasPressed(15);
+      const decrease = reader.wasPressed(14);
+      const duration = scope.querySelector<HTMLInputElement>('[data-gamepad-duration]');
+      if (duration && (increase || decrease)) {
+        stepGamepadRange(duration, increase);
+        return;
+      }
+
       const back = activeBindings.pause;
       if (reader.wasPressed(1) || (((back > 1 && back < 12) || back === TOUCHPAD_BUTTON || back === TOUCHPAD_HOLD_BUTTON || back === OPTIONS_HOLD_BUTTON) && reader.wasPressed(back))) {
         clearAction();
@@ -109,14 +127,10 @@ export function useGamepadMenu(
       }
 
       const focused = document.activeElement;
-      const backpack = scope.hasAttribute('data-gamepad-backpack');
-      const primary = backpack ? scope.querySelector<HTMLButtonElement>('[data-gamepad-primary]') : null;
-      const usesPrimary = backpack && (!scope.contains(focused) || focused === primary ||
+      const wheel = scope.hasAttribute('data-gamepad-action-wheel');
+      const primary = wheel ? scope.querySelector<HTMLButtonElement>('[data-gamepad-primary]') : null;
+      const usesPrimary = wheel && (!scope.contains(focused) || focused === primary ||
         !!focused?.hasAttribute('data-gamepad-wheel-slot'));
-      const next = reader.wasPressed(13);
-      const previous = reader.wasPressed(12);
-      const increase = reader.wasPressed(15);
-      const decrease = reader.wasPressed(14);
       const navigating = next || previous || increase || decrease;
       const actionButton = getBackpackActionButton(activeBindings);
       const actionPressed = reader.wasPressed(actionButton);
@@ -156,9 +170,7 @@ export function useGamepadMenu(
           }
         }
       } else if (active instanceof HTMLInputElement && active.type === 'range' && (increase || decrease)) {
-        if (increase) active.stepUp();
-        else active.stepDown();
-        active.dispatchEvent(new Event('input', { bubbles: true }));
+        stepGamepadRange(active, increase);
       } else if (confirm && active?.hasAttribute('data-gamepad-confirm')) {
         active.dispatchEvent(new Event('change', { bubbles: true }));
       } else if (confirm && active) {
@@ -182,4 +194,10 @@ export function useGamepadMenu(
   }, [enabled, root, mapStickInput]);
 
   return buttonCount;
+}
+
+function stepGamepadRange(input: HTMLInputElement, increase: boolean): void {
+  if (increase) input.stepUp();
+  else input.stepDown();
+  input.dispatchEvent(new Event('input', { bubbles: true }));
 }

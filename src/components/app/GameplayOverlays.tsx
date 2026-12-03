@@ -20,10 +20,10 @@ const LazyBackpackStatusDrawer = makeLazyComponent(() =>
   import('../BackpackStatusDrawer').then((m) => ({ default: m.BackpackStatusDrawer }))
 );
 const LazySleepModal = makeLazyComponent(() =>
-  import('../SleepAndHearthModals').then((m) => ({ default: m.SleepModal }))
+  import('../SleepModal').then((m) => ({ default: m.SleepModal }))
 );
 const LazyCampfireHearthModal = makeLazyComponent(() =>
-  import('../SleepAndHearthModals').then((m) => ({ default: m.CampfireHearthModal }))
+  import('../CampfireHearthModal').then((m) => ({ default: m.CampfireHearthModal }))
 );
 const LazyFullMapModal = makeLazyComponent(() =>
   import('../FullMapModal').then((m) => ({ default: m.FullMapModal }))
@@ -86,22 +86,6 @@ export function GameplayOverlays({
     [setActiveSleepSpot, actionsRef]
   );
 
-  const handleIgniteActiveCampfire = useCallback(() => {
-    if (!activeCampfire) return;
-    const updated = actionsRef.current?.igniteCampfire(activeCampfire.id);
-    if (updated) {
-      setActiveCampfire(updated);
-    }
-  }, [activeCampfire, setActiveCampfire, actionsRef]);
-
-  const handleBankActiveCampfire = useCallback(() => {
-    if (!activeCampfire) return;
-    const updated = actionsRef.current?.bankCampfire(activeCampfire.id);
-    if (updated) {
-      setActiveCampfire(updated);
-    }
-  }, [activeCampfire, setActiveCampfire, actionsRef]);
-
   const handleThrowLogActiveCampfire = useCallback(() => {
     if (!activeCampfire) return;
     const updated = actionsRef.current?.throwFirewoodIntoCampfire(activeCampfire.id);
@@ -127,6 +111,10 @@ export function GameplayOverlays({
 
   if (phase !== 'playing' || !snapshot) return null;
 
+  const controllerActionButton = controller
+    ? GAMEPAD_BUTTONS[getBackpackActionButton(controller.bindings)]
+    : null;
+
   return (
     <>
       {backpackOpen && (
@@ -136,8 +124,7 @@ export function GameplayOverlays({
           onClose={() => setBackpackOpen(false)}
         >
           <LazyBackpackStatusDrawer.Component
-            controllerActionButton={controller
-              ? GAMEPAD_BUTTONS[getBackpackActionButton(controller.bindings)] : null}
+            controllerActionButton={controllerActionButton}
             survival={snapshot.survival}
             inventory={snapshot.inventory}
             discoveredPercent={snapshot.discoveredPercent}
@@ -201,6 +188,7 @@ export function GameplayOverlays({
         >
           <LazySleepModal.Component
             spot={activeSleepSpot}
+            controllerConnected={controllerConnected}
             survival={snapshot.survival}
             inventory={snapshot.inventory}
             hourOfDay={snapshot.hourOfDay}
@@ -227,11 +215,11 @@ export function GameplayOverlays({
           <LazyCampfireHearthModal.Component
             campfire={activeCampfire}
             inventory={snapshot.inventory}
-            onIgnite={handleIgniteActiveCampfire}
-            onBank={handleBankActiveCampfire}
+            controllerActionButton={controllerActionButton}
             onThrowLog={handleThrowLogActiveCampfire}
-            onCook={(recipe) => actionsRef.current?.cookAtCampfire(recipe)}
-            onBoilBottle={(uid) => actionsRef.current?.boilBottle(uid)}
+            onCook={(recipe) => actionsRef.current?.cookAtCampfire(activeCampfire.id, recipe) ?? false}
+            onEat={(recipe) => actionsRef.current?.eatItem(recipe)}
+            onBoilBottle={(uid) => actionsRef.current?.boilBottle(activeCampfire.id, uid)}
             onOpenRest={handleOpenCampfireRest}
             onClose={() => setActiveCampfire(null)}
           />

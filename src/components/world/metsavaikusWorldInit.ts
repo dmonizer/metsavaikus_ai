@@ -32,6 +32,10 @@ export function startWorldInitialization(
     sound: runtime.sound,
     soundscape: runtime.soundscape,
     debugCtrl: runtime.debugCtrl,
+    onToggleCampfire: ({ id, lit }) => {
+      if (lit) runtime.instanceActions.bankCampfire(id);
+      else runtime.instanceActions.igniteCampfire(id);
+    },
     getPropsCtx: () => runtime.propsCtx,
     getInventory: () => runtime.inventory,
     getElapsed: () => runtime.elapsed,

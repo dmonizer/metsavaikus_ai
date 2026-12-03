@@ -42,7 +42,8 @@ function getSlotBorderClass(slot: WheelSlot, isSelected: boolean): string {
 }
 
 function getSlotItemName(slot: WheelSlot, lang: LanguageCode): string {
-  return slot.kind === 'ballast' ? 'Debug Ballast' : getItemName(slot.itemId, lang);
+  if (slot.kind === 'ballast') return 'Debug Ballast';
+  return (slot.kind !== 'bottle' && slot.label) || getItemName(slot.itemId, lang);
 }
 
 function getSlotTestId(slot: WheelSlot): string {
@@ -84,8 +85,8 @@ export const BackpackWheel: React.FC<BackpackWheelProps> = ({
         ref={wheelRef}
         data-testid="radial-wheel"
         onMouseMove={onWheelMouseMove}
-        className="relative select-none"
-        style={{ width: `${WHEEL_SIZE}px`, height: `${WHEEL_SIZE}px`, maxWidth: '100%' }}
+        className="relative aspect-square select-none"
+        style={{ width: `${WHEEL_SIZE}px`, maxWidth: '100%' }}
       >
         <svg
           viewBox={`0 0 ${WHEEL_SIZE} ${WHEEL_SIZE}`}
@@ -172,10 +173,10 @@ export const BackpackWheel: React.FC<BackpackWheelProps> = ({
               onMouseEnter={() => onSelectSlot(slot.key)}
               onClick={() => onSelectSlot(slot.key)}
               style={{
-                left: `${x}px`,
-                top: `${y}px`,
-                width: `${nodeSize}px`,
-                height: `${nodeSize}px`,
+                left: `${(x / WHEEL_SIZE) * 100}%`,
+                top: `${(y / WHEEL_SIZE) * 100}%`,
+                width: `${(nodeSize / WHEEL_SIZE) * 100}%`,
+                height: `${(nodeSize / WHEEL_SIZE) * 100}%`,
               }}
               className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 flex items-center justify-center transition-transform duration-120 cursor-pointer ${getSlotBorderClass(slot, isSelected)}`}
             >
@@ -203,8 +204,8 @@ export const BackpackWheel: React.FC<BackpackWheelProps> = ({
         <div
           data-testid="wheel-center-hub"
           style={{
-            width: `${WHEEL_HUB_RADIUS * 2 - 6}px`,
-            height: `${WHEEL_HUB_RADIUS * 2 - 6}px`,
+            width: `${((WHEEL_HUB_RADIUS * 2 - 6) / WHEEL_SIZE) * 100}%`,
+            height: `${((WHEEL_HUB_RADIUS * 2 - 6) / WHEEL_SIZE) * 100}%`,
           }}
           className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#0e1611] border border-white/16 shadow-[inset_0_0_28px_rgba(0,0,0,0.65)] flex items-center justify-center z-30"
         >

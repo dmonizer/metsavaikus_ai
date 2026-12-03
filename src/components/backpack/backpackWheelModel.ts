@@ -24,6 +24,7 @@ export type WheelSlot =
   | {
       key: string;
       kind: 'food' | 'gear';
+      label?: string;
       itemId: ItemId;
       qty: number;
       badge: string;
