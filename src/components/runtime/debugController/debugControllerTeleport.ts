@@ -109,6 +109,7 @@ export function collectTeleportLocations(host: DebugTeleportLocationHost): Telep
   });
   bp.streams.forEach((st, idx) => {
     if (st.points.length < 4) return;
+    // Pick steepest interior vertex for cascade streams, or mid-run for gentler brooks
     let pickIdx = Math.floor(st.points.length * 0.45);
     if (st.regime === 'cascade') {
       let maxSlope = -1;
