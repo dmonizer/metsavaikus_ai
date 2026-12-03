@@ -45,7 +45,8 @@ function evaluatePreRoadTerrainFromNoise(
   let swamp = 0;
   let islandMask = 0;
 
-  let h = evaluateBaseDryLandFromNoise(x, z, nBase4, nDetail2, bp.hillMassifs, rawBog);
+  const hillIndices = getGridCell(bp.hillGrid, x, z) ?? undefined;
+  let h = evaluateBaseDryLandFromNoise(x, z, nBase4, nDetail2, bp.hillMassifs, rawBog, hillIndices);
 
   if (rawBog > 0.001) {
     const isl = getNearestSwampIsland(x, z, bp);

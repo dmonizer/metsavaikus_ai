@@ -36,7 +36,7 @@ const VILLAGE_POOL: Array<{ id: string; name: string; estonianLabel: string }> =
 export const MIN_VILLAGE_HOUSE_SEPARATION = 100;
 
 /**
- * Generates 3-6 villages, each with 1-5 spread-out houses separated by >= 100m
+ * Generates villages, each with 1-5 spread-out houses separated by >= 100m
  * in varied decay states, plus connecting rustic dirt trails.
  */
 export function generateVillages(
@@ -51,7 +51,7 @@ export function generateVillages(
   streams: readonly StreamBlueprint[],
   roadSegments: RoadSegmentBlueprint[]
 ): VillageBlueprint[] {
-  const villageCount = 3 + Math.floor(rng() * 4); // 3..6 villages
+  const villageCount = 8 + Math.floor(rng() * 5);
   const villages: VillageBlueprint[] = [];
   const allHousePositions: Array<{ x: number; z: number; villageIdx: number }> = [];
 
@@ -105,7 +105,9 @@ export function generateVillages(
   nameOrder.push(...restNames);
 
   for (let vIdx = 0; vIdx < villageCount; vIdx++) {
-    const meta = nameOrder[vIdx % nameOrder.length];
+    const nameIdx = vIdx === 0 ? 0 : 1 + (vIdx - 1) % restNames.length;
+    const name = nameOrder[nameIdx];
+    const meta = vIdx < nameOrder.length ? name : { ...name, id: `${name.id}_${vIdx}` };
     const isStarter = vIdx === 0;
     // Guarantee at least 1 abandoned village (vIdx === 2 or last) and rich mix
     const villageAbandoned = isStarter
@@ -123,7 +125,6 @@ export function generateVillages(
       // Place Vana-Kase primary homestead right near spawn road (clearly visible on start!)
       for (let attempt = 0; attempt < 60; attempt++) {
         const side = attempt % 2 === 0 ? -1 : 1;
-        const dist = 24 + (attempt % 5) * 6;
         const ang = (attempt / 60) * Math.PI * 2;
         const cx =
           attempt < 10
@@ -159,7 +160,7 @@ export function generateVillages(
       for (let attempt = 0; attempt < 120; attempt++) {
         let cx: number;
         let cz: number;
-        if (attempt < 75 && mainRoadSegs.length > 0) {
+        if (attempt < 75 && mainRoadSegs.length > 0 && vIdx % 3 !== 2) {
           // Bias villages within scenic country distance of the gravel road network
           const seg = mainRoadSegs[Math.floor(rng() * mainRoadSegs.length)];
           const t = rng();
@@ -175,7 +176,7 @@ export function generateVillages(
         }
 
         // Keep village anchors well separated from each other
-        if (villages.some((v) => Math.hypot(v.x - cx, v.z - cz) < 175)) continue;
+        if (villages.some((v) => Math.hypot(v.x - cx, v.z - cz) < 260)) continue;
         if (!isHouseSpotValid(cx, cz, vIdx, true)) continue;
 
         anchorX = cx;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { buildArchitectureAndProps } from './architectureAndProps';
-import { getActiveBlueprint, setActiveWorldSeed } from './terrainMath';
+import { getActiveBlueprint, setActiveWorldSeed, WORLD_HALF } from './terrainMath';
 import type { WorldTextures } from './proceduralTextures';
 import type { SoundEngine } from './soundEngine';
 import { moveSphere } from './spatialPhysics';
@@ -271,7 +271,7 @@ test('shelter cell ranges conservatively include rotated corners and reindex aft
     for (let x = -5; x <= 21; x += 0.5) {
       for (let z = -21; z <= 5; z += 0.5) {
         if (!containsFootprint(area, x, z, area.vegetationMargin)) continue;
-        const offset = (Math.floor((z + 600) / 16) * grid.width + Math.floor((x + 600) / 16)) * 2;
+        const offset = (Math.floor((z + WORLD_HALF) / 16) * grid.width + Math.floor((x + WORLD_HALF) / 16)) * 2;
         const ranges = grid.data as Float32Array;
         assert.ok(ranges[offset] <= expectedRow && expectedRow < ranges[offset + 1]);
       }

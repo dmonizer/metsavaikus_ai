@@ -236,12 +236,12 @@ export interface WorldPropsContext {
   }>;
   isWaterVisible: () => boolean;
   isMistVisible: () => boolean;
-  getBogShoreDepthInfo: () => {
+  getBogShoreDepthInfo: (x: number, z: number) => {
     texture: THREE.DataTexture;
     centerX: number;
     centerZ: number;
     radius: number;
-  };
+  } | undefined;
   getStreamObstacles: () => StreamObstacleRegistry;
   findTargetStreamBoulder: (
     rayOrigin: THREE.Vector3,

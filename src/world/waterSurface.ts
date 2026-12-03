@@ -35,6 +35,8 @@ export interface ReflectiveWaterController {
 }
 
 export interface CreateReflectiveBogWaterOptions {
+  targetId?: string;
+  metersPerTexel?: number;
   shelters?: ShelterGeometry;
   waterSimUniforms?: WaterSimSharedUniforms;
   sharedReflection?: SharedWaterReflectionController;
@@ -58,7 +60,9 @@ export function createReflectiveBogWater(
 ): ReflectiveWaterController {
   const gridSegs = isSoftwareGl ? 72 : isLowPowerGpu ? 96 : 120;
   const waterGeo = buildWaterDiscGeometry(waterRadius, gridSegs);
-  const depthTexSize = isSoftwareGl ? 320 : 512;
+  const depthTexSize = options?.metersPerTexel
+    ? Math.max(64, Math.ceil(2 * waterRadius / options.metersPerTexel))
+    : isSoftwareGl ? 320 : 512;
   const smoothDepthTex = buildSmoothBogDepthTexture(centerX, centerZ, waterRadius, depthTexSize);
 
   const ownsReflection = !options?.sharedReflection;
@@ -83,7 +87,7 @@ export function createReflectiveBogWater(
   mesh.position.set(centerX, SWAMP_WATER_Y, centerZ);
   mesh.renderOrder = 2;
 
-  const targetId = 'bog_water';
+  const targetId = options?.targetId ?? 'bog_water';
   reflection.registerTarget({
     id: targetId,
     footprint: buildBogReflectionFootprint(smoothDepthTex, centerX, centerZ, waterRadius),

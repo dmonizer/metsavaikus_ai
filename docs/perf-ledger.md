@@ -304,3 +304,16 @@ Run ID: `perf-runs/2026-12-03T10-25-10.602Z-RdPVyn` (`titleReadyMs = 18962`). Co
 | `bog-shore-mist` | 1,498 | 60.0 | 16.7 / 17.5 ms | 2.2 ms | 2.00 ms | 1.18 ms | 3.20 / 4.03 ms |
 | `bog-shore-rain` | 1,498 | 60.0 | 16.7 / 17.3 ms | 2.0 ms | 1.98 ms | 1.16 ms | 3.15 / 3.92 ms |
 
+
+## 17. Expanded 4.8 km world
+
+Compared the 1.2 km world at `6bbc76f` (run `2026-12-03T11-35-33.632Z-5SOOFS`) with the 4.8 km world (run `2026-12-03T11-42-33.245Z-ODmWH7`). Both used Chrome, Ultra at 1280 × 720, one fresh browser profile per run, seed 7013, and the same GTX 1650 Max-Q machine. Title readiness was 20,598 ms and 18,899 ms respectively.
+
+| Scene | Mean frame time | p95 frame time |
+| --- | ---: | ---: |
+| Village road | 18.19 → 19.06 ms | 25.2 → 28.4 ms |
+| Forest in rain | 17.21 → 17.05 ms | 19.0 → 20.8 ms |
+| Bog shore in mist | 16.68 → 17.24 ms | 18.3 → 20.1 ms |
+| Bog shore in rain | 17.61 → 17.93 ms | 27.9 → 21.3 ms |
+
+The forest leg used the same waypoints. The road and bog legs followed equivalent features in the two layouts. This was one complete run per layout. Route differences and normal run-to-run variation limit the conclusions about the cost of the new world size.

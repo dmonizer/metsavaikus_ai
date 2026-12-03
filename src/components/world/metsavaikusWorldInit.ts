@@ -82,7 +82,8 @@ export function startWorldInitialization(
         runtime.gpu.isSoftwareGl,
         runtime.interactionHandlers,
         runtime.gpu.isLowPowerGpu,
-        runtime.waterSim?.uniforms
+        runtime.waterSim?.uniforms,
+        loadedTextures.lampModel
       );
       runtime.soundscape.spatialQuery.setBoxColliders(runtime.propsCtx.boxColliders);
       runtime.weatherSky.setShelterGeometry(runtime.propsCtx.shelters);
@@ -167,13 +168,6 @@ export function startWorldInitialization(
           trackTex: loadedTextures.terrainTrackTex,
           mossTex: loadedTextures.mossCarpetTex,
         }
-      );
-      const bogShoreDepth = runtime.propsCtx.getBogShoreDepthInfo();
-      runtime.terrainMgr.setBogShoreDepthMap(
-        bogShoreDepth.texture,
-        bogShoreDepth.centerX,
-        bogShoreDepth.centerZ,
-        bogShoreDepth.radius
       );
       const distances = runtime.qualityCtrl.smoothedQuality;
       await Promise.all([

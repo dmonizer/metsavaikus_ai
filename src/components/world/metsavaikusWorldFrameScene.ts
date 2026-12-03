@@ -107,6 +107,8 @@ export function stepWorldFrameScene(
 
   if (runtime.terrainMgr && runtime.vegetation) {
     const terrainStart = performance.now();
+    const shore = runtime.propsCtx?.getBogShoreDepthInfo(runtime.camera.position.x, runtime.camera.position.z);
+    if (shore) runtime.terrainMgr.setBogShoreDepthMap(shore.texture, shore.centerX, shore.centerZ, shore.radius);
     runtime.terrainMgr.setLightingState(
       atmosphere.skyInfo.dayFactor,
       runtime.simElapsed,

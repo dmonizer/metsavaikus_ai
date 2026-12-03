@@ -2,6 +2,7 @@ import {
   MIN_BOG_ISLAND_HUT_RADIUS,
   WORLD_HALF,
   WORLD_SIZE,
+  WORLD_LAYOUT_SCALE,
   evaluateBogPoolMask,
   evaluateRawBogMask,
   type BogLobeBlueprint,
@@ -69,7 +70,7 @@ function estimateBogAreaFraction(
 }
 
 /**
- * Generates an organic multi-lobe peat bog covering >= 1/3 (~36–43%) of the 1200x1200m map.
+ * Generates an organic multi-lobe peat bog covering >= 1/3 (~36–43%) of the world.
  */
 export function generateLargePeatBog(
   seed: number,
@@ -92,16 +93,16 @@ export function generateLargePeatBog(
   const perpZ = cosS;
 
   // Anchor the sprawling peat bog across one broad flank/quadrant+ of the map
-  const coreDist = randRange(rng, 255, 315);
-  const anchorX = clampWorld(cosS * coreDist, 230);
-  const anchorZ = clampWorld(sinS * coreDist, 230);
+  const coreDist = randRange(rng, 255, 315) * WORLD_LAYOUT_SCALE;
+  const anchorX = clampWorld(cosS * coreDist, 230 * WORLD_LAYOUT_SCALE);
+  const anchorZ = clampWorld(sinS * coreDist, 230 * WORLD_LAYOUT_SCALE);
 
   const bogLobes: BogLobeBlueprint[] = [];
   const makeLobe = (x: number, z: number, rx: number, rz: number, rot: number): BogLobeBlueprint => ({
-    x: clampWorld(x, 85),
-    z: clampWorld(z, 85),
-    rx,
-    rz,
+    x: clampWorld(x, 85 * WORLD_LAYOUT_SCALE),
+    z: clampWorld(z, 85 * WORLD_LAYOUT_SCALE),
+    rx: rx * WORLD_LAYOUT_SCALE,
+    rz: rz * WORLD_LAYOUT_SCALE,
     rot,
     cosRot: Math.cos(rot),
     sinRot: Math.sin(rot),
@@ -131,8 +132,8 @@ export function generateLargePeatBog(
   for (const fl of flankOffsets) {
     const jitterAlong = randRange(rng, -35, 35);
     const jitterAcross = randRange(rng, -38, 38);
-    const lx = anchorX + cosS * (fl.along + jitterAlong) + perpX * (fl.across + jitterAcross);
-    const lz = anchorZ + sinS * (fl.along + jitterAlong) + perpZ * (fl.across + jitterAcross);
+    const lx = anchorX + cosS * (fl.along + jitterAlong) * WORLD_LAYOUT_SCALE + perpX * (fl.across + jitterAcross) * WORLD_LAYOUT_SCALE;
+    const lz = anchorZ + sinS * (fl.along + jitterAlong) * WORLD_LAYOUT_SCALE + perpZ * (fl.across + jitterAcross) * WORLD_LAYOUT_SCALE;
     bogLobes.push(
       makeLobe(
         lx,
@@ -164,7 +165,7 @@ export function generateLargePeatBog(
   let sumX = 0;
   let sumZ = 0;
   let count = 0;
-  const step = 40;
+  const step = 40 * WORLD_LAYOUT_SCALE;
   for (let z = bogBounds.minZ; z <= bogBounds.maxZ; z += step) {
     for (let x = bogBounds.minX; x <= bogBounds.maxX; x += step) {
       if (evaluateRawBogMask(x, z, bogLobes, bogBounds) >= 0.5) {
@@ -187,14 +188,14 @@ export function generateLargePeatBog(
     bogBounds,
     bogCenterX,
     bogCenterZ,
-    bogRadius: Math.min(540, maxDist),
+    bogRadius: maxDist,
     bogAreaFraction: areaFrac,
     sectorAngle,
   };
 }
 
 /**
- * Generates 2-4 localized bog lake systems (laugastik) inside the peat bog interior.
+ * Generates localized bog lake systems (laugastik) inside the peat bog interior.
  */
 export function generateBogLakeSystems(
   rng: () => number,
@@ -202,7 +203,7 @@ export function generateBogLakeSystems(
   bogBounds: WorldBounds2D
 ): BogPoolBlueprint[] {
   const pools: BogPoolBlueprint[] = [];
-  const systemCount = 2 + Math.floor(rng() * 3); // 2..4 systems
+  const systemCount = 8 + Math.floor(rng() * 5);
   const systemCenters: Array<{ x: number; z: number }> = [];
 
   for (let sys = 0; sys < systemCount; sys++) {
@@ -310,7 +311,7 @@ export function generateSwampIslands(
     'small',
     'small',
   ];
-  const extraCount = Math.floor(rng() * 3); // 10..12 target islands
+  const extraCount = 18 + Math.floor(rng() * 7);
   for (let i = 0; i < extraCount; i++) {
     const roll = rng();
     sizePlan.push(roll < 0.25 ? 'large' : roll < 0.55 ? 'medium' : 'small');

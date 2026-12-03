@@ -13,7 +13,7 @@ import type { LakeBlueprint } from './types';
 const LAKE_NAMES = ['Metsajärv', 'Allikajärv', 'Sügavjärv', 'Kõverjärv', 'Kuusejärv'];
 
 /**
- * Generates 1-3 non-bog freshwater lakes nestled in dry-land valleys/foothills.
+ * Generates non-bog freshwater lakes nestled in dry-land valleys/foothills.
  */
 export function generateFreshwaterLakes(
   seed: number,
@@ -23,7 +23,7 @@ export function generateFreshwaterLakes(
   bogBounds: WorldBounds2D
 ): LakeBlueprint[] {
   const lakes: LakeBlueprint[] = [];
-  const targetCount = 2 + Math.floor(rng() * 2); // 2..3 lakes target (always >= 1)
+  const targetCount = 8 + Math.floor(rng() * 5);
 
   for (let i = 0; i < targetCount; i++) {
     let bestCandidate: { x: number; z: number; rx: number; rz: number; rimMinH: number; score: number } | null = null;

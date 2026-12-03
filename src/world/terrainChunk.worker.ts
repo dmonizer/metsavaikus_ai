@@ -1,6 +1,6 @@
 import { buildTerrainChunk } from './terrainChunkGeometry';
 import type { TerrainWorkerRequest } from './terrainChunkPrefetch';
-import { getActiveBlueprint, setActiveWorldSeed } from './terrainMath';
+import { setActiveWorldSeed } from './terrainMath';
 import { ComputeEngine } from './wasmCompute';
 
 let engine: Promise<ComputeEngine>;
@@ -9,7 +9,7 @@ let useWasm: boolean;
 self.onmessage = async ({ data }: MessageEvent<TerrainWorkerRequest>) => {
   try {
     if ('seed' in data) {
-      if (getActiveBlueprint().seed !== data.seed) setActiveWorldSeed(data.seed);
+      setActiveWorldSeed(data.seed);
       useWasm = data.wasm;
       engine = ComputeEngine.create(useWasm);
       return;

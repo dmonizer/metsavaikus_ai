@@ -1,7 +1,7 @@
 import { TOTAL_CHUNK_GRID, worldToVirtualChunk } from '../world/terrainMath';
 
 /**
- * Lightweight 25x25 chunk discovery bitmask tracking explored countryside cells
+ * Lightweight chunk discovery bitmask tracking explored countryside cells
  * so a Full Map view renders filled when Paper Map is carried or discovered-only when not.
  */
 export class DiscoveryTracker {
@@ -36,7 +36,7 @@ export class DiscoveryTracker {
   }
 
   getDiscoveredPercent(): number {
-    return Math.round((this.discoveredCount / this.cells.length) * 100);
+    return this.discoveredCount === 0 ? 0 : Math.max(1, Math.round((this.discoveredCount / this.cells.length) * 100));
   }
 
   revealAll(): void {

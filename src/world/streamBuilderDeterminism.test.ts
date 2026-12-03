@@ -105,11 +105,11 @@ function digestStreamSystem(seed: number): StreamSystemDigest {
 
 test('stream water and caustic GLSL stay locked to the current shader sources', () => {
   assert.equal(sha256(STREAM_VERTEX), '7e898d38d579f663274cb5ce8b458332fe7fae70197a6bd9d961f12e680794be');
-  assert.equal(sha256(STREAM_FRAGMENT), '21d5284a4d0b777dba4bba1dbfa4f9af381c382937247a2803d36d3eab48a34e');
+  assert.equal(sha256(STREAM_FRAGMENT), '79926482a54d8ac3614c1fedf9c604f12392cca93b019cae45bbb17d4f3642cd');
 
   const bed = patchedBedShaders();
   assert.equal(sha256(bed.vertex), '0b73b1bb647e85ce893a586a8d995ce19e39472a78e855f0377d823000e11d8f');
-  assert.equal(sha256(bed.fragment), '8e657f485016220c077a96f175adb9c53f35eff20dd548c42ef5cb3b66bade4c');
+  assert.equal(sha256(bed.fragment), 'bc4604f08ec6000cd9a2df25eed4f38becc4ee2c43a401f39b0fa09560055545');
 
   setActiveWorldSeed(2020);
   const bp = getActiveBlueprint();
@@ -124,25 +124,25 @@ test('stream water and caustic GLSL stay locked to the current shader sources', 
 test('stream sampling, instance order and boulder placement stay byte-identical per seed', () => {
   const golden: StreamSystemDigest[] = [
     {
-      sampleRows: 1193,
-      instanceCounts: [854, 1232, 327, 19],
-      obstacleCount: 464,
-      boulderSpecCount: 854,
-      digest: 'e402ccef98eb916741b6dc85c408aa19b7115341441f27b9918adb5c87bc30f7',
+      sampleRows: 3598,
+      instanceCounts: [2418, 4264, 1022, 63],
+      obstacleCount: 1308,
+      boulderSpecCount: 2418,
+      digest: 'd478a8cfe9d3116dbd000c9911d0982fcc206bafdaa8c616be20c4f04d2007a0',
     },
     {
-      sampleRows: 1298,
-      instanceCounts: [815, 1466, 351, 22],
-      obstacleCount: 437,
-      boulderSpecCount: 799,
-      digest: '4a70b32ffc6238775c852b8767b3db2809acadb0da2423077781f39880bddb43',
+      sampleRows: 3658,
+      instanceCounts: [1524, 4833, 994, 62],
+      obstacleCount: 821,
+      boulderSpecCount: 1524,
+      digest: '6a79f3b3ac9769299597925d63334b0da21ca331288aba0041c2552066382ff6',
     },
     {
-      sampleRows: 951,
-      instanceCounts: [970, 761, 252, 16],
-      obstacleCount: 546,
-      boulderSpecCount: 970,
-      digest: '470b2d5610138b05a88ce309b8d77ad89160233b58bf669c695a1d776acd2427',
+      sampleRows: 2838,
+      instanceCounts: [1753, 3963, 880, 55],
+      obstacleCount: 974,
+      boulderSpecCount: 1737,
+      digest: 'a4d3ed3183597fc3e08074c636010fff5988051d5cf811125f0a69f53270feb6',
     },
   ];
   const seeds = [2020, 2026, 2031];

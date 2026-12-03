@@ -27,11 +27,6 @@ import {
 
 const STREAM_NAMES = ['Allikaoja', 'Kivikraav', 'Metsaoja', 'Lätteoja'];
 
-/**
- * Generates 2-3 narrow, shallow meandering Estonian woodland brooks (<= ~1m wide) draining from
- * higher slopes or gentle forest flats into freshwater lakes or the peat bog, strongly avoiding
- * main roads so road crossings are rare (and pass through culverts when they occur).
- */
 export function generateDownhillStreams(
   seed: number,
   rng: () => number,
@@ -42,7 +37,7 @@ export function generateDownhillStreams(
   roadSegments: readonly RoadSegmentBlueprint[]
 ): StreamBlueprint[] {
   const streams: StreamBlueprint[] = [];
-  const targetStreamCount = Math.min(3, Math.max(2, lakes.length + 1));
+  const targetStreamCount = lakes.length + 4;
 
   // Build candidate destination targets: freshwater lakes first, then bog margins
   const targets: Array<{

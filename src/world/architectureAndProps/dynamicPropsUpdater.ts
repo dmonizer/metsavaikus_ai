@@ -32,12 +32,8 @@ export interface DynamicPropsUpdaterDeps {
   virtualPointLights: VirtualPointLight[];
   pooledPointLights: PooledPointLights;
   horizonUniforms: HorizonFadeUniforms;
-  bogWater: ReflectiveWaterController;
-  swampWater: THREE.Mesh;
+  bogWaters: readonly ReflectiveWaterController[];
   mistInst: THREE.InstancedMesh;
-  bogWaterX: number;
-  bogWaterZ: number;
-  waterRadius: number;
   freshwater: FreshwaterSystem;
   activeWindowMaterial: THREE.MeshStandardMaterial;
   mushrooms: MushroomSystem;
@@ -80,12 +76,8 @@ export function createDynamicPropsUpdater(
     virtualPointLights,
     pooledPointLights,
     horizonUniforms,
-    bogWater,
-    swampWater,
+    bogWaters,
     mistInst,
-    bogWaterX,
-    bogWaterZ,
-    waterRadius,
     freshwater,
     activeWindowMaterial,
     mushrooms,
@@ -197,27 +189,17 @@ export function createDynamicPropsUpdater(
     lightShadowState.dirty = false;
     syncHorizonFadeUniforms(horizonUniforms, maxRenderDist);
 
-    const bogDx = camX - bogWaterX;
-    const bogDz = camZ - bogWaterZ;
-    const bogDistSq = bogDx * bogDx + bogDz * bogDz;
-    const bogVisLimit = waterRadius + maxRenderDist + 16;
-    let nearBog = bogDistSq <= bogVisLimit * bogVisLimit;
-    if (nearBog && frustumPlanes && bogDistSq > (waterRadius + 10) * (waterRadius + 10)) {
-      nearBog = sphereIntersectsFrustum(
-        frustumPlanes,
-        bogWaterX,
-        SWAMP_WATER_Y,
-        bogWaterZ,
-        waterRadius + 6
-      );
+    let nearMist = false;
+    for (const water of bogWaters) {
+      const distance = Math.hypot(camX - water.centerX, camZ - water.centerZ);
+      const nearWater = distance <= water.radius + maxRenderDist + 16 &&
+        (!frustumPlanes || distance <= water.radius + 10 ||
+          sphereIntersectsFrustum(frustumPlanes, water.centerX, SWAMP_WATER_Y, water.centerZ, water.radius + 6));
+      water.mesh.visible = nearWater;
+      if (nearWater) water.updateUniforms(elapsed, skyState, weather as WeatherId | undefined);
+      if (nearWater && distance <= water.radius + 75) nearMist = true;
     }
-    swampWater.visible = nearBog;
-    const isPrecip = weather === 'rain' || weather === 'storm';
-    mistInst.visible = !isPrecip && nearBog && bogDistSq <= (waterRadius + 75) * (waterRadius + 75);
-
-    if (nearBog) {
-      bogWater.updateUniforms(elapsed, skyState, weather as WeatherId | undefined);
-    }
+    mistInst.visible = nearMist && weather !== 'rain' && weather !== 'storm';
     freshwater.updateUniforms(elapsed, skyState, weather as WeatherId | undefined);
     freshwater.updateVisibility(camX, camZ, maxRenderDist, 64, frustumPlanes, pooledPointLights);
     if (skyState) {

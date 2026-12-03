@@ -1,3 +1,4 @@
+import type { AuthoredModel } from './authoredModel';
 import { MushroomSpecies } from '../../game/gameLogic';
 import { ItemId, MUSHROOM_TO_ITEM_ID } from '../../game/itemCatalog';
 import { getActiveBlueprint, getTerrainHeight } from '../terrainMath';
@@ -29,12 +30,13 @@ export interface DynamicPropsSystem {
 
 export function createDynamicPropsSystem(
   ctx: PropBuildContext,
-  spawnMushroom: (x: number, z: number, species: MushroomSpecies) => void
+  spawnMushroom: (x: number, z: number, species: MushroomSpecies) => void,
+  lampModel?: AuthoredModel
 ): DynamicPropsSystem {
   const bp = getActiveBlueprint();
 
   const pickupItems: PlacedPropRecord[] = [];
-  const houseLanterns = createHouseLanternProps(ctx);
+  const houseLanterns = createHouseLanternProps(ctx, lampModel);
   const woodProps = createWoodProps(ctx, pickupItems);
   const looseProps = createLooseProps(
     ctx,

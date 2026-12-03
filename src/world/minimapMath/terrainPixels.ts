@@ -12,7 +12,7 @@ import {
 } from '../terrainMath';
 import { WorldBlueprint } from '../worldBlueprint';
 
-export const BASE_MAP_RASTER_PX = 260;
+export const BASE_MAP_RASTER_PX = 520;
 
 export function buildMinimapTerrainPixels(
   size: number,
@@ -21,13 +21,25 @@ export function buildMinimapTerrainPixels(
   const data = new Uint8ClampedArray(size * size * 4);
   const stepMeters = WORLD_SIZE / size;
 
+  const sampleRow = (row: Float64Array, py: number) => {
+    const z = -WORLD_HALF + (py + 0.5) * stepMeters;
+    for (let px = 0; px < row.length; px++) {
+      const x = -WORLD_HALF + (px + 0.5) * stepMeters;
+      row[px] = getTerrainHeight(x, z, bp);
+    }
+  };
+
+  let current = new Float64Array(size + 1);
+  let next = new Float64Array(size + 1);
+  sampleRow(current, 0);
   for (let py = 0; py < size; py++) {
+    sampleRow(next, py + 1);
     const wz = -WORLD_HALF + (py + 0.5) * stepMeters;
     for (let px = 0; px < size; px++) {
       const wx = -WORLD_HALF + (px + 0.5) * stepMeters;
-      const h = getTerrainHeight(wx, wz, bp);
-      const hRight = getTerrainHeight(wx + stepMeters, wz, bp);
-      const hDown = getTerrainHeight(wx, wz + stepMeters, bp);
+      const h = current[px];
+      const hRight = current[px + 1];
+      const hDown = next[px];
 
       const slope = (h - hRight) * 0.42 + (h - hDown) * 0.42;
       const shade = clamp(1 + slope * 0.12, 0.7, 1.26);
@@ -35,7 +47,7 @@ export function buildMinimapTerrainPixels(
       const isl = getNearestSwampIsland(wx, wz, bp);
       const onIsland = isl.island !== null && isl.islandMask > 0.38;
       const swamp = onIsland ? 0 : getSwampFactor(wx, wz, bp);
-      const thicket = getThicketFactor(wx, wz);
+      const thicket = getThicketFactor(wx, wz, bp);
       const water = getWaterSurfaceAt(wx, wz, bp, h);
 
       let r = 56;
@@ -96,6 +108,9 @@ export function buildMinimapTerrainPixels(
       data[idx + 2] = clamp(Math.round(b * finalShade), 0, 255);
       data[idx + 3] = 255;
     }
+    const previous = current;
+    current = next;
+    next = previous;
   }
 
   return data;

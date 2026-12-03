@@ -195,7 +195,7 @@ test('layoutChunkWindow fills the sliding window slots, spheres and LOD resets d
     createHash('sha256')
       .update(JSON.stringify(Array.from(spheres).map((value) => Number(value.toFixed(6)))))
       .digest('hex'),
-    '76938c070db78d48039ceba28a8b843468dc68ff8d8fdb5c6f53991afabc6b0b'
+    '0c2392a6b5cad7b37c9011c5587c5b1a8eb9300738f5632e201ec6d0d3e6e0b2'
   );
 });
 
@@ -228,7 +228,7 @@ test('layoutChunkWindow parks slots beyond the map edge at an unreachable sphere
     assert.equal(spheres[i * 4 + 3], Math.fround(0.01));
     assert.equal(lods[i], -1);
   }
-  assert.equal(parked, 112, 'only the nine slots over the map stay inside the world');
+  assert.equal(parked, 117, 'only the four slots within one chunk of the outer edge stay active');
   assert.equal(lods.filter((lod) => lod !== -1).length, 0);
 });
 

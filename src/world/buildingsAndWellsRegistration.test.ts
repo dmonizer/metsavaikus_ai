@@ -17,10 +17,10 @@ function makeWorld(seed: number) {
 }
 
 const SEED_2026 = {
-  shelters: 27,
-  boxColliders: 164,
-  circleColliders: 8,
-  interactives: 418,
+  shelters: 68,
+  boxColliders: 455,
+  circleColliders: 18,
+  interactives: 593,
 };
 
 test('a fixed seed reproduces the same shelter, collider and interactive registration counts', () => {

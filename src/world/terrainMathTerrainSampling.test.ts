@@ -6,6 +6,7 @@ import {
   getTerrainHeight,
   getWaterSurfaceAt,
   setActiveWorldSeed,
+  WORLD_HALF,
   SWAMP_WATER_Y,
 } from './terrainMath';
 import { ComputeEngine } from './wasmCompute';
@@ -49,8 +50,8 @@ test('Non-bog valleys stay cleanly above SWAMP_WATER_Y and bog pools retain deep
     const bp = setActiveWorldSeed(seed);
     let bogWaterCount = 0;
 
-    for (let z = -540; z <= 540; z += 16) {
-      for (let x = -540; x <= 540; x += 16) {
+    for (let z = -WORLD_HALF + 40; z < WORLD_HALF; z += 16) {
+      for (let x = -WORLD_HALF + 40; x < WORLD_HALF; x += 16) {
         const h = getTerrainHeight(x, z, bp);
         const swamp = getSwampFactor(x, z, bp);
         const water = getWaterSurfaceAt(x, z, bp, h);

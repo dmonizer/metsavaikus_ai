@@ -13,6 +13,7 @@ import {
   smoothNoise,
   SWAMP_WATER_Y,
   TOTAL_CHUNK_GRID,
+  WORLD_HALF,
   WORLD_SIZE,
   worldToVirtualChunk,
 } from './terrainMath';
@@ -39,26 +40,26 @@ import {
   sphereIntersectsFrustum,
 } from './forestFrustumCuller';
 
-test('World constants scale to 1200x1200m procedural streaming', () => {
-  assert.equal(WORLD_SIZE, 1200);
+test('World constants scale to 4800x4800m procedural streaming', () => {
+  assert.equal(WORLD_SIZE, 4800);
   assert.equal(CHUNK_SIZE, 48);
   assert.equal(CHUNK_COUNT, 121);
-  assert.equal(TOTAL_CHUNK_GRID, 25);
+  assert.equal(TOTAL_CHUNK_GRID, 100);
   assert.deepEqual(worldToVirtualChunk(0, 0), { vcx: 0, vcz: 0 });
   assert.deepEqual(worldToVirtualChunk(520, -520), { vcx: 10, vcz: -11 });
 });
 
-test('Procedural blueprint builds 3-6 villages, >=1/3 bog with pools, and size-gated island huts', () => {
+test('Procedural blueprint builds 8-12 villages, >=1/3 bog with pools, and size-gated island huts', () => {
   const bpA = generateWorldBlueprint(2026);
   const bpA2 = generateWorldBlueprint(2026);
   const bpB = generateWorldBlueprint(7777);
 
-  assert.ok(bpA.villages.length >= 3 && bpA.villages.length <= 6);
+  assert.ok(bpA.villages.length >= 8 && bpA.villages.length <= 12);
   assert.equal(bpA.villages[0].id, 'vana-kase');
   assert.ok(bpA.swampIslands.length >= 8);
   assert.ok(bpA.bogAreaFraction >= 1 / 3);
   assert.ok(bpA.bogPools.length >= 2);
-  assert.ok(bpA.forestHuts.length >= 4 && bpA.forestHuts.length <= 6);
+  assert.ok(bpA.forestHuts.length >= 16 && bpA.forestHuts.length <= 24);
 
   // Only larger bog islands (radius >= MIN_BOG_ISLAND_HUT_RADIUS) may have huts
   for (const isl of bpA.swampIslands) {
@@ -151,11 +152,11 @@ test('TerrainChunkManager keeps active geometries valid and avoids eviction thra
   cam.updateProjectionMatrix();
   const stats = { visibleChunks: 0, lod0: 0, lod1: 0, lod2: 0 };
 
-  // Traverse from center (0, 0) out to map edge (585, 585) and back to force >420 cached geometries
+  // Traverse from center (0, 0) out to the map edge and back to force >420 cached geometries
   const steps = 20;
   for (let pass = 0; pass <= steps * 2; pass++) {
     const t = pass <= steps ? pass / steps : 1 - (pass - steps) / steps;
-    const pos = t * 585;
+    const pos = t * (WORLD_HALF - 15);
     cam.position.set(pos, getTerrainHeight(pos, pos) + 1.65, pos);
     cam.lookAt(pos - 18, cam.position.y - 0.5, pos - 18);
     cam.updateMatrixWorld();
@@ -257,7 +258,7 @@ test('Heading-up minimap projects North/East targets accurately and rasterizes w
 });
 
 test('FogOfWarMap gradually reveals explored terrain as player moves and resets cleanly', () => {
-  const fog = new FogOfWarMap(80);
+  const fog = new FogOfWarMap();
   assert.equal(fog.getExploredPercent(), 0);
   assert.equal(fog.getAlphaAt(0, 0), 0);
   assert.equal(fog.isExploredAt(0, 0), false);
@@ -281,19 +282,15 @@ test('FogOfWarMap gradually reveals explored terrain as player moves and resets 
   assert.equal(stillChanged, false);
   assert.equal(fog.version, v0 + 1);
 
-  const pctStart = fog.getExploredPercent();
-  assert.ok(pctStart >= 1, `Expected explored % >= 1 after spawn reveal, got ${pctStart}`);
+  const exploredAtSpawn = fog.cells.reduce((sum, alpha) => sum + alpha, 0);
+  assert.equal(fog.getExploredPercent(), 1);
+  assert.equal(WORLD_SIZE / fog.gridSize, 7.5);
 
-  // Walking north & east monotonically reveals more terrain while preserving prior explored area
-  fog.revealAt(0, -140, 84, 28);
-  fog.revealAt(140, -140, 84, 28);
-  fog.revealAt(240, -140, 84, 28);
-  assert.equal(fog.isExploredAt(0, 0), true, 'Previously explored origin remains revealed');
-  assert.equal(fog.isExploredAt(240, -140), true, 'Newly explored destination is revealed');
-  assert.ok(
-    fog.getExploredPercent() > pctStart,
-    `Expected explored % to grow after moving (${pctStart}% -> ${fog.getExploredPercent()}%)`
-  );
+  for (let x = 25; x < 820; x += 25) fog.revealAt(x, 0);
+  assert.equal(fog.isExploredAt(0, 0), true);
+  assert.equal(fog.isExploredAt(790, 0), true);
+  assert.equal(fog.isExploredAt(910, 0), false);
+  assert.ok(fog.cells.reduce((sum, alpha) => sum + alpha, 0) > exploredAtSpawn);
 
   // Reset clears all fog back to 0%
   fog.reset();
@@ -368,7 +365,7 @@ test('forestFrustumCuller classifies spheres accurately, tightens fog horizon, a
   inst.dispose();
 });
 
-test('Multi-seed map generation invariants: >=1/3 bog, varied roads & 3-6 villages, >=100m house spacing, 20-40m hills, lakes, downhill streams, and 4-6 trail-less forest huts', () => {
+test('Multi-seed map generation invariants: >=1/3 bog, varied roads & 8-12 villages, >=100m house spacing, 20-40m hills, lakes, downhill streams, and 16-24 trail-less forest huts', () => {
   const seeds = [2026, 4042, 7777, 9999, 12345, 31415, 55555, 88888];
   const roadShapes = new Set<string>();
   const villageCounts = new Set<number>();
@@ -384,8 +381,8 @@ test('Multi-seed map generation invariants: >=1/3 bog, varied roads & 3-6 villag
     let bogCells = 0;
     let totalCells = 0;
     let maxTerrainY = -Infinity;
-    for (let gz = -560; gz <= 560; gz += 32) {
-      for (let gx = -560; gx <= 560; gx += 32) {
+    for (let gz = -WORLD_HALF + 40; gz < WORLD_HALF; gz += 32) {
+      for (let gx = -WORLD_HALF + 40; gx < WORLD_HALF; gx += 32) {
         totalCells++;
         if (getRawBogMask(gx, gz, bp) >= 0.45) bogCells++;
         const h = getTerrainHeight(gx, gz, bp);
@@ -414,10 +411,10 @@ test('Multi-seed map generation invariants: >=1/3 bog, varied roads & 3-6 villag
       if (isl.hut) hutIslandSizes.push(isl.radius);
     }
 
-    // 2. Villages (3-6) and houses (1-5 per village, strictly >= 100m apart within village)
+    // 2. Villages (8-12) and houses (1-5 per village, strictly >= 100m apart within village)
     assert.ok(
-      bp.villages.length >= 3 && bp.villages.length <= 6,
-      `Seed ${seed}: village count ${bp.villages.length} outside [3, 6]`
+      bp.villages.length >= 8 && bp.villages.length <= 12,
+      `Seed ${seed}: village count ${bp.villages.length} outside [8, 12]`
     );
     let mainRoadLength = 0;
     for (const seg of bp.roadSegments) {
@@ -431,13 +428,23 @@ test('Multi-seed map generation invariants: >=1/3 bog, varied roads & 3-6 villag
       );
     }
     assert.ok(
-      mainRoadLength >= 500,
-      `Seed ${seed}: expected continuous main gravel road >= 500m, got ${mainRoadLength.toFixed(0)}m`
+      mainRoadLength >= 2000,
+      `Seed ${seed}: expected continuous main gravel road >= 2000m, got ${mainRoadLength.toFixed(0)}m`
     );
     assert.ok(
-      Math.abs(bp.spawnX) < 460 && Math.abs(bp.spawnZ) < 460 && getRawBogMask(bp.spawnX, bp.spawnZ, bp) < 0.05,
+      Math.abs(bp.spawnX) < WORLD_HALF - 140 && Math.abs(bp.spawnZ) < WORLD_HALF - 140 && getRawBogMask(bp.spawnX, bp.spawnZ, bp) < 0.05,
       `Seed ${seed}: spawn (${bp.spawnX.toFixed(0)}, ${bp.spawnZ.toFixed(0)}) must lie on interior dry land`
     );
+    const cottage = bp.villages[0];
+    assert.ok(Math.hypot(cottage.x - bp.spawnX, cottage.z - bp.spawnZ) < 75, `Seed ${seed}: first cottage is too far`);
+    for (let step = 0; step <= 16; step++) {
+      const t = step / 16;
+      const x = bp.spawnX * (1 - t) + cottage.x * t;
+      const z = bp.spawnZ * (1 - t) + cottage.z * t;
+      assert.equal(getWaterSurfaceAt(x, z, bp).hasWater, false, `Seed ${seed}: water on the cottage approach`);
+    }
+    const outer = ({x, z}: { x: number; z: number }) => Math.max(Math.abs(x), Math.abs(z)) > 600;
+    assert.ok(bp.villages.slice(1).some(outer) && bp.forestHuts.some(outer) && bp.lakes.some(outer));
     for (const v of bp.villages) {
       assert.ok(
         v.buildings.length >= 1 && v.buildings.length <= 5,
@@ -533,10 +540,10 @@ test('Multi-seed map generation invariants: >=1/3 bog, varied roads & 3-6 villag
       }
     }
 
-    // 5. 4-6 abandoned decrepit forest huts with NO trails leading to them
+    // 5. 16-24 abandoned decrepit forest huts with NO trails leading to them
     assert.ok(
-      bp.forestHuts.length >= 4 && bp.forestHuts.length <= 6,
-      `Seed ${seed}: expected 4-6 forest huts, got ${bp.forestHuts.length}`
+      bp.forestHuts.length >= 16 && bp.forestHuts.length <= 24,
+      `Seed ${seed}: expected 16-24 forest huts, got ${bp.forestHuts.length}`
     );
     for (const fh of bp.forestHuts) {
       assert.notEqual(fh.decayState, 'intact', `Seed ${seed}: forest hut ${fh.id} must be decrepit`);

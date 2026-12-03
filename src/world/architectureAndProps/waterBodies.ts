@@ -8,6 +8,7 @@ import { createSharedWaterReflectionController } from '../waterReflection';
 import type { WaterSimSharedUniforms } from '../waterSimulation';
 import type { ReflectiveWaterController } from '../waterSurface';
 import { createReflectiveBogWater } from '../waterSurface';
+import type { BogPoolBlueprint } from '../terrainRelief';
 import type { WorldBlueprint } from '../worldBlueprint';
 import type { WorldResources } from '../worldResources';
 
@@ -19,11 +20,8 @@ export interface BogWaterBounds {
 
 export interface BogAndFreshwaterWater {
   waterReflection: SharedWaterReflectionController;
-  bogWater: ReflectiveWaterController;
+  bogWaters: ReflectiveWaterController[];
   freshwaterSystem: FreshwaterSystem;
-  bogWaterX: number;
-  bogWaterZ: number;
-  waterRadius: number;
 }
 
 export interface BogAndFreshwaterWaterDeps {
@@ -36,33 +34,40 @@ export interface BogAndFreshwaterWaterDeps {
   isLowPowerGpu: boolean;
 }
 
-export function computeBogWaterBounds(bp: WorldBlueprint): BogWaterBounds {
-  let bogWaterX = bp.bogCenterX;
-  let bogWaterZ = bp.bogCenterZ;
-  let waterRadius = Math.min(230, bp.bogRadius + 24);
-  if (bp.bogPools.length > 0) {
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minZ = Infinity;
-    let maxZ = -Infinity;
-    for (const pool of bp.bogPools) {
-      const pr = Math.max(pool.rx, pool.rz) * 1.15;
-      if (pool.x - pr < minX) minX = pool.x - pr;
-      if (pool.x + pr > maxX) maxX = pool.x + pr;
-      if (pool.z - pr < minZ) minZ = pool.z - pr;
-      if (pool.z + pr > maxZ) maxZ = pool.z + pr;
-    }
-    bogWaterX = (minX + maxX) * 0.5;
-    bogWaterZ = (minZ + maxZ) * 0.5;
-    let maxExtent = 48;
-    for (const pool of bp.bogPools) {
-      const pr = Math.max(pool.rx, pool.rz) * 1.15;
-      const d = Math.hypot(pool.x - bogWaterX, pool.z - bogWaterZ) + pr;
-      if (d > maxExtent) maxExtent = d;
-    }
-    waterRadius = maxExtent + 24;
-  }
+function computeBogWaterBounds(pools: readonly BogPoolBlueprint[]): BogWaterBounds {
+  const minX = Math.min(...pools.map((pool) => pool.minX));
+  const maxX = Math.max(...pools.map((pool) => pool.maxX));
+  const minZ = Math.min(...pools.map((pool) => pool.minZ));
+  const maxZ = Math.max(...pools.map((pool) => pool.maxZ));
+  const bogWaterX = (minX + maxX) * 0.5;
+  const bogWaterZ = (minZ + maxZ) * 0.5;
+  const waterRadius = Math.max(...pools.map((pool) =>
+    Math.hypot(pool.x - bogWaterX, pool.z - bogWaterZ) + Math.max(pool.rx, pool.rz) * 1.65 + 12
+  ));
   return { bogWaterX, bogWaterZ, waterRadius };
+}
+
+function groupBogWaterBounds(pools: readonly BogPoolBlueprint[]): BogWaterBounds[] {
+  const bySystem = new Map<number, BogPoolBlueprint[]>();
+  for (const pool of pools) {
+    const system = bySystem.get(pool.systemId);
+    if (system) system.push(pool);
+    else bySystem.set(pool.systemId, [pool]);
+  }
+  const regions = [...bySystem.values()].map((members) => ({ members, bounds: computeBogWaterBounds(members) }));
+  for (let i = 0; i < regions.length; i++) {
+    for (let j = 0; j < i; j++) {
+      const a = regions[i].bounds;
+      const b = regions[j].bounds;
+      if (Math.hypot(a.bogWaterX - b.bogWaterX, a.bogWaterZ - b.bogWaterZ) >= a.waterRadius + b.waterRadius) continue;
+      const members = [...regions[j].members, ...regions[i].members];
+      regions[j] = { members, bounds: computeBogWaterBounds(members) };
+      regions.splice(i, 1);
+      i = j - 1;
+      break;
+    }
+  }
+  return regions.map((region) => region.bounds);
 }
 
 export function createBogAndFreshwaterWater(
@@ -70,29 +75,26 @@ export function createBogAndFreshwaterWater(
 ): BogAndFreshwaterWater {
   const { bp, resources, shelters, horizonUniforms, waterSimUniforms, isSoftwareGl, isLowPowerGpu } =
     deps;
-  const { bogWaterX, bogWaterZ, waterRadius } = computeBogWaterBounds(bp);
 
   const waterReflection = createSharedWaterReflectionController(isSoftwareGl, isLowPowerGpu);
   resources.own(waterReflection);
 
-  const bogWater = createReflectiveBogWater(
-    bogWaterX,
-    bogWaterZ,
-    waterRadius,
-    isSoftwareGl,
-    isLowPowerGpu,
-    {
+  const bogWaters = groupBogWaterBounds(bp.bogPools).map(({ bogWaterX, bogWaterZ, waterRadius }, index) => {
+    const water = createReflectiveBogWater(bogWaterX, bogWaterZ, waterRadius, isSoftwareGl, isLowPowerGpu, {
+      targetId: `bog_water_${index}`,
+      metersPerTexel: isSoftwareGl ? 1.35 : 0.85,
       shelters,
       waterSimUniforms,
       sharedReflection: waterReflection,
       horizonUniforms,
-    }
-  );
-  const swampWater = bogWater.mesh;
-  swampWater.userData.debugLayer = 'water';
-  swampWater.userData.debugName = 'Rabajärv (Bog Lake Water)';
-  swampWater.userData.debugMeta = { waterY: SWAMP_WATER_Y, radius: waterRadius };
-  resources.addComposite(swampWater, bogWater);
+    });
+    const mesh = water.mesh;
+    mesh.userData.debugLayer = 'water';
+    mesh.userData.debugName = 'Rabajärv (Bog Lake Water)';
+    mesh.userData.debugMeta = { waterY: SWAMP_WATER_Y, radius: waterRadius };
+    resources.addComposite(mesh, water);
+    return water;
+  });
 
   const freshwaterSystem = createFreshwaterSystem(bp.lakes, bp.streams, {
     shelters,
@@ -103,5 +105,5 @@ export function createBogAndFreshwaterWater(
   });
   resources.addComposite(freshwaterSystem.group, freshwaterSystem);
 
-  return { waterReflection, bogWater, freshwaterSystem, bogWaterX, bogWaterZ, waterRadius };
+  return { waterReflection, bogWaters, freshwaterSystem };
 }

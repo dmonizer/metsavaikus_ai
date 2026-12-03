@@ -25,8 +25,8 @@ function mushrooms(seed: number) {
 }
 
 const SEEDED_SPECIES_HASH: Record<number, { count: number; hash: string }> = {
-  2026: { count: 278, hash: '3fc4ba0c2b6c22ae1a23d37148adcb680d96357d546e357c496661c8f3345446' },
-  7: { count: 281, hash: 'fdc334250d8f26c7945e5213dc4520a4615277d29f21bc349f24a528f0f5e515' },
+  2026: { count: 338, hash: '0e96a17d82decde97f9104e36c0f9a06478f46553b41fa213c35b973b764d42f' },
+  7: { count: 344, hash: '592d6e74ddf40cf37cad7782ee4018b14a656a2e8b31aee46d50781d6547a024' },
 };
 
 for (const [seedText, expected] of Object.entries(SEEDED_SPECIES_HASH)) {

@@ -1,6 +1,6 @@
 import { ROAD_STYLES } from '../roadStyles';
 import {
-  WORLD_HALF,
+  WORLD_LAYOUT_SCALE,
   evaluateRawBogMask,
   type BogLobeBlueprint,
   type HillMassifBlueprint,
@@ -33,7 +33,7 @@ export function nudgeToDryRoadPoint(
   let px = clampWorld(x, 38);
   let pz = clampWorld(z, 38);
 
-  for (let iter = 0; iter < 18; iter++) {
+  for (let iter = 0; iter < 18 * WORLD_LAYOUT_SCALE; iter++) {
     let pushed = false;
     const bogMask = evaluateRawBogMask(px, pz, bogLobes, bogBounds);
     if (bogMask > 0.08) {
@@ -107,9 +107,9 @@ export function generateRoadNetwork(
 
   const buildSpineFromAnchors = (anchors: Array<{ x: number; z: number }>) => {
     const nudged = anchors.map((pt) =>
-      nudgeToDryRoadPoint(pt.x, pt.z, dryCos, drySin, bogLobes, bogBounds, lakes)
+      nudgeToDryRoadPoint(pt.x * WORLD_LAYOUT_SCALE, pt.z * WORLD_LAYOUT_SCALE, dryCos, drySin, bogLobes, bogBounds, lakes)
     );
-    const smooth = subdivideCatmullRom(nudged, 4).map((pt) =>
+    const smooth = subdivideCatmullRom(nudged, 4 * WORLD_LAYOUT_SCALE).map((pt) =>
       evaluateRawBogMask(pt.x, pt.z, bogLobes, bogBounds) > 0.14 || isInsideAnyLake(pt.x, pt.z, lakes, 8)
         ? nudgeToDryRoadPoint(pt.x, pt.z, dryCos, drySin, bogLobes, bogBounds, lakes)
         : pt

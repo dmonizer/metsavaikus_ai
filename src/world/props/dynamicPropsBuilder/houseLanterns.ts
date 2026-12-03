@@ -7,6 +7,7 @@ import type {
   SwampIslandBlueprint,
   VillageBlueprint,
 } from '../../worldBlueprint/types';
+import type { AuthoredModel } from '../authoredModel';
 import { makeCylPart, prepNonIndexed } from '../propMaterials';
 import type { PropBuildContext } from '../propTypes';
 
@@ -59,7 +60,7 @@ export interface HouseLanternProps {
   placeForestHutLantern: (hut: ForestHutBlueprint, hutIndex: number) => void;
 }
 
-export function createHouseLanternProps(ctx: PropBuildContext): HouseLanternProps {
+export function createHouseLanternProps(ctx: PropBuildContext, model?: AuthoredModel): HouseLanternProps {
   const lanternMetalMat = new THREE.MeshStandardMaterial({
     color: 0x1a1c1e,
     metalness: 0.78,
@@ -127,7 +128,12 @@ export function createHouseLanternProps(ctx: PropBuildContext): HouseLanternProp
     flame.position.y = -0.02;
     flame.visible = initiallyLit;
 
-    group.add(chassis, globe, flame);
+    if (model) {
+      group.add(model.place(ctx.resources, { castShadow: ctx.shadows, yOffset: 0.18 }));
+    } else {
+      group.add(chassis, globe);
+    }
+    group.add(flame);
     ctx.resources.add(group);
 
     let lit = initiallyLit;

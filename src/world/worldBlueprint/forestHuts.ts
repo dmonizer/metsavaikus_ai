@@ -26,7 +26,7 @@ const FOREST_HUT_NAMES = [
 ];
 
 /**
- * Generates 4-6 random abandoned decrepit huts hidden in dry forest with NO trails leading to them.
+ * Generates randomly placed abandoned decrepit huts hidden in dry forest with NO trails leading to them.
  */
 export function generateAbandonedForestHuts(
   seed: number,
@@ -41,7 +41,7 @@ export function generateAbandonedForestHuts(
   villages: readonly VillageBlueprint[],
   roadSegments: readonly RoadSegmentBlueprint[]
 ): ForestHutBlueprint[] {
-  const targetCount = 4 + Math.floor(rng() * 3); // 4..6 random forest huts
+  const targetCount = 16 + Math.floor(rng() * 9);
   const huts: ForestHutBlueprint[] = [];
   const decayPool: Array<Exclude<HutDecayState, 'intact'>> = ['sagging', 'roofless', 'ruins'];
 

@@ -1,6 +1,6 @@
 import { clamp, WORLD_HALF, WORLD_SIZE } from '../terrainMath';
 
-export const FOG_GRID_SIZE = 160;
+export const FOG_GRID_SIZE = Math.ceil(WORLD_SIZE / 7.5);
 export const DEFAULT_FOG_REVEAL_RADIUS_M = 84;
 export const DEFAULT_FOG_FEATHER_M = 28;
 

@@ -14,6 +14,7 @@ import meadowGrassUrl from '../assets/textures/meadow_grass.jpg';
 import leafPatchUrl from '../assets/textures/leaf_patch.jpg';
 import spruceFoliageUrl from '../assets/textures/spruce_foliage.jpg';
 
+import { loadGlbModel, type AuthoredModel } from './props/authoredModel';
 import { createTextureFactoryScope, loadImage } from './textures/textureUtils';
 import { createArchitectureTextures, type ArchitectureTextures } from './textures/architectureTextures';
 import {
@@ -34,10 +35,42 @@ export interface WorldTextures
     TerrainAndStoneTextures,
     MushroomTextures,
     FoliageCardTextures {
+  lampModel?: AuthoredModel;
   dispose: () => void;
 }
 
+const modelUrls = import.meta.glob<string>('/src/assets/3d/lamp/lamp.glb', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+});
+
 export async function createWorldTextures(maxAnisotropy: number): Promise<WorldTextures> {
+  const lampUrl = modelUrls['/src/assets/3d/lamp/lamp.glb'];
+  const [textures, lamp] = await Promise.allSettled([
+    loadWorldTextures(maxAnisotropy),
+    lampUrl ? loadGlbModel(lampUrl) : undefined,
+  ]);
+  if (textures.status === 'rejected') {
+    if (lamp.status === 'fulfilled') lamp.value?.dispose();
+    throw textures.reason;
+  }
+  if (lamp.status === 'rejected') {
+    textures.value.dispose();
+    throw lamp.reason;
+  }
+  const lampModel = lamp.value;
+  return {
+    ...textures.value,
+    lampModel,
+    dispose: () => {
+      lampModel?.dispose();
+      textures.value.dispose();
+    },
+  };
+}
+
+async function loadWorldTextures(maxAnisotropy: number): Promise<WorldTextures> {
   const [
     imgLogWeathered,
     imgLogWarm,

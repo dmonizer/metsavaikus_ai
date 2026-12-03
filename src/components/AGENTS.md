@@ -53,7 +53,7 @@ Every world lifecycle addition needs ownership for cleanup: listeners, scheduled
 
 Use the translation helpers for user-visible strings; see [../i18n/AGENTS.md](../i18n/AGENTS.md). Check lint/build plus applicable domain tests. Browser checks cover specific fixtures; manually verify affected gameplay flows such as restart, modal opening, pointer lock, tent seating, and sleep when they change.
 
-The title entry button stays disabled through world initialization. The runtime reports localized stage identifiers and signals readiness after its first render. Retry and world replacement reset this state. Returning from packing reuses the loaded world.
+The title entry button stays disabled through world initialization. The runtime reports localized stage identifiers and signals readiness after its first render. Retry and world replacement reset this state. Returning from packing reuses the loaded world. The texture stage also loads optional authored GLB props. Full-map zoom reaches 14.4×, preserving the local view scale across the expanded bounds.
 
 Paused and collapsed frames refresh the grass draw window from the current camera so viewport changes also update the frozen scene.
 

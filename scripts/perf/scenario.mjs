@@ -1,14 +1,14 @@
 // Seed 7013. Road vertices follow the game's main-road centerline.
 // Distances and camera heading are functions of elapsed time, independent of FPS.
 const bogShore = { wind: 0.35, hour: 7, pitch: -0.08, requireReflection: true,
-  path: [[100,130],[138,130],[163,137],[190,140],[218,129]] };
+  path: [[796.805,445.955],[888.266,384.843]] };
 
 export const scenario = {
-  version: 3, seed: 7013, quality: 'ultra', qualityMode: 4, width: 1280, height: 720,
+  version: 4, seed: 7013, quality: 'ultra', qualityMode: 4, width: 1280, height: 720,
   pixelRatio: 1, warmupMs: 5000, durationMs: 25000, metersPerSecond: 4,
   scenes: [
     { id: 'village-road-clear', weather: 'clear', wind: 0.2, hour: 14, pitch: -0.06,
-      path: [[-78.699,-109.415],[-99.135,-82.658],[-118.398,-58.744],[-138.969,-40.154],[-160.376,-29.427]] },
+      path: [[-27.889924,-588.753870],[-6.028189,-555.685862],[15.177181,-526.174995],[35.747445,-500.792113],[55.703859,-480.108061]] },
     { id: 'forest-rain', weather: 'rain', wind: 0.65, hour: 10, pitch: 0,
       path: [[-310,-445],[-280,-437],[-247,-423],[-206,-407]] },
     { ...bogShore, id: 'bog-shore-mist', weather: 'mist' },

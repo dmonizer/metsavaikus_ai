@@ -239,9 +239,10 @@ export interface WorldBlueprint {
   bogLobes: BogLobeBlueprint[];
   bogPools: BogPoolBlueprint[];
   bogBounds: WorldBounds2D;
-  /** Fraction of the 1200x1200m map covered by peat bog (guaranteed >= 1/3). */
+  /** Fraction of the world covered by peat bog (guaranteed >= 1/3). */
   bogAreaFraction: number;
   hillMassifs: HillMassifBlueprint[];
+  hillGrid: UniformSpatialGrid;
   lakes: LakeBlueprint[];
   streams: StreamBlueprint[];
   villages: VillageBlueprint[];

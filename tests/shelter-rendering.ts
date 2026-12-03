@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { loadGlbModel } from '../src/world/props/authoredModel';
 import { verifyGrassWorker, verifyPackedGrass } from './grass-worker';
 import { verifyReflectedTransforms } from './reflected-transforms';
 import { verifyTerrainWorker } from './terrain-worker';
@@ -103,13 +105,47 @@ async function verify() {
   renderer.initTexture(texture);
   const geometryBaseline = renderer.info.memory.geometries;
   const textures = new Proxy({}, { get: () => texture }) as WorldTextures;
+  const lampCanvas = document.createElement('canvas');
+  lampCanvas.width = lampCanvas.height = 2;
+  const lampContext = lampCanvas.getContext('2d')!;
+  lampContext.fillStyle = '#e08030';
+  lampContext.fillRect(0, 0, 2, 2);
+  const lampTexture = new THREE.CanvasTexture(lampCanvas);
+  const lampSource = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.3, 0.2),
+    new THREE.MeshBasicMaterial({ map: lampTexture }));
+  lampSource.name = 'FixtureLamp';
+  lampSource.position.set(1, 2, 3);
+  const lampBinary = await new GLTFExporter().parseAsync(lampSource, { binary: true });
+  const lampUrl = URL.createObjectURL(new Blob([lampBinary as ArrayBuffer], { type: 'model/gltf-binary' }));
+  const lampModel = await loadGlbModel(lampUrl).finally(() => URL.revokeObjectURL(lampUrl));
+  lampSource.geometry.dispose();
+  lampSource.material.dispose();
+  lampTexture.dispose();
+
   const props = buildArchitectureAndProps(
     world,
     textures,
     { playImpact() {} } as unknown as SoundEngine,
     () => {},
-    true
+    true,
+    undefined,
+    false,
+    undefined,
+    lampModel
   );
+  const lamps = props.interactiveObjects.filter(entry => entry.mesh.getObjectByName('FixtureLamp'));
+  const meshes = lamps.map(entry => entry.mesh.getObjectByName('FixtureLamp') as THREE.Mesh);
+  if (meshes.length < 2 || meshes[0] === meshes[1] || meshes[0].geometry !== meshes[1].geometry ||
+      !(meshes[0].material instanceof THREE.MeshBasicMaterial && meshes[0].material.map)) {
+    throw new Error('Authored lantern instances must share the textured GLB render resources');
+  }
+  const lamp = lamps[0].mesh;
+  const lampBounds = new THREE.Box3().setFromObject(meshes[0]);
+  if (Math.abs(lampBounds.min.y - lamp.position.y + 0.18) > 0.0001 ||
+      Math.abs(lampBounds.getCenter(new THREE.Vector3()).x - lamp.position.x) > 0.0001 ||
+      Math.abs(lampBounds.getSize(new THREE.Vector3()).y - 0.3) > 0.0001) {
+    throw new Error('Authored lantern must preserve its metre scale and rest on the placement surface');
+  }
   const village = getActiveBlueprint().villages[0],
     house = village.buildings[0];
   const x = village.x + house.offsetX,
@@ -131,6 +167,13 @@ async function verify() {
   // The first lit render also uploads renderer-owned fallback textures.
   // Compare against this warm baseline before allocating actual shadow maps.
   const propsMemoryBaseline = { geometries: geometryBaseline, textures: renderer.info.memory.textures };
+  const sceneCamera = camera.clone();
+  const lampScene = new THREE.Scene();
+  lampScene.add(lamp);
+  lamp.visible = true;
+  sceneCamera.position.copy(lamp.position).add(new THREE.Vector3(0, 0, 0.65));
+  sceneCamera.lookAt(lamp.position);
+  const importedLampPixels = luminance(lampScene, sceneCamera);
   lights[0].castShadow = true;
   lights[0].shadow.needsUpdate = true;
   const blockedLight = luminance(world, camera);
@@ -140,9 +183,9 @@ async function verify() {
   waterScene.background = new THREE.Color(0x98c0ea);
   waterScene.add(water);
   water.visible = true;
-  const { centerX, centerZ, radius } = props.getBogShoreDepthInfo();
   const waterCamera = new THREE.PerspectiveCamera(60, 1, 0.1, 350);
   const pool = getActiveBlueprint().bogPools[0];
+  const { centerX, centerZ, radius } = props.getBogShoreDepthInfo(pool.x, pool.z)!;
   waterCamera.position.set(pool.x, 8, pool.z);
   waterCamera.lookAt(pool.x + 1, -3, pool.z);
   const downReflection = props.renderWaterReflection(renderer, waterScene, waterCamera, true);
@@ -232,7 +275,7 @@ async function verify() {
   const workerGrassTiles = await verifyGrassWorker();
   const packedGrassInstances = await verifyPackedGrass();
   const result = {
-    reflectedTransforms, packedGrassInstances, workerGrassTiles, workerTerrainMeshes, deckNW, deckSE, shoreCalm, shoreWind, waterDown, waterSky, waterDrawn, downReflection, skyReflection, edgeReflection,
+    importedLampPixels, reflectedTransforms, packedGrassInstances, workerGrassTiles, workerTerrainMeshes, deckNW, deckSE, shoreCalm, shoreWind, waterDown, waterSky, waterDrawn, downReflection, skyReflection, edgeReflection,
     grassBefore,
     grassPitched,
     grassPacked,
@@ -248,6 +291,7 @@ async function verify() {
   function check(condition: boolean, message: string) {
     if (!condition) throw new Error(message + ': ' + JSON.stringify(result));
   }
+  check(importedLampPixels > 0, 'Authored lamp must render');
   check(propsMemoryAfter.geometries === propsMemoryBaseline.geometries, 'Prop geometry memory must return to baseline');
   check(propsMemoryAfter.textures === propsMemoryBaseline.textures, 'Prop texture/shadow memory must return to baseline');
   check(restartMemoryCounts.every(count => count.geometries === propsMemoryBaseline.geometries &&

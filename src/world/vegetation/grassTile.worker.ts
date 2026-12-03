@@ -1,4 +1,4 @@
-import { getActiveBlueprint, setActiveWorldSeed } from '../terrainMath';
+import { setActiveWorldSeed } from '../terrainMath';
 import type { Footprint } from '../shelterGeometry';
 import { bakeGrassTile } from './grassTileStreamer';
 import type { GrassWorkerRequest } from './grassTilePrefetch';
@@ -7,7 +7,7 @@ let footprints: readonly Footprint[] = [];
 self.onmessage = ({ data }: MessageEvent<GrassWorkerRequest>) => {
   try {
     if ('seed' in data) {
-      if (getActiveBlueprint().seed !== data.seed) setActiveWorldSeed(data.seed);
+      setActiveWorldSeed(data.seed);
       footprints = data.footprints;
       return;
     }

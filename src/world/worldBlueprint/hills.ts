@@ -17,8 +17,8 @@ export function generateEstonianHills(
   bogBounds: WorldBounds2D
 ): HillMassifBlueprint[] {
   const hills: HillMassifBlueprint[] = [];
-  const primaryCount = 4 + Math.floor(rng() * 3); // 4..6 tall hills (20..36m above water)
-  const secondaryCount = 8 + Math.floor(rng() * 4); // 8..11 rolling hills (8..19m)
+  const primaryCount = 20 + Math.floor(rng() * 9);
+  const secondaryCount = 44 + Math.floor(rng() * 13);
 
   const tryAddHill = (
     minH: number,

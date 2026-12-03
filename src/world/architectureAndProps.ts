@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { AuthoredModel } from './props/authoredModel';
 import { MushroomSpecies } from '../game/gameLogic';
 import { createBogMist } from './architectureAndProps/bogMist';
 import {
@@ -64,7 +65,8 @@ export function buildArchitectureAndProps(
   isSoftwareGl: boolean,
   handlers?: WorldInteractionHandlers,
   isLowPowerGpu = false,
-  waterSimUniforms?: WaterSimSharedUniforms
+  waterSimUniforms?: WaterSimSharedUniforms,
+  lampModel?: AuthoredModel
 ): WorldPropsContext {
   const bp = getActiveBlueprint();
   const rand = seededRand(bp.seed + 1337);
@@ -95,7 +97,7 @@ export function buildArchitectureAndProps(
     dynamicObjects,
   });
 
-  const { waterReflection, bogWater, freshwaterSystem, bogWaterX, bogWaterZ, waterRadius } =
+  const { waterReflection, bogWaters, freshwaterSystem } =
     createBogAndFreshwaterWater({
       bp,
       resources,
@@ -105,7 +107,6 @@ export function buildArchitectureAndProps(
       isSoftwareGl,
       isLowPowerGpu,
     });
-  const swampWater = bogWater.mesh;
 
   const streamBoulderPromoter = new StreamBoulderPromoter({
     boulderBatch: freshwaterSystem.streamBoulderAssets.batch,
@@ -123,9 +124,6 @@ export function buildArchitectureAndProps(
     rand,
     resources,
     bogMistTex: textures.bogMistTex,
-    bogWaterX,
-    bogWaterZ,
-    waterRadius,
   });
 
   const assets = createPropSharedAssets(textures, resources);
@@ -167,7 +165,7 @@ export function buildArchitectureAndProps(
 
   let mushroomSystem!: MushroomSystem;
   const dynamicProps = createDynamicPropsSystem(buildCtx, (x, z, species) =>
-    mushroomSystem.spawnMushroom(x, z, species)
+    mushroomSystem.spawnMushroom(x, z, species), lampModel
   );
   mushroomSystem = createMushroomSystem(buildCtx);
   const tentsSys = createTentsSystem(buildCtx, assets, campfiresSys);
@@ -179,12 +177,8 @@ export function buildArchitectureAndProps(
     virtualPointLights,
     pooledPointLights,
     horizonUniforms,
-    bogWater,
-    swampWater,
+    bogWaters,
     mistInst,
-    bogWaterX,
-    bogWaterZ,
-    waterRadius,
     freshwater: freshwaterSystem,
     activeWindowMaterial: assets.activeWinMat,
     mushrooms: mushroomSystem,
@@ -247,14 +241,24 @@ export function buildArchitectureAndProps(
       ),
     feedCampfireWithLog: campfiresSys.feedCampfireWithLog,
     feedDynamicFirewoodIntoCampfires: campfiresSys.feedDynamicFirewoodIntoCampfires,
-    isWaterVisible: () => swampWater.visible,
+    isWaterVisible: () => bogWaters.some((water) => water.mesh.visible),
     isMistVisible: () => mistInst.visible,
-    getBogShoreDepthInfo: () => ({
-      texture: bogWater.smoothDepthTex,
-      centerX: bogWater.centerX,
-      centerZ: bogWater.centerZ,
-      radius: bogWater.radius,
-    }),
+    getBogShoreDepthInfo: (x, z) => {
+      let nearest = bogWaters[0];
+      let bestDistance = Infinity;
+      for (const water of bogWaters) {
+        const distance = Math.hypot(water.centerX - x, water.centerZ - z) - water.radius;
+        if (distance >= bestDistance) continue;
+        nearest = water;
+        bestDistance = distance;
+      }
+      return nearest && {
+        texture: nearest.smoothDepthTex,
+        centerX: nearest.centerX,
+        centerZ: nearest.centerZ,
+        radius: nearest.radius,
+      };
+    },
     getStreamObstacles: () => freshwaterSystem.streamObstacles,
     findTargetStreamBoulder: (rayOrigin, rayDir, maxDist, isObstructed) =>
       streamBoulderPromoter.findTarget(rayOrigin, rayDir, maxDist, isObstructed),
@@ -316,7 +320,7 @@ export function buildArchitectureAndProps(
     buildSplitPoleFence: buildings.buildSplitPoleFence,
     spawnPickupItemAt: dynamicProps.spawnPickupItemAt,
     getInspectableMeshes: () => {
-      const out: THREE.Object3D[] = [swampWater, ...freshwaterSystem.meshes];
+      const out: THREE.Object3D[] = [...bogWaters.map((water) => water.mesh), ...freshwaterSystem.meshes];
       const seen = new Set<THREE.Object3D>(out);
       for (let i = 0; i < structureNodes.length; i++) {
         const obj = structureNodes[i].obj;

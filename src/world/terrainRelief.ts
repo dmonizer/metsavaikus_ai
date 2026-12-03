@@ -1,5 +1,6 @@
-export const WORLD_SIZE = 1200;
+export const WORLD_SIZE = 4800;
 export const WORLD_HALF = WORLD_SIZE / 2;
+export const WORLD_LAYOUT_SCALE = WORLD_SIZE / 1200;
 export const SWAMP_WATER_Y = -1.2;
 export const MIN_BOG_ISLAND_HUT_RADIUS = 26;
 
@@ -196,14 +197,16 @@ export function evaluateHillRelief(
   x: number,
   z: number,
   hills: readonly HillMassifBlueprint[],
-  rawBogMask: number
+  rawBogMask: number,
+  hillIndices?: Int32Array
 ): number {
   const bogDamp = 1 - smoothstep(0.0, 0.58, rawBogMask);
   if (bogDamp <= 0.001) return 0;
 
   let h = 0;
-  for (let i = 0; i < hills.length; i++) {
-    const hill = hills[i];
+  const count = hillIndices?.length ?? hills.length;
+  for (let i = 0; i < count; i++) {
+    const hill = hills[hillIndices ? hillIndices[i] : i];
     const dx = x - hill.x;
     const dz = z - hill.z;
     if (dx * dx + dz * dz >= hill.maxRSq) continue;
@@ -232,12 +235,13 @@ export function evaluateBaseDryLandFromNoise(
   nBase4: number,
   nDetail2: number,
   hills: readonly HillMassifBlueprint[],
-  rawBogMask: number
+  rawBogMask: number,
+  hillIndices?: Int32Array
 ): number {
   // Base rolling forest floor sits comfortably above SWAMP_WATER_Y (-1.2)
   // Note: nBase4 and nDetail2 are signed WASM-matching FBM channels centered around 0.
   let h = 1.65 + nBase4 * 3.4 + nDetail2 * 0.85;
-  h += evaluateHillRelief(x, z, hills, rawBogMask);
+  h += evaluateHillRelief(x, z, hills, rawBogMask, hillIndices);
 
   // Ensure dry non-bog land stays cleanly above SWAMP_WATER_Y unless carved by a lake or stream
   if (rawBogMask < 0.02 && h < SWAMP_WATER_Y + 0.85) {

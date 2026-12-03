@@ -268,6 +268,12 @@ export function createWorldBlueprint(seed: number): WorldBlueprint {
     });
   }
 
+  const hillGrid = buildUniformGrid(hillMassifs.length, (idx) => {
+    const hill = hillMassifs[idx];
+    const radius = Math.max(hill.rx, hill.rz);
+    return { minX: hill.x - radius, maxX: hill.x + radius, minZ: hill.z - radius, maxZ: hill.z + radius };
+  }, 200);
+
   const roadGrid = buildUniformGrid(
     roadSegments.length,
     (idx) => {
@@ -319,6 +325,7 @@ export function createWorldBlueprint(seed: number): WorldBlueprint {
     bogBounds,
     bogAreaFraction,
     hillMassifs,
+    hillGrid,
     lakes,
     streams,
     villages,

@@ -36,15 +36,17 @@ interface LockedBlueprint {
 }
 
 const lockedBlueprints: readonly LockedBlueprint[] = [
-  { seed: 0, canonicalBytes: 120444, canonicalHash: 'c554e66cfdf4da1e586962b8795993219ecbd838d1bc9170dfffc5089700beb3', rawHash: '66fe4cfaf90cfbfb33bde9b41b04dd5b2ee3761595d491648da3a0f0f436e3ff' },
-  { seed: -1, canonicalBytes: 147715, canonicalHash: '43b332e545da92270611ce777c946299c346d569ba06639e1aa7a4525344ad48', rawHash: 'db09d6d4f7277fc0aec2c0c142c29eea37eb00091030234fef4e007cfc4583a6' },
-  { seed: 42, canonicalBytes: 177439, canonicalHash: '38f475a563177b044e50f8b7e1f44baa3988cd01df1687e8296954fb401da02b', rawHash: '19bb3f4bc561794847ed01eeab8e664bb351d7194fd3c187efb9fe6c2384d2d0' },
-  { seed: 99, canonicalBytes: 178345, canonicalHash: '01ae05e45bee9ee76b18caa32b0bb776c3cfc9c311044ba5fc4055fc07ddd944', rawHash: 'c4257dc95522c3bc0dcfcb6bb8f3f5c6a54541d1396d57a651049df45b11a1a9' },
-  { seed: 777, canonicalBytes: 114912, canonicalHash: '34483199b14dd1c033c5eebc5bd6b6297655a4d1ea02f9dd9550988113bed46f', rawHash: 'c643499a44d7428273126cd61e9f50fb23a063f82124375fdcf4a506b413a6db' },
-  { seed: 2026, canonicalBytes: 141756, canonicalHash: '2191d4671c4e304b3a1778240052ce0d0c562a6dccc35a25c72f07d42f69f0d2', rawHash: '57b060f06f85f641b1101522b721ab3558be7edf0c45e900a46e2d95feb4246d' },
-  { seed: 12345, canonicalBytes: 177825, canonicalHash: '650120cba25381c9d75c07e75642aec2df44c049910abbfe605dd722e12da98a', rawHash: 'de15d7c8f1ec44a0604ee9229ee476ed2e8e577f64ff067c3f0f4aa4535a833e' },
-  { seed: 2147483647, canonicalBytes: 140884, canonicalHash: '1b46d4459b8d09a9bf1487d04550c18c88262739a21dd204dcd2406604b2ca7a', rawHash: '8068d74acc05d6b0339e99e0a87d8abe0e05bf4ebcd737905017682044e1000d' },
-  { seed: 9007199254740991, canonicalBytes: 147729, canonicalHash: '4531961048ebd1aea07e9faa66846d5d13537a09a08f817ceb3377b66bd049b4', rawHash: 'b48073054cf9513146a000d8042cf77bea17eef7cca0224848be6d8fe7feec1f' },
+  { seed: 0, canonicalBytes: 466969, canonicalHash: '50ce091dfba8c3b1468608b13af3000057ee0db0d7586c4ba41433973798ac1e', rawHash: '95e75fd6cda716c6aacefd33fa6c72fa96b8a77df24511e046c662f3c8db3a05' },
+  { seed: -1, canonicalBytes: 494484, canonicalHash: '015d0fb4d02ce52345920287ebfa1ad76c4f2d8bdf97472342d03108ed215c74', rawHash: '1b77b09c273cef1609c0c9151cea36e0dc836787805b0504507cd956ab59c9b0' },
+  { seed: 1, canonicalBytes: 451618, canonicalHash: '28ae232e5da79f64e75554efb6db0946746fa5ebb7b65db7e5c1b69b189ac436', rawHash: 'b424aec17a8adbb2dac4411b75fb0f117d5cb290532cb75a580d6deb0fba297a' },
+  { seed: 2, canonicalBytes: 471054, canonicalHash: 'a6223d3c60d5ef3999d65bfa3d60fd65c0594406d573bb14aac104cb2231f86f', rawHash: '752c991ee7d26adfb1e146dccb9c21ef357570a1117848e43f4760c696c4ce97' },
+  { seed: 42, canonicalBytes: 456892, canonicalHash: '8798c04cb52faee4f6dfbe9c68d3c0c9f490eead236ef220a1c76b6070738a98', rawHash: '7ef245bd026369711a29a323b3b9f24a4c8deeef8d5b8bca072e803de3da0cec' },
+  { seed: 99, canonicalBytes: 445006, canonicalHash: 'e9af97708dd3d61df930635720e6143739ab8b64f3a6843ef169b525cfa05828', rawHash: '9b2e33ac531f8ed873b51257dea1a43448e507856187e5af23cb4a2a58d2f358' },
+  { seed: 777, canonicalBytes: 471492, canonicalHash: 'd49888ae9306eb9dbbe60010fff5a39766961478e4796c949c9465565b239119', rawHash: 'c2593db34c943764ab32c2ca258bff333949d5d0beb47615e4e0405340dd1b1f' },
+  { seed: 2026, canonicalBytes: 375861, canonicalHash: '8e3f5fe06960d8f678aa91a05c112682b39f6a070b88af7c5cb6718f5c1ffd2a', rawHash: 'd9b3e262b9a1c96c6aed79ed35388619ae14752db6956c9d482ada20b0d301cb' },
+  { seed: 12345, canonicalBytes: 396796, canonicalHash: 'b35e1a4a179d20232ac967549e6b72a465219e2da14d91e71567e6012f086724', rawHash: '75ebb20838224dc03267090c4cc474edb007956ae7fad16e4d3111704bb4803e' },
+  { seed: 2147483647, canonicalBytes: 422770, canonicalHash: 'b77820649bbe6990c44e6ac1fe2463a9997ce153dd2f8a6c5b82318850fbecef', rawHash: '0f0a1126a04bf0049cf3f713378bdda4790aca2cd7e4da41167f8ae9bd5749ce' },
+  { seed: 9007199254740991, canonicalBytes: 494498, canonicalHash: 'c204287285d49e990475f9d8ce9c6c7707a8aef8e9354dcace77b410aa17b2eb', rawHash: '184de82c44f110beb232e16ff441b9f82674d6a7ba738336d8106aa6aeb98212' },
 ];
 
 const lockedBySeed = new Map<number, WorldBlueprint>(
@@ -95,10 +97,10 @@ test('locked blueprint seeds cover bog, drainage, settlements and roads', () => 
     );
   }
 
-  assert.ok(shapes.size >= 4, `road shapes covered: ${[...shapes].join(', ')}`);
+  assert.ok(shapes.size === 5, `road shapes covered: ${[...shapes].join(', ')}`);
   assert.deepEqual([...regimes].sort(), ['cascade', 'flat', 'woodland']);
   assert.ok(culverts > 0, 'no locked seed exercises a stream culvert');
   assert.ok(islandHuts > 0, 'no locked seed places a bog island hut');
-  assert.equal(largestVillageCount, 6);
+  assert.equal(largestVillageCount, 12);
   assert.ok(mostHouses >= 20, `largest settlement has ${mostHouses} houses`);
 });

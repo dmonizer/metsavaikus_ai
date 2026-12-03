@@ -52,7 +52,7 @@ export function generateBoardwalkLinks(
 
   let trailheadX = firstIsl.x + ux * (firstIsl.radius + 32);
   let trailheadZ = firstIsl.z + uz * (firstIsl.radius + 32);
-  for (let d = firstIsl.radius + 14; d <= Math.min(totalD, 260); d += 10) {
+  for (let d = firstIsl.radius + 14; d <= totalD; d += 10) {
     const px = firstIsl.x + ux * d;
     const pz = firstIsl.z + uz * d;
     if (evaluateRawBogMask(px, pz, bogLobes, bogBounds) < 0.24) {
@@ -238,13 +238,13 @@ export function generateWoodlandTracksAndFootpaths(
   };
 
   const gravelPool = roadSegments.filter((s) => s.kind === 'gravel_road');
-  const targetForestTracks = 2;
+  const targetForestTracks = 8;
   for (let i = 0; i < targetForestTracks; i++) {
     trySpawnBranch(gravelPool, 'forest_track', 85, 165, 4, 0.38, 22);
   }
 
   const singleSourcePool = roadSegments.filter((s) => s.kind !== 'single_track');
-  const targetSingleTracks = 3;
+  const targetSingleTracks = 12;
   for (let i = 0; i < targetSingleTracks; i++) {
     trySpawnBranch(singleSourcePool, 'single_track', 60, 130, 5, 0.62, 18);
   }

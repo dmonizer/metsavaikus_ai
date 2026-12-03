@@ -3,6 +3,8 @@ import { WorldBlueprint } from '../worldBlueprint';
 import type { FogOfWarMap } from './fogOfWar';
 import type { FullMapDrawOptions } from './types';
 
+export const FULL_MAP_MAX_ZOOM = 14.4;
+
 export interface FullMapViewInput {
   targetCanvas: HTMLCanvasElement;
   options: FullMapDrawOptions;
@@ -30,7 +32,7 @@ export function drawFullMapView(view: FullMapViewInput): void {
   const mapSource = getMapSource();
   const hasPaperMap = opts.mode === 'map' || opts.mode === 'both';
   const hasLivePos = opts.mode === 'both';
-  const zoom = clamp(opts.zoom, 1, 3.6);
+  const zoom = clamp(opts.zoom, 1, FULL_MAP_MAX_ZOOM);
 
   const pad = 28;
   const baseFitPx = Math.max(180, Math.min(cssW - pad * 2, cssH - pad * 2));
@@ -72,7 +74,7 @@ export function drawFullMapView(view: FullMapViewInput): void {
   if (hasPaperMap) {
     ctx.strokeStyle = 'rgba(228, 220, 194, 0.11)';
     ctx.lineWidth = 1;
-    for (let m = -400; m <= 400; m += 200) {
+    for (let m = -WORLD_HALF + 400; m < WORLD_HALF; m += 400) {
       const vLine = worldToScreen(m, -WORLD_HALF);
       ctx.beginPath();
       ctx.moveTo(vLine.sx, topLeft.sy);
@@ -335,7 +337,7 @@ export function drawFullMapView(view: FullMapViewInput): void {
   ctx.fillText('N', roseX, roseY - 26);
   ctx.restore();
 
-  const targetBarMeters = zoom >= 2.2 ? 50 : zoom >= 1.4 ? 100 : 200;
+  const targetBarMeters = zoom >= 8.8 ? 50 : zoom >= 5.6 ? 100 : zoom >= 4 ? 200 : 400;
   const barPx = Math.round(targetBarMeters * pxPerMeter);
   const sbX = cssW - 22 - barPx;
   const sbY = cssH - 22;

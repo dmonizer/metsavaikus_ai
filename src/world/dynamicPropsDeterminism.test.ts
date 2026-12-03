@@ -45,15 +45,15 @@ function placementDigest(seed: number, expected: { stumps: number; pickups: numb
 }
 
 placementDigest(2026, {
-  stumps: 41,
-  pickups: 12,
-  hash: '1859cee4a65913813039c89c076df5a7203c1e295dd01198ec1ba8754ca3e9d5',
+  stumps: 56,
+  pickups: 27,
+  hash: 'b039aa116a485c3aef5bbdfe743b8b20e6efee8f5f0b61df268b1de909f2f536',
 });
 
 placementDigest(7, {
-  stumps: 53,
-  pickups: 18,
-  hash: '74d7295ae998c7d8a2e859f62959c300e9ebd0474e80c7105269bc5d1e4a85f4',
+  stumps: 63,
+  pickups: 36,
+  hash: 'ab665b0233b2862d5ae661b1802e1ad4ed322554b9656456552366a58a3255e8',
 });
 
 test('house lanterns spawn once per eligible house for seed 2026', () => {
@@ -61,7 +61,11 @@ test('house lanterns spawn once per eligible house for seed 2026', () => {
   const lanterns = props.interactiveObjects.filter(
     (entry) => entry.radius === 0.22 && entry.mass === 0.7 && entry.carryable
   );
-  assert.equal(lanterns.length, 8);
+  const blueprint = getActiveBlueprint();
+  assert.equal(lanterns.length,
+    blueprint.villages.length + blueprint.swampIslands.filter((island) => island.hut && island.hut.decayState !== 'ruins').length +
+    blueprint.forestHuts.filter((hut) => hut.decayState !== 'ruins').length
+  );
 });
 
 test('loose fieldstones stay inside the bog and road clearance gates', () => {

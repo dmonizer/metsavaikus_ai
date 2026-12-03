@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Crosshair, Maximize2, Minus, Plus, X } from 'lucide-react';
 import { NavigationMode } from '../game/itemCatalog';
 import { formatCompassLabel } from '../world/minimapMath';
+import { FULL_MAP_MAX_ZOOM } from '../world/minimapMath/fullMapView';
 import { WORLD_HALF, WORLD_SIZE } from '../world/terrainMath';
 import { getNavigationModeLabel, useLanguage } from '../i18n/i18n';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -22,13 +23,13 @@ interface FullMapModalProps {
 }
 
 const MIN_ZOOM = 1.0;
-const MAX_ZOOM = 3.6;
+const ZOOM_BUTTON_FACTOR = 1.4;
 const STICK_ZOOM_RATE = 1.25;
 const STICK_PAN_RATE = WORLD_SIZE * 0.55;
 const FITTED_VIEW = { zoom: MIN_ZOOM, x: 0, z: 0 };
 
 function clampZoom(zoom: number): number {
-  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+  return Math.max(MIN_ZOOM, Math.min(FULL_MAP_MAX_ZOOM, zoom));
 }
 
 export const FullMapModal: React.FC<FullMapModalProps> = ({
@@ -168,7 +169,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
 
   const handleRecenter = useCallback(() => {
     if (!hasLivePos) return;
-    const nextZoom = Math.max(zoom, 1.8);
+    const nextZoom = Math.max(zoom, 7.2);
     setView({ zoom: nextZoom, ...clampPan(playerX, playerZ, nextZoom) });
   }, [hasLivePos, zoom, playerX, playerZ, clampPan]);
 
@@ -214,7 +215,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
             <button
               type="button"
               data-testid="full-map-zoom-out"
-              onClick={() => applyZoom(zoom - 0.4)}
+              onClick={() => applyZoom(zoom / ZOOM_BUTTON_FACTOR)}
               disabled={zoom <= MIN_ZOOM + 0.01}
               aria-label={t('fullMap.zoomOutAria')}
               className="w-8 h-8 flex items-center justify-center rounded-md bg-[#16201a] hover:bg-[#223027] disabled:opacity-40 border border-white/10 text-[#d4e0d3] cursor-pointer disabled:cursor-not-allowed"
@@ -230,8 +231,8 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
             <button
               type="button"
               data-testid="full-map-zoom-in"
-              onClick={() => applyZoom(zoom + 0.4)}
-              disabled={zoom >= MAX_ZOOM - 0.01}
+              onClick={() => applyZoom(zoom * ZOOM_BUTTON_FACTOR)}
+              disabled={zoom >= FULL_MAP_MAX_ZOOM - 0.01}
               aria-label={t('fullMap.zoomInAria')}
               className="w-8 h-8 flex items-center justify-center rounded-md bg-[#16201a] hover:bg-[#223027] disabled:opacity-40 border border-white/10 text-[#d4e0d3] cursor-pointer disabled:cursor-not-allowed"
             >
@@ -293,7 +294,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
             data-testid="full-map-canvas"
             onWheel={handleWheel}
             onMouseDown={handleMouseDown}
-            onDoubleClick={() => applyZoom(zoom + 0.6)}
+            onDoubleClick={() => applyZoom(zoom * ZOOM_BUTTON_FACTOR)}
             className={`w-full h-full block select-none ${
               isDragging ? 'cursor-grabbing' : 'cursor-grab'
             }`}

@@ -3,7 +3,7 @@ import { WorldBlueprint } from '../worldBlueprint';
 import { worldToBaseMapPixel } from './headingMath';
 import type { MinimapBoardwalkRect } from './types';
 
-export const BASE_MAP_PX = 600;
+export const BASE_MAP_PX = 1200;
 
 const UNEXPLORED_MIST_PX = 160;
 
@@ -42,8 +42,8 @@ export function createBaseMapCanvas(
   bCtx.fillRect(0, 0, BASE_MAP_PX, BASE_MAP_PX);
   bCtx.strokeStyle = 'rgba(240, 232, 206, 0.18)';
   bCtx.lineWidth = 1.4;
-  for (let g = 1; g < 6; g++) {
-    const pos = (g / 6) * BASE_MAP_PX;
+  for (let meters = 400; meters < WORLD_SIZE; meters += 400) {
+    const pos = (meters / WORLD_SIZE) * BASE_MAP_PX;
     bCtx.beginPath();
     bCtx.moveTo(pos, 0);
     bCtx.lineTo(pos, BASE_MAP_PX);
@@ -233,8 +233,8 @@ export function createUnexploredMapCanvas(): UnexploredMapCanvas {
 
   uCtx.strokeStyle = 'rgba(182, 204, 178, 0.08)';
   uCtx.lineWidth = 1.1;
-  for (let g = 1; g < 6; g++) {
-    const pos = (g / 6) * BASE_MAP_PX;
+  for (let meters = 400; meters < WORLD_SIZE; meters += 400) {
+    const pos = (meters / WORLD_SIZE) * BASE_MAP_PX;
     uCtx.beginPath();
     uCtx.moveTo(pos, 0);
     uCtx.lineTo(pos, BASE_MAP_PX);
