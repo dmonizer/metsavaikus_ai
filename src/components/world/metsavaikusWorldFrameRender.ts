@@ -24,9 +24,9 @@ export function renderWorldFrame(runtime: WorldRuntime, frame: WorldFrame): void
   if (runtime.waterSimDebug && runtime.debugCtrl.waterDebugMode !== 'off') {
     runtime.waterSimDebug.render(runtime.renderer, runtime.debugCtrl.waterDebugMode);
   }
-  runtime.renderer.domElement.dataset.ready = 'true';
-  runtime.renderer.domElement.dataset.drawCalls = String(runtime.renderer.info.render.calls);
-  runtime.renderer.domElement.dataset.triangles = String(runtime.renderer.info.render.triangles);
+  if (runtime.renderer.domElement.dataset.ready !== 'true') {
+    runtime.renderer.domElement.dataset.ready = 'true';
+  }
   frame.renderMs = frame.tr1 - frame.tr0;
   frame.tickCpuMs = frame.tr1 - frame.now;
   frame.externalWaitMs = Math.max(0, frame.rawDtMs - runtime.prevTickCpuMs);

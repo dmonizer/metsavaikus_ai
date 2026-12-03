@@ -26,13 +26,10 @@ export function buildTreeMaterials(
   wind: WindUniformSet,
   fades: FoliageFadeUniforms
 ): TreeMaterials {
-  const birchBark0Mat = new THREE.MeshStandardMaterial({
+  const birchBark0Mat = new THREE.MeshLambertMaterial({
     map: textures.birchBark,
     normalMap: textures.birchNormal,
     normalScale: new THREE.Vector2(0.95, 0.95),
-    roughness: 0.86,
-    metalness: 0.0,
-    envMapIntensity: 0.45,
     vertexColors: true,
   });
   addWindSway(birchBark0Mat, wind, {
@@ -42,6 +39,7 @@ export function buildTreeMaterials(
     leafAmp: 0,
     leafFreq: 0,
     fade: fades.lod0Out,
+    envFill: 0.45,
   });
   addDualBarkBlend(birchBark0Mat, textures.birchBarkBase, {
     id: 'birch_base',
@@ -103,13 +101,10 @@ export function buildTreeMaterials(
     fade: fades.tree,
   });
 
-  const pineBark0Mat = new THREE.MeshStandardMaterial({
+  const pineBark0Mat = new THREE.MeshLambertMaterial({
     map: textures.pineBark,
     normalMap: textures.pineNormal,
     normalScale: new THREE.Vector2(1.15, 1.15),
-    roughness: 0.93,
-    metalness: 0.0,
-    envMapIntensity: 0.42,
     vertexColors: true,
   });
   addWindSway(pineBark0Mat, wind, {
@@ -119,6 +114,7 @@ export function buildTreeMaterials(
     leafAmp: 0,
     leafFreq: 0,
     fade: fades.lod0Out,
+    envFill: 0.42,
   });
   addDualBarkBlend(pineBark0Mat, textures.pineBarkUpper, {
     id: 'pine_upper',
@@ -180,13 +176,10 @@ export function buildTreeMaterials(
     fade: fades.tree,
   });
 
-  const bogPineBarkMat = new THREE.MeshStandardMaterial({
+  const bogPineBarkMat = new THREE.MeshLambertMaterial({
     map: textures.pineBark,
     normalMap: textures.pineNormal,
     normalScale: new THREE.Vector2(0.9, 0.9),
-    roughness: 0.94,
-    metalness: 0.0,
-    envMapIntensity: 0.4,
   });
   addWindSway(bogPineBarkMat, wind, {
     bendStart: 0.2,
@@ -195,6 +188,7 @@ export function buildTreeMaterials(
     leafAmp: 0,
     leafFreq: 0,
     fade: fades.bog,
+    envFill: 0.4,
   });
   const bogPineLeafMat = new THREE.MeshLambertMaterial({
     map: textures.pineNeedleCard,
@@ -212,13 +206,10 @@ export function buildTreeMaterials(
     fade: fades.bog,
   });
 
-  const spruceBark0Mat = new THREE.MeshStandardMaterial({
+  const spruceBark0Mat = new THREE.MeshLambertMaterial({
     map: textures.spruceBark,
     normalMap: textures.spruceNormal,
     normalScale: new THREE.Vector2(1.05, 1.05),
-    roughness: 0.94,
-    metalness: 0.0,
-    envMapIntensity: 0.4,
     vertexColors: true,
   });
   addWindSway(spruceBark0Mat, wind, {
@@ -228,6 +219,7 @@ export function buildTreeMaterials(
     leafAmp: 0,
     leafFreq: 0,
     fade: fades.lod0Out,
+    envFill: 0.4,
   });
 
   const spruceLeaf0Mat = new THREE.MeshLambertMaterial({
@@ -280,13 +272,10 @@ export function buildTreeMaterials(
     fade: fades.tree,
   });
 
-  const saplingTrunkMat = new THREE.MeshStandardMaterial({
+  const saplingTrunkMat = new THREE.MeshLambertMaterial({
     map: textures.spruceBark,
     normalMap: textures.spruceNormal,
     normalScale: new THREE.Vector2(0.85, 0.85),
-    roughness: 0.94,
-    metalness: 0.0,
-    envMapIntensity: 0.36,
     vertexColors: true,
   });
   addWindSway(saplingTrunkMat, wind, {
@@ -296,6 +285,7 @@ export function buildTreeMaterials(
     leafAmp: 0,
     leafFreq: 0,
     fade: fades.bush,
+    envFill: 0.36,
   });
   const saplingLeafMat = new THREE.MeshLambertMaterial({
     map: textures.spruceBoughCard,

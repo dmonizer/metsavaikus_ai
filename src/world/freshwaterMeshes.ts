@@ -38,6 +38,7 @@ export interface FreshwaterSystem {
     frustumPlanes?: Float32Array,
     pointLights?: readonly THREE.PointLight[]
   ) => void;
+  beginReflectionPass: () => () => void;
   dispose: () => void;
 }
 
@@ -176,12 +177,16 @@ export function createFreshwaterSystem(
   });
   const streamDecoBatches: THREE.InstancedMesh[] = [];
   const streamShadowBatches: THREE.InstancedMesh[] = [];
+  const streamSubmergedBatches: THREE.InstancedMesh[] = [];
   for (const m of streamVisuals.meshes) {
     group.add(m);
     meshes.push(m);
     if (m instanceof THREE.InstancedMesh) {
       streamDecoBatches.push(m);
       if (m.castShadow) streamShadowBatches.push(m);
+      if (m.name === 'stream_pebbles' || m.name === 'stream_twigs') {
+        streamSubmergedBatches.push(m);
+      }
     }
   }
 
@@ -249,6 +254,21 @@ export function createFreshwaterSystem(
       for (let i = 0; i < streamShadowBatches.length; i++) {
         streamShadowBatches[i].castShadow = anyInShadow;
       }
+    },
+    beginReflectionPass: () => {
+      const hidden: THREE.InstancedMesh[] = [];
+      for (let i = 0; i < streamSubmergedBatches.length; i++) {
+        const batch = streamSubmergedBatches[i];
+        if (batch.visible) {
+          batch.visible = false;
+          hidden.push(batch);
+        }
+      }
+      return () => {
+        for (let i = 0; i < hidden.length; i++) {
+          hidden[i].visible = true;
+        }
+      };
     },
     dispose: () => {
       if (options?.sharedReflection) {

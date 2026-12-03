@@ -407,8 +407,10 @@ export function createSharedWaterReflectionController(
 
       const prevRenderTarget = renderer.getRenderTarget();
       const prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
+      const prevShadowNeedsUpdate = renderer.shadowMap.needsUpdate;
       const prevXrEnabled = renderer.xr.enabled;
       renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = false;
       renderer.xr.enabled = false;
 
       reflectionRT.scissor.set(
@@ -438,6 +440,7 @@ export function createSharedWaterReflectionController(
         restoreHook?.();
         renderer.setRenderTarget(prevRenderTarget);
         renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
+        renderer.shadowMap.needsUpdate = prevShadowNeedsUpdate;
         renderer.xr.enabled = prevXrEnabled;
 
         for (let i = 0; i < hiddenDuringPass.length; i++) {

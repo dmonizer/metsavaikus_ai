@@ -11,7 +11,9 @@ import type { WorldRuntime } from './metsavaikusWorldRuntime';
 
 export function createWorldRenderer(): THREE.WebGLRenderer {
   return new THREE.WebGLRenderer({
+    alpha: false,
     antialias: false,
+    stencil: false,
     powerPreference: 'high-performance',
   });
 }

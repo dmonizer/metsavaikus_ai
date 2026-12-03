@@ -260,9 +260,11 @@ export function buildArchitectureAndProps(
     renderWaterReflection: (renderer, renderScene, cam, enabled, onBeforeRender) =>
       waterReflection.render(renderer, renderScene, cam, enabled, (scope) => {
         const restoreMushrooms = mushroomSystem.beginReflectionPass(scope.edgeDist);
+        const restoreFreshwater = freshwaterSystem.beginReflectionPass();
         const restoreCaller = onBeforeRender?.(scope);
         return () => {
           restoreCaller?.();
+          restoreFreshwater();
           restoreMushrooms();
         };
       }),

@@ -55,6 +55,7 @@ export class WorldVegetationSystem {
   readonly windDirUniform = { value: new THREE.Vector2(0.86, 0.51) };
   readonly sunDirUniform = { value: new THREE.Vector3(0.5, 0.6, 0.35).normalize() };
   readonly sunColorUniform = { value: new THREE.Color(0xfff1d6) };
+  readonly envIntensityUniform = { value: 0.44 };
 
   readonly inspectableMeshes: THREE.Object3D[] = [];
 
@@ -64,6 +65,7 @@ export class WorldVegetationSystem {
     dir: this.windDirUniform,
     sunDir: this.sunDirUniform,
     sunColor: this.sunColorUniform,
+    envIntensity: this.envIntensityUniform,
   };
   private readonly fades = new FoliageFadeUniforms();
   private readonly resources = new LayerResources(this.group);
@@ -264,6 +266,9 @@ export class WorldVegetationSystem {
     this.windStrengthUniform.value = windStrength;
     if (sunDir) this.sunDirUniform.value.copy(sunDir);
     if (sunColor) this.sunColorUniform.value.copy(sunColor);
+    const parentScene = this.group.parent as THREE.Scene | null;
+    this.envIntensityUniform.value =
+      this.isLowPowerGpu || !parentScene?.environment ? 0 : parentScene.environmentIntensity;
 
     void chunkLods;
     const grassBudget = (qualityOpts?.grassMaxRing ?? 2) >= 3 ? 10 : 5;

@@ -28,13 +28,10 @@ export function buildUnderstoryMaterials(
   wind: WindUniformSet,
   fades: FoliageFadeUniforms
 ): UnderstoryMaterials {
-  const hazelStemMat = new THREE.MeshStandardMaterial({
+  const hazelStemMat = new THREE.MeshLambertMaterial({
     map: textures.spruceBark,
     normalMap: textures.spruceNormal,
     normalScale: new THREE.Vector2(0.8, 0.8),
-    roughness: 0.92,
-    metalness: 0.0,
-    envMapIntensity: 0.4,
   });
   addWindSway(hazelStemMat, wind, {
     bendStart: 0.08,
@@ -43,6 +40,7 @@ export function buildUnderstoryMaterials(
     leafAmp: 0,
     leafFreq: 0,
     fade: fades.bush,
+    envFill: 0.4,
   });
   const hazelLeafMat = new THREE.MeshLambertMaterial({
     map: textures.bushLeafCard,
@@ -76,15 +74,12 @@ export function buildUnderstoryMaterials(
     fade: fades.bush,
   });
 
-  const deadfallMat = new THREE.MeshStandardMaterial({
+  const deadfallMat = new THREE.MeshLambertMaterial({
     map: textures.spruceBark,
     normalMap: textures.spruceNormal,
     normalScale: new THREE.Vector2(0.95, 0.95),
-    roughness: 0.95,
-    metalness: 0.0,
-    envMapIntensity: 0.3,
   });
-  addDistanceFade(deadfallMat, fades.bush);
+  addDistanceFade(deadfallMat, fades.bush, undefined, 0.3, wind.envIntensity);
 
   const bladeMat = new THREE.MeshLambertMaterial({
     map: textures.grassClumpCard,
@@ -120,16 +115,13 @@ export function buildUnderstoryMaterials(
     heightFadeScale: 0.3,
   });
 
-  const mossCarpetMat = new THREE.MeshStandardMaterial({
+  const mossCarpetMat = new THREE.MeshLambertMaterial({
     map: textures.mossCarpetTex,
     normalMap: textures.mossNormal,
     normalScale: new THREE.Vector2(0.95, 0.95),
-    roughness: 0.96,
-    metalness: 0.0,
-    envMapIntensity: 0.32,
     vertexColors: true,
   });
-  addDistanceFade(mossCarpetMat, fades.mossCarpet);
+  addDistanceFade(mossCarpetMat, fades.mossCarpet, undefined, 0.32, wind.envIntensity);
 
   const tallMat = new THREE.MeshLambertMaterial({
     map: textures.tallUndergrowthCard,
@@ -175,16 +167,13 @@ export function buildUnderstoryMaterials(
     fade: fades.understory,
   });
 
-  const mossMat = new THREE.MeshStandardMaterial({
+  const mossMat = new THREE.MeshLambertMaterial({
     map: textures.mossCarpetTex,
     normalMap: textures.mossNormal,
     normalScale: new THREE.Vector2(0.9, 0.9),
-    roughness: 0.96,
-    metalness: 0.0,
-    envMapIntensity: 0.34,
     vertexColors: true,
   });
-  addDistanceFade(mossMat, fades.understory);
+  addDistanceFade(mossMat, fades.understory, undefined, 0.34, wind.envIntensity);
 
   const reedMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   addWindSway(reedMat, wind, {

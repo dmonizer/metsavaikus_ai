@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { patchZeroIntensityShadowSkip } from './litShaderOptimizations';
+
+export { patchZeroIntensityShadowSkip };
 
 export interface FadeUniformPair {
   start: { value: number };
@@ -11,6 +14,7 @@ export interface WindUniformSet {
   dir: { value: THREE.Vector2 };
   sunDir: { value: THREE.Vector3 };
   sunColor: { value: THREE.Color };
+  envIntensity?: { value: number };
 }
 
 export interface WindShaderOpts {
@@ -23,6 +27,7 @@ export interface WindShaderOpts {
   fade?: FadeUniformPair;
   lodIn?: FadeUniformPair;
   heightFadeScale?: number;
+  envFill?: number;
 }
 
 function buildDistFadeFragSnippet(hasFade: boolean, hasLodIn: boolean): string {
@@ -43,48 +48,19 @@ function buildDistFadeFragSnippet(hasFade: boolean, hasLodIn: boolean): string {
 `;
 }
 
-const FAST_DIR_SHADOW_LIGHTS_CHUNK = THREE.ShaderChunk.lights_fragment_begin.replace(
-  'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ],',
-  'directLight.color *= ( directLight.visible && receiveShadow && directionalLightShadow.shadowIntensity > 0.001 && dot( geometryNormal, directLight.direction ) > 0.0 ) ? getShadow( directionalShadowMap[ i ],'
-);
-
-const FAST_VOGEL_PCF_TARGET = `float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;\n\t\t\t\tshadow = (\n\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 0, 5, phi ) * radius, shadowCoord.z ) ) +\n\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 1, 5, phi ) * radius, shadowCoord.z ) ) +\n\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 2, 5, phi ) * radius, shadowCoord.z ) ) +\n\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 3, 5, phi ) * radius, shadowCoord.z ) ) +\n\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 4, 5, phi ) * radius, shadowCoord.z ) )\n\t\t\t\t) * 0.2;`;
-
-const FAST_VOGEL_PCF_REPLACEMENT = `float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;
-\t\t\t\tfloat vc = cos( phi );
-\t\t\t\tfloat vs = sin( phi );
-\t\t\t\tmat2 vRot = mat2( vc, vs, -vs, vc );
-\t\t\t\tshadow = (
-\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + ( vRot * vec2( 0.3162278, 0.0 ) ) * radius, shadowCoord.z ) ) +
-\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + ( vRot * vec2( -0.4038736, 0.3699813 ) ) * radius, shadowCoord.z ) ) +
-\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + ( vRot * vec2( 0.0618193, -0.7043993 ) ) * radius, shadowCoord.z ) ) +
-\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + ( vRot * vec2( 0.5090565, 0.6639740 ) ) * radius, shadowCoord.z ) ) +
-\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + ( vRot * vec2( -0.9341812, -0.1652435 ) ) * radius, shadowCoord.z ) )
-\t\t\t\t) * 0.2;`;
-
-const FAST_SHADOWMAP_PARS_CHUNK = THREE.ShaderChunk.shadowmap_pars_fragment.replace(
-  FAST_VOGEL_PCF_TARGET,
-  FAST_VOGEL_PCF_REPLACEMENT
-);
-
-export function patchZeroIntensityShadowSkip(
-  shader: THREE.WebGLProgramParametersWithUniforms
-): void {
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <shadowmap_pars_fragment>', FAST_SHADOWMAP_PARS_CHUNK)
-    .replace('#include <lights_fragment_begin>', FAST_DIR_SHADOW_LIGHTS_CHUNK);
-}
-
 export function addDistanceFade(
   mat: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial,
   fade?: FadeUniformPair,
-  lodIn?: FadeUniformPair
+  lodIn?: FadeUniformPair,
+  envFill = 0,
+  envScaleUniform?: { value: number }
 ): void {
   if (!fade && !lodIn) return;
   const hasFade = Boolean(fade);
   const hasLodIn = Boolean(lodIn);
   const fragSnippet = buildDistFadeFragSnippet(hasFade, hasLodIn);
-  mat.customProgramCacheKey = () => `dist_fade_v2_${hasFade ? 1 : 0}_${hasLodIn ? 1 : 0}`;
+  mat.customProgramCacheKey = () =>
+    `dist_fade_v2_${hasFade ? 1 : 0}_${hasLodIn ? 1 : 0}_${envFill}`;
   mat.onBeforeCompile = (shader) => {
     if (fade) {
       shader.uniforms.uFadeStart = fade.start;
@@ -142,7 +118,7 @@ export function addDistanceFade(
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>\n${fragSnippet}`
       );
-    patchZeroIntensityShadowSkip(shader);
+    patchZeroIntensityShadowSkip(shader, envFill, envScaleUniform);
   };
 }
 
@@ -156,7 +132,8 @@ export function addWindSway(
   const hasLodIn = opts.lodIn ? 1 : 0;
   const hasDistTest = hasFade || hasLodIn ? 1 : 0;
   const heightFadeScale = opts.heightFadeScale ?? 0;
-  const cacheKey = `wind_sss_${opts.bendStart}_${opts.bendSpan}_${opts.bendAmp}_${opts.leafAmp}_${opts.leafFreq}_${sss}_fade_${hasFade}_in_${hasLodIn}_hf_${heightFadeScale}`;
+  const envFill = opts.envFill ?? 0;
+  const cacheKey = `wind_sss_${opts.bendStart}_${opts.bendSpan}_${opts.bendAmp}_${opts.leafAmp}_${opts.leafFreq}_${sss}_fade_${hasFade}_in_${hasLodIn}_hf_${heightFadeScale}_ef_${envFill}`;
   mat.customProgramCacheKey = () => cacheKey;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = uniforms.time;
@@ -297,7 +274,7 @@ export function addWindSway(
           #include <opaque_fragment>`
         );
     }
-    patchZeroIntensityShadowSkip(shader);
+    patchZeroIntensityShadowSkip(shader, envFill, uniforms.envIntensity);
   };
 }
 

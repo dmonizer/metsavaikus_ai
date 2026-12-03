@@ -137,6 +137,8 @@ export class DynamicFloraProps {
     } else if (src instanceof THREE.MeshLambertMaterial) {
       mat = new THREE.MeshLambertMaterial({
         map: src.map,
+        normalMap: src.normalMap,
+        normalScale: src.normalScale.clone(),
         alphaTest: src.alphaTest,
         vertexColors: src.vertexColors,
         side: src.side,
