@@ -1,0 +1,210 @@
+import {
+  CAMPFIRE_WOOD_COST,
+  dropBottle,
+  hasFlashlight,
+  hasRainJacket,
+  hasTent,
+  removeStackItem,
+  toggleWearClothing,
+} from '../../../game/itemCatalog';
+import type { ItemId } from '../../../game/itemCatalog';
+import {
+  boilBottleAtCampfire,
+  cookCampfireRecipe,
+  drinkFromBottle,
+  eatFoodItem,
+  loadFlashlightBattery,
+  tryIgniteCampfire,
+} from '../../../game/survivalEngine';
+import { getItemName, t } from '../../../i18n/i18n';
+import type { WorldActions } from '../../worldRuntimeContracts';
+import type { WorldActionsBuilderDeps } from './worldActionsBuilderTypes';
+
+export function buildWorldItemActions(
+  deps: WorldActionsBuilderDeps
+): Pick<
+  WorldActions,
+  | 'eatItem'
+  | 'drinkBottle'
+  | 'loadBattery'
+  | 'dropItem'
+  | 'dropBottleByUid'
+  | 'dropBallast'
+  | 'igniteCampfire'
+  | 'bankCampfire'
+  | 'throwFirewoodIntoCampfire'
+  | 'placeCampfireFromWood'
+  | 'pitchTent'
+  | 'toggleWearItem'
+  | 'cookAtCampfire'
+  | 'boilBottle'
+> {
+  return {
+    eatItem: (itemId: ItemId) => {
+      if (deps.onRejectIfSwimming()) return;
+      const res = eatFoodItem(deps.getSurvival(), deps.getInventory(), itemId);
+      if (res.ok) {
+        deps.sound.playEatCrunch();
+        if (res.poisoned) deps.player.vomitLurchTimer = 0.6;
+      }
+      deps.getCallbacks().onToast(res.message);
+      if (res.ok) deps.onFinishInventoryChange();
+    },
+    drinkBottle: (uid: string) => {
+      if (deps.onRejectIfSwimming()) return;
+      const res = drinkFromBottle(deps.getSurvival(), deps.getInventory(), uid);
+      if (res.ok) {
+        deps.sound.playDrinkSip();
+        if (res.poisoned) deps.player.vomitLurchTimer = 0.7;
+      }
+      deps.getCallbacks().onToast(res.message);
+      if (res.ok) deps.onFinishInventoryChange();
+    },
+    loadBattery: () => {
+      if (deps.onRejectIfSwimming()) return;
+      const res = loadFlashlightBattery(deps.getInventory());
+      if (res.ok) deps.sound.playImpact(0.35);
+      deps.getCallbacks().onToast(res.message);
+      if (res.ok) deps.onFinishInventoryChange();
+    },
+    dropItem: (itemId: ItemId) => {
+      if (deps.onRejectIfSwimming()) return;
+      const inventory = deps.getInventory();
+      if (removeStackItem(inventory, itemId, 1)) {
+        if (itemId === 'flashlight' && !hasFlashlight(inventory) && deps.getFlashlightOn()) {
+          deps.setFlashlight(false);
+        }
+        deps.hudBridge.resetMinimapCache();
+        deps.getCallbacks().onToast(t('toast.droppedItem', { name: getItemName(itemId) }));
+        deps.onFinishInventoryChange();
+      }
+    },
+    dropBottleByUid: (uid: string) => {
+      if (deps.onRejectIfSwimming()) return;
+      if (dropBottle(deps.getInventory(), uid)) {
+        deps.getCallbacks().onToast(t('toast.droppedBottle'));
+        deps.onFinishInventoryChange();
+      }
+    },
+    dropBallast: () => {
+      if (deps.onRejectIfSwimming()) return;
+      deps.getInventory().debugBallastKg = 0;
+      deps.debugCtrl.pushDebugEvent('debug', 'debug.ballast', 'Cleared debug ballast (0.00 kg)');
+      deps.onFinishInventoryChange();
+    },
+    igniteCampfire: (campfireId: string) => {
+      const propsCtx = deps.getPropsCtx();
+      const res = tryIgniteCampfire(
+        deps.getInventory(),
+        deps.weatherSky.currentWeather,
+        deps.getSurvival().wetness
+      );
+      deps.sound.playFireIgnite(res.ok);
+      if (res.ok && propsCtx) {
+        propsCtx.setCampfireLit(campfireId, true);
+      }
+      deps.getCallbacks().onToast(res.message);
+      if (res.used) deps.onFinishInventoryChange();
+      return propsCtx ? propsCtx.getCampfireInfo(campfireId) : null;
+    },
+    bankCampfire: (campfireId: string) => {
+      const propsCtx = deps.getPropsCtx();
+      if (propsCtx) {
+        propsCtx.setCampfireLit(campfireId, false);
+      }
+      deps.sound.playImpact(0.45);
+      deps.getCallbacks().onToast(t('toast.bankedFire'));
+      deps.onPushSurvivalSnapshot();
+      return propsCtx ? propsCtx.getCampfireInfo(campfireId) : null;
+    },
+    throwFirewoodIntoCampfire: (campfireId: string) => {
+      const propsCtx = deps.getPropsCtx();
+      if (!propsCtx) return null;
+      const inventory = deps.getInventory();
+      if ((inventory.stacks.firewood ?? 0) <= 0) {
+        deps.getCallbacks().onToast(t('toast.noFirewoodToThrow'));
+        return propsCtx.getCampfireInfo(campfireId);
+      }
+      if (removeStackItem(inventory, 'firewood', 1)) {
+        deps.onFinishInventoryChange(() => {
+          propsCtx.feedCampfireWithLog(campfireId);
+        });
+      }
+      return propsCtx.getCampfireInfo(campfireId);
+    },
+    placeCampfireFromWood: () => {
+      const propsCtx = deps.getPropsCtx();
+      if (!propsCtx || deps.onRejectIfSwimming()) return null;
+      const inventory = deps.getInventory();
+      const woodHave = inventory.stacks.firewood ?? 0;
+      if (woodHave < CAMPFIRE_WOOD_COST) {
+        deps.getCallbacks().onToast(
+          t('toast.needWood', { cost: CAMPFIRE_WOOD_COST, have: woodHave })
+        );
+        return null;
+      }
+      const { player } = deps;
+      const fx = player.pos.x - Math.sin(player.yaw) * 2.3;
+      const fz = player.pos.z - Math.cos(player.yaw) * 2.3;
+      const placed = propsCtx.placePlayerCampfire(fx, fz);
+      if (!placed.ok || !placed.campfire) {
+        deps.getCallbacks().onToast(placed.message);
+        return null;
+      }
+      removeStackItem(inventory, 'firewood', CAMPFIRE_WOOD_COST);
+      deps.getCallbacks().onToast(placed.message);
+      deps.onFinishInventoryChange();
+      return placed.campfire;
+    },
+    pitchTent: () => {
+      const propsCtx = deps.getPropsCtx();
+      if (!propsCtx || deps.onRejectIfSwimming()) return null;
+      const inventory = deps.getInventory();
+      if (!hasTent(inventory)) {
+        deps.getCallbacks().onToast(t('toast.noTent'));
+        return null;
+      }
+      const { player } = deps;
+      const tx = player.pos.x - Math.sin(player.yaw) * 3.85;
+      const tz = player.pos.z - Math.cos(player.yaw) * 3.85;
+      const placed = propsCtx.placePlayerTent(tx, tz, player.yaw + 0.42);
+      if (!placed.ok || !placed.tent) {
+        deps.getCallbacks().onToast(placed.message);
+        return null;
+      }
+      removeStackItem(inventory, 'tent', 1);
+      deps.getCallbacks().onToast(placed.message);
+      deps.onFinishInventoryChange();
+      return placed.tent;
+    },
+    toggleWearItem: (itemId: ItemId) => {
+      if (deps.onRejectIfSwimming()) return;
+      const inventory = deps.getInventory();
+      if (itemId === 'rain_jacket' && !hasRainJacket(inventory)) {
+        deps.getCallbacks().onToast(t('toast.noRainJacket'));
+        return;
+      }
+      const nowWorn = toggleWearClothing(inventory, itemId);
+      if (nowWorn === null) return;
+      deps.sound.init();
+      deps.sound.resume();
+      deps.sound.playFabricRustle(nowWorn);
+      deps.getCallbacks().onToast(
+        nowWorn ? t('toast.woreRainJacket') : t('toast.tookOffRainJacket')
+      );
+      deps.onFinishInventoryChange();
+    },
+    cookAtCampfire: (recipe: 'seared_steak' | 'roasted_mushrooms') => {
+      const res = cookCampfireRecipe(deps.getInventory(), recipe);
+      if (res.ok) deps.sound.playCookSizzle();
+      deps.getCallbacks().onToast(res.message);
+      if (res.ok) deps.onFinishInventoryChange();
+    },
+    boilBottle: (uid: string) => {
+      const res = boilBottleAtCampfire(deps.getInventory(), uid);
+      if (res.ok) deps.sound.playCookSizzle();
+      deps.getCallbacks().onToast(res.message);
+      if (res.ok) deps.onFinishInventoryChange();
+    },
+  };
+}
