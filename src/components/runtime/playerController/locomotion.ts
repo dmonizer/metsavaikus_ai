@@ -1,6 +1,7 @@
 import type { NEUTRAL_GAMEPAD_INPUT } from '../../../game/gamepadInput';
 import * as THREE from 'three';
 import { computeWeightBurden, LocomotionState } from '../../../game/survivalEngine';
+import { getWalkingSpeed } from '../../../game/walkingSpeed';
 import { evaluatePlayerWaterState, SWIM_EYE_ABOVE_WATER } from '../../../game/waterPhysics';
 import type { FootstepSurface } from '../../../world/soundEngine';
 import { computeSwimIdleSway, emitPlayerPlungeDisturbance } from '../../../world/waterInteraction';
@@ -19,6 +20,7 @@ import { applyCarriedItemHold } from './carriedItem';
 const _fwd = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _move = new THREE.Vector3();
+const UPHILL_SAMPLE_DISTANCE_M = 1;
 
 export function stepPlayerLocomotion(
   controller: PlayerController,
@@ -177,13 +179,23 @@ export function stepPlayerLocomotion(
       ? THREE.MathUtils.lerp(1.0, 0.68, (survival.physicalTiredness - 72) / 28)
       : 1.0;
 
-  let speed = crouching ? 2.5 : wantRun && moving && !isSwimming ? 8.0 : 4.6;
-  if (isSwimming) {
-    speed = 4.6 * waterState.speedMultiplier;
-  } else {
-    speed *= waterState.speedMultiplier;
+  const walking = !isSwimming && !crouching && !wantRun;
+  let uphillGrade = 0;
+  if (
+    walking && moving && controller.onGround && !replayInput &&
+    !onBoardwalk && !waterState.isInWater && !isSwampWading && curSurfaceY === rawGroundY
+  ) {
+    const sampleScale = UPHILL_SAMPLE_DISTANCE_M / _move.length();
+    const aheadY = getTerrainHeight(
+      controller.pos.x + _move.x * sampleScale,
+      controller.pos.z + _move.z * sampleScale
+    );
+    uphillGrade = (aheadY - rawGroundY) / UPHILL_SAMPLE_DISTANCE_M;
   }
-  speed *= burden.moveSpeedMultiplier * tirednessSpeedMult * opts.moveSpeedMult;
+  const baseSpeed = walking
+    ? getWalkingSpeed(waterState, uphillGrade)
+    : (isSwimming ? 4.6 : crouching ? 2.5 : 8.0) * waterState.speedMultiplier;
+  const speed = baseSpeed * burden.moveSpeedMultiplier * tirednessSpeedMult * opts.moveSpeedMult;
 
   let locomotion: LocomotionState = 'idle';
   if (isSwimming) locomotion = 'swim';
