@@ -84,7 +84,7 @@ export const DebugConsoleOverlay: React.FC<DebugConsoleOverlayProps> = ({
       <DebugConsoleLiveControls snapshot={snapshot} actions={actions} />
       <DebugConsoleTabStrip activeTab={tab} onSelectTab={setTab} />
 
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-3 text-xs">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3 text-xs">
         {tab === 'inspector' && (
           <DebugConsoleInspectorTab
             snapshot={snapshot}
