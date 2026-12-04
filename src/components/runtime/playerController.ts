@@ -1,4 +1,3 @@
-import type { NEUTRAL_GAMEPAD_INPUT } from '../../game/gamepadInput';
 import * as THREE from 'three';
 import { LocomotionState, PlayerSurvivalState, WeightTierThresholds } from '../../game/survivalEngine';
 import { t } from '../../i18n/i18n';
@@ -25,7 +24,7 @@ import {
 } from '../../world/terrainMath';
 import { releaseCarriedItem } from './playerController/carriedItem';
 import { resolveWorldCollisions } from './playerController/collision';
-import { stepPlayerLocomotion } from './playerController/locomotion';
+import { stepPlayerLocomotion, type PlayerLocomotionOptions } from './playerController/locomotion';
 
 export function computeTentSeatWorldPos(tent: TentInfo, out: THREE.Vector3): void {
   const lx = -0.04;
@@ -307,12 +306,7 @@ export class PlayerController {
 
   step(
     dt: number,
-    opts: {
-      noClip: boolean;
-      moveSpeedMult: number;
-      gamepad: typeof NEUTRAL_GAMEPAD_INPUT;
-      gamepadJumpPressed: boolean;
-    }
+    opts: PlayerLocomotionOptions
   ): { locomotion: LocomotionState; jumped: boolean } {
     return stepPlayerLocomotion(this, this.deps, dt, opts);
   }

@@ -44,6 +44,7 @@ export function updateWorldFrameCamera(runtime: WorldRuntime, frame: WorldFrame)
         gamepadJumpPressed: step === 0 && frame.gamepadInput.jumpPressed,
         noClip: runtime.debugCtrl.noClip,
         moveSpeedMult: runtime.debugCtrl.moveSpeedMult,
+        hour: runtime.weatherSky.timeOfDay,
       });
       runtime.player.lastLocomotion = moveRes.locomotion;
       frame.jumpedThisFrame ||= moveRes.jumped;

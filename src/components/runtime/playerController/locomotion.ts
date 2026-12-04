@@ -1,7 +1,7 @@
 import type { NEUTRAL_GAMEPAD_INPUT } from '../../../game/gamepadInput';
 import * as THREE from 'three';
 import { computeWeightBurden, LocomotionState } from '../../../game/survivalEngine';
-import { getWalkingSpeed } from '../../../game/walkingSpeed';
+import { getGroundMovementSpeedMps } from '../../../game/groundMovementSpeed';
 import { evaluatePlayerWaterState, SWIM_EYE_ABOVE_WATER } from '../../../game/waterPhysics';
 import type { FootstepSurface } from '../../../world/soundEngine';
 import { computeSwimIdleSway, emitPlayerPlungeDisturbance } from '../../../world/waterInteraction';
@@ -22,16 +22,19 @@ const _right = new THREE.Vector3();
 const _move = new THREE.Vector3();
 const UPHILL_SAMPLE_DISTANCE_M = 1;
 
+export interface PlayerLocomotionOptions {
+  noClip: boolean;
+  moveSpeedMult: number;
+  gamepad: typeof NEUTRAL_GAMEPAD_INPUT;
+  gamepadJumpPressed: boolean;
+  hour: number;
+}
+
 export function stepPlayerLocomotion(
   controller: PlayerController,
   deps: PlayerControllerDeps,
   dt: number,
-  opts: {
-    noClip: boolean;
-    moveSpeedMult: number;
-    gamepad: typeof NEUTRAL_GAMEPAD_INPUT;
-    gamepadJumpPressed: boolean;
-  }
+  opts: PlayerLocomotionOptions
 ): { locomotion: LocomotionState; jumped: boolean } {
   const { camera, keysHeld, keysJustPressed, sound, soundscape } = deps;
   const survival = deps.getSurvival();
@@ -179,10 +182,9 @@ export function stepPlayerLocomotion(
       ? THREE.MathUtils.lerp(1.0, 0.68, (survival.physicalTiredness - 72) / 28)
       : 1.0;
 
-  const walking = !isSwimming && !crouching && !wantRun;
   let uphillGrade = 0;
   if (
-    walking && moving && controller.onGround && !replayInput &&
+    moving && controller.onGround && !replayInput &&
     !onBoardwalk && !waterState.isInWater && !isSwampWading && curSurfaceY === rawGroundY
   ) {
     const sampleScale = UPHILL_SAMPLE_DISTANCE_M / _move.length();
@@ -192,10 +194,17 @@ export function stepPlayerLocomotion(
     );
     uphillGrade = (aheadY - rawGroundY) / UPHILL_SAMPLE_DISTANCE_M;
   }
-  const baseSpeed = walking
-    ? getWalkingSpeed(waterState, uphillGrade)
-    : (isSwimming ? 4.6 : crouching ? 2.5 : 8.0) * waterState.speedMultiplier;
-  const speed = baseSpeed * burden.moveSpeedMultiplier * tirednessSpeedMult * opts.moveSpeedMult;
+  const conditionMultiplier = burden.moveSpeedMultiplier * tirednessSpeedMult;
+  const speedMps = isSwimming
+    ? 4.6 * waterState.speedMultiplier * conditionMultiplier
+    : getGroundMovementSpeedMps({
+        gait: crouching ? 'crouch' : wantRun ? 'run' : 'walk',
+        water: waterState,
+        inBog: isSwampWading || (waterState.isWadingWater && curWater.kind === 'bog'),
+        hour: opts.hour,
+        uphillGrade,
+        conditionMultiplier,
+      });
 
   let locomotion: LocomotionState = 'idle';
   if (isSwimming) locomotion = 'swim';
@@ -207,7 +216,7 @@ export function stepPlayerLocomotion(
 
   const prevX = controller.pos.x;
   const prevZ = controller.pos.z;
-  controller.pos.addScaledVector(_move, (replayInput?.speedMps ?? speed) * dt);
+  controller.pos.addScaledVector(_move, (replayInput?.speedMps ?? speedMps * opts.moveSpeedMult) * dt);
   controller.resolvePlayerCollisions(controller.pos);
 
   const frameMovedM = Math.hypot(controller.pos.x - prevX, controller.pos.z - prevZ);
