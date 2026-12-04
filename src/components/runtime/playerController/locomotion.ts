@@ -1,6 +1,7 @@
 import type { NEUTRAL_GAMEPAD_INPUT } from '../../../game/gamepadInput';
 import * as THREE from 'three';
 import { computeWeightBurden, LocomotionState } from '../../../game/survivalEngine';
+import { getGroundMovementSpeedMps, getSwimmingSpeedMps } from '../../../game/playerMovementSpeed';
 import { evaluatePlayerWaterState, SWIM_EYE_ABOVE_WATER } from '../../../game/waterPhysics';
 import type { FootstepSurface } from '../../../world/soundEngine';
 import { computeSwimIdleSway, emitPlayerPlungeDisturbance } from '../../../world/waterInteraction';
@@ -19,17 +20,22 @@ import { applyCarriedItemHold } from './carriedItem';
 const _fwd = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _move = new THREE.Vector3();
+const UPHILL_SAMPLE_DISTANCE_M = 1;
+const PLAYER_PACE_MULTIPLIER = 1.5625;
+
+export interface PlayerLocomotionOptions {
+  noClip: boolean;
+  moveSpeedMult: number;
+  gamepad: typeof NEUTRAL_GAMEPAD_INPUT;
+  gamepadJumpPressed: boolean;
+  hour: number;
+}
 
 export function stepPlayerLocomotion(
   controller: PlayerController,
   deps: PlayerControllerDeps,
   dt: number,
-  opts: {
-    noClip: boolean;
-    moveSpeedMult: number;
-    gamepad: typeof NEUTRAL_GAMEPAD_INPUT;
-    gamepadJumpPressed: boolean;
-  }
+  opts: PlayerLocomotionOptions
 ): { locomotion: LocomotionState; jumped: boolean } {
   const { camera, keysHeld, keysJustPressed, sound, soundscape } = deps;
   const survival = deps.getSurvival();
@@ -86,9 +92,8 @@ export function stepPlayerLocomotion(
 
   const crouching = keysHeld.has('KeyC') || opts.gamepad.crouch;
   const sprintHeld = keysHeld.has('ShiftLeft') || keysHeld.has('ShiftRight') || opts.gamepad.sprint;
-  const canSprint = survival.physicalTiredness < 94 && survival.energy > 5;
-  const wantRun =
-    sprintHeld && !crouching && canSprint;
+  const sprintRequested = sprintHeld && survival.physicalTiredness < 94 && survival.energy > 5;
+  const wantRun = sprintRequested && !crouching;
 
   const replayInput = controller.replayWalkingInput?.(dt, controller.pos.x, controller.pos.z, controller.yaw);
   if (replayInput) controller.yaw = replayInput.yaw;
@@ -110,7 +115,8 @@ export function stepPlayerLocomotion(
     _move.clampLength(0, 1);
   }
 
-  const moving = _move.lengthSq() > 0;
+  const inputMagnitude = _move.length();
+  const moving = inputMagnitude > 0;
 
   if (opts.noClip) {
     const wantRunFly = sprintHeld;
@@ -177,13 +183,30 @@ export function stepPlayerLocomotion(
       ? THREE.MathUtils.lerp(1.0, 0.68, (survival.physicalTiredness - 72) / 28)
       : 1.0;
 
-  let speed = crouching ? 2.5 : wantRun && moving && !isSwimming ? 8.0 : 4.6;
-  if (isSwimming) {
-    speed = 4.6 * waterState.speedMultiplier;
-  } else {
-    speed *= waterState.speedMultiplier;
+  let uphillGrade = 0;
+  if (
+    moving && controller.onGround && !replayInput &&
+    !onBoardwalk && !waterState.isInWater && !isSwampWading && curSurfaceY === rawGroundY
+  ) {
+    const sampleScale = UPHILL_SAMPLE_DISTANCE_M / inputMagnitude;
+    const aheadY = getTerrainHeight(
+      controller.pos.x + _move.x * sampleScale,
+      controller.pos.z + _move.z * sampleScale
+    );
+    uphillGrade = (aheadY - rawGroundY) / UPHILL_SAMPLE_DISTANCE_M;
   }
-  speed *= burden.moveSpeedMultiplier * tirednessSpeedMult * opts.moveSpeedMult;
+  const conditionMultiplier = burden.moveSpeedMultiplier * tirednessSpeedMult;
+  const speedMps = isSwimming
+    ? getSwimmingSpeedMps(sprintRequested, conditionMultiplier)
+    : getGroundMovementSpeedMps({
+        gait: crouching ? 'crouch' : wantRun ? 'run' : 'walk',
+        water: waterState,
+        inBog: isSwampWading || (waterState.isWadingWater && curWater.kind === 'bog'),
+        hour: opts.hour,
+        uphillGrade,
+        conditionMultiplier,
+        forwardAlignment: moving ? _move.dot(_fwd) / inputMagnitude : 0,
+      });
 
   let locomotion: LocomotionState = 'idle';
   if (isSwimming) locomotion = 'swim';
@@ -195,7 +218,8 @@ export function stepPlayerLocomotion(
 
   const prevX = controller.pos.x;
   const prevZ = controller.pos.z;
-  controller.pos.addScaledVector(_move, (replayInput?.speedMps ?? speed) * dt);
+  const movementSpeedMps = replayInput?.speedMps ?? speedMps * PLAYER_PACE_MULTIPLIER * opts.moveSpeedMult;
+  controller.pos.addScaledVector(_move, movementSpeedMps * dt);
   controller.resolvePlayerCollisions(controller.pos);
 
   const frameMovedM = Math.hypot(controller.pos.x - prevX, controller.pos.z - prevZ);

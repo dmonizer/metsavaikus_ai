@@ -77,7 +77,9 @@ export function computeWeightBurden(
   const waterSloshEnergyPenalty = Math.max(0, waterStomachLoadL - 0.35) * 0.55;
   const energyLoadMultiplier =
     Math.round((1 + excessKg * 0.065 + waterSloshEnergyPenalty) * 100) / 100;
-  const moveSpeedMultiplier = clamp(1 - Math.max(0, effectiveWeightKg - 5.0) * 0.028, 0.72, 1.0);
+  const heavyLoadProgress = clamp((effectiveWeightKg - moderateKg) / (heavyKg - moderateKg), 0, 1);
+  const overloadProgress = clamp((effectiveWeightKg - heavyKg) / (overburdenedKg - heavyKg), 0, 1);
+  const moveSpeedMultiplier = 1 - 0.2 * heavyLoadProgress - 0.08 * overloadProgress;
 
   let loadTier: LoadTier = 'light';
   if (effectiveWeightKg >= overburdenedKg) loadTier = 'overburdened';
