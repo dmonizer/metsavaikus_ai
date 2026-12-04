@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getGroundMovementSpeedMps } from './groundMovementSpeed';
+import { getGroundMovementSpeedMps, getSwimmingSpeedMps } from './playerMovementSpeed';
 import { computeWeightBurden } from './survivalVitals';
 
 const dryGround = { isSwampWading: false, isWadingWater: false, speedMultiplier: 1 };
@@ -11,6 +11,7 @@ const dayWalk = {
   hour: 12,
   uphillGrade: 0,
   conditionMultiplier: 1,
+  forwardAlignment: 1,
 } as const;
 
 function speedKph(patch: Partial<Parameters<typeof getGroundMovementSpeedMps>[0]> = {}): number {
@@ -54,4 +55,23 @@ test('running stays in the 8 to 11 km/h range on land and wading slows with dept
   assert.equal(speedKph({ water, gait: 'run' }), 7.7);
   assert.equal(speedKph({ water }), 3.5);
   assert.equal(speedKph({ water, inBog: true }), 2);
+});
+
+test('normal and fast swimming match night and day walking with the same load and fatigue', () => {
+  for (const conditionMultiplier of [1, 0.8, 0.5]) {
+    const walkingAtNight = getGroundMovementSpeedMps({ ...dayWalk, hour: 22, conditionMultiplier });
+    const walkingInDaylight = getGroundMovementSpeedMps({ ...dayWalk, conditionMultiplier });
+    assert.equal(getSwimmingSpeedMps(false, conditionMultiplier), walkingAtNight);
+    assert.equal(getSwimmingSpeedMps(true, conditionMultiplier), walkingInDaylight);
+  }
+});
+
+test('backward movement slows on land, with a smaller penalty for diagonals and full speed for strafing', () => {
+  assert.equal(speedKph({ forwardAlignment: -1 }), 4.125);
+  assert.equal(speedKph({ forwardAlignment: -Math.SQRT1_2 }), 4.381);
+  assert.equal(speedKph({ forwardAlignment: 0 }), 5);
+  assert.equal(speedKph({ gait: 'run', forwardAlignment: -1 }), 9.075);
+  assert.equal(speedKph({ gait: 'crouch', forwardAlignment: -1 }), 2.269);
+  const water = { ...dryGround, isWadingWater: true, speedMultiplier: 0.7 };
+  assert.equal(speedKph({ water, forwardAlignment: -1 }), speedKph({ water }));
 });

@@ -93,9 +93,7 @@ export function evaluatePlayerWaterState(input: WaterPlayerInput): WaterPlayerSt
   const eyeAboveWater = minFloorY + targetEyeHeight - waterY;
 
   let speedMultiplier = 1.0;
-  if (isSwimming) {
-    speedMultiplier = 0.52;
-  } else if (isWadingWater) {
+  if (isWadingWater) {
     const depthFrac = Math.min(1, waterDepth / SWIM_ENTER_DEPTH);
     speedMultiplier = 0.86 - depthFrac * 0.34; // 0.86x ankle-deep -> 0.52x chest-deep
   } else if (isSwampWading) {

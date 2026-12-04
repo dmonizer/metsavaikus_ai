@@ -1,7 +1,7 @@
 import type { NEUTRAL_GAMEPAD_INPUT } from '../../../game/gamepadInput';
 import * as THREE from 'three';
 import { computeWeightBurden, LocomotionState } from '../../../game/survivalEngine';
-import { getGroundMovementSpeedMps } from '../../../game/groundMovementSpeed';
+import { getGroundMovementSpeedMps, getSwimmingSpeedMps } from '../../../game/playerMovementSpeed';
 import { evaluatePlayerWaterState, SWIM_EYE_ABOVE_WATER } from '../../../game/waterPhysics';
 import type { FootstepSurface } from '../../../world/soundEngine';
 import { computeSwimIdleSway, emitPlayerPlungeDisturbance } from '../../../world/waterInteraction';
@@ -92,9 +92,8 @@ export function stepPlayerLocomotion(
 
   const crouching = keysHeld.has('KeyC') || opts.gamepad.crouch;
   const sprintHeld = keysHeld.has('ShiftLeft') || keysHeld.has('ShiftRight') || opts.gamepad.sprint;
-  const canSprint = survival.physicalTiredness < 94 && survival.energy > 5;
-  const wantRun =
-    sprintHeld && !crouching && canSprint;
+  const sprintRequested = sprintHeld && survival.physicalTiredness < 94 && survival.energy > 5;
+  const wantRun = sprintRequested && !crouching;
 
   const replayInput = controller.replayWalkingInput?.(dt, controller.pos.x, controller.pos.z, controller.yaw);
   if (replayInput) controller.yaw = replayInput.yaw;
@@ -116,7 +115,8 @@ export function stepPlayerLocomotion(
     _move.clampLength(0, 1);
   }
 
-  const moving = _move.lengthSq() > 0;
+  const inputMagnitude = _move.length();
+  const moving = inputMagnitude > 0;
 
   if (opts.noClip) {
     const wantRunFly = sprintHeld;
@@ -188,7 +188,7 @@ export function stepPlayerLocomotion(
     moving && controller.onGround && !replayInput &&
     !onBoardwalk && !waterState.isInWater && !isSwampWading && curSurfaceY === rawGroundY
   ) {
-    const sampleScale = UPHILL_SAMPLE_DISTANCE_M / _move.length();
+    const sampleScale = UPHILL_SAMPLE_DISTANCE_M / inputMagnitude;
     const aheadY = getTerrainHeight(
       controller.pos.x + _move.x * sampleScale,
       controller.pos.z + _move.z * sampleScale
@@ -197,7 +197,7 @@ export function stepPlayerLocomotion(
   }
   const conditionMultiplier = burden.moveSpeedMultiplier * tirednessSpeedMult;
   const speedMps = isSwimming
-    ? 4.6 * waterState.speedMultiplier * conditionMultiplier
+    ? getSwimmingSpeedMps(sprintRequested, conditionMultiplier)
     : getGroundMovementSpeedMps({
         gait: crouching ? 'crouch' : wantRun ? 'run' : 'walk',
         water: waterState,
@@ -205,6 +205,7 @@ export function stepPlayerLocomotion(
         hour: opts.hour,
         uphillGrade,
         conditionMultiplier,
+        forwardAlignment: moving ? _move.dot(_fwd) / inputMagnitude : 0,
       });
 
   let locomotion: LocomotionState = 'idle';
