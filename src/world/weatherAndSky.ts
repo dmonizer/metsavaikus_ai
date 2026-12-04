@@ -13,6 +13,7 @@ import {
   createRainStreakSystem,
 } from './weather/rainStreaks';
 import { Fireflies, createNightFireflies } from './weather/fireflies';
+import { WaterSwellTracker } from './weather/waterSwellState';
 
 export { createAtmosphericSkyDome } from './weather/skyDome';
 export type { SkyDome } from './weather/skyDome';
@@ -51,6 +52,7 @@ export interface SkyFrameState {
   dayFactor: number;
   goldenFactor: number;
   fogDensity: number;
+  waterSwellStrength?: number;
 }
 
 export class WeatherAndSkySystem {
@@ -70,6 +72,8 @@ export class WeatherAndSkySystem {
   private weatherTimer = 95;
   private lightningFlash = 0;
   private elapsed = 0;
+  private lastWindStrength = 0;
+  private readonly waterSwell = new WaterSwellTracker();
 
   private readonly isSoftwareGl: boolean;
   private readonly isLowPowerGpu: boolean;
@@ -175,6 +179,9 @@ export class WeatherAndSkySystem {
 
   advanceTime(hours = 2): void {
     this.timeOfDay = (this.timeOfDay + hours) % 24;
+    if (hours > 0) {
+      this.waterSwell.step(hours, this.currentWeather, this.lastWindStrength);
+    }
   }
 
   setTimeOfDay(hour: number): void {
@@ -449,6 +456,12 @@ export class WeatherAndSkySystem {
           : 1.0;
     const computedWind = (windProfile.baseStrength + windProfile.gustAmplitude * gustMod) * calmEnv;
     const windStrength = this.windOverride !== null ? Math.max(0, this.windOverride) : computedWind;
+    this.lastWindStrength = windStrength;
+    const waterSwellStrength = this.waterSwell.step(
+      dt * BASE_GAME_HOURS_PER_SEC * timeScale,
+      weather,
+      windStrength
+    );
 
     // Forward-frustum GPU-animated rain streaks (dense in view, zero behind-camera waste!)
     const targetRainAlpha = weather === 'storm' ? 0.84 : weather === 'rain' ? 0.66 : 0.0;
@@ -523,6 +536,7 @@ export class WeatherAndSkySystem {
       dayFactor,
       goldenFactor,
       fogDensity: fog.density,
+      waterSwellStrength,
     };
   }
 

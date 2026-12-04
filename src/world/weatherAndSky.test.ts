@@ -15,6 +15,7 @@ import {
   createSunbeamShafts,
 } from './weatherAndSky';
 import { createAtmosphericSkyDome as skyDomeBuilder } from './weather/skyDome';
+import { WaterSwellTracker } from './weather/waterSwellState';
 import { ShelterGeometry } from './shelterGeometry';
 import type { SoundEngine } from './soundEngine';
 
@@ -280,6 +281,58 @@ test('update advances the clock, snaps weather fog and returns the frame state',
     assert.ok(mist.sunColor.equals(system.sunLight.color));
     assert.ok(Math.abs(mist.sunDir.length() - 1) < 1e-9);
     assert.ok(mist.windStrength > 0);
+  } finally {
+    system.dispose();
+  }
+});
+
+test('WaterSwellTracker delays large lazy waves until about an hour after rain or strong wind', () => {
+  const tracker = new WaterSwellTracker();
+  assert.equal(tracker.getStrength(), 0);
+
+  for (let i = 0; i < 40; i++) {
+    tracker.step(0.05, 'clear', 0.65);
+  }
+  assert.equal(tracker.getStrength(), 0);
+
+  assert.equal(tracker.step(0.5, 'storm', 2.4), 0);
+  assert.equal(tracker.step(0.25, 'storm', 2.4), 0);
+
+  const aroundHour = tracker.step(0.3, 'clear', 0.4);
+  assert.ok(aroundHour > 0.35, `expected swell after ~1h since storm, got ${aroundHour}`);
+
+  const fullAfter = tracker.step(0.2, 'clear', 0.4);
+  assert.ok(fullAfter > aroundHour, `expected swell to finish building by ~1.25h, got ${fullAfter}`);
+
+  const decayed = tracker.step(4.0, 'clear', 0.3);
+  assert.ok(decayed < fullAfter * 0.35, `expected swell to decay during calm hours, got ${decayed}`);
+
+  const windTracker = new WaterSwellTracker();
+  assert.equal(windTracker.step(0.6, 'clear', 1.8), 0);
+  const windSwell = windTracker.step(0.6, 'clear', 0.3);
+  assert.ok(windSwell > 0.6, `expected strong wind to trigger delayed swell, got ${windSwell}`);
+});
+
+test('WeatherAndSkySystem keeps waterSwellStrength at 0 initially and enables it after ~1h of rain/wind', () => {
+  const scene = new THREE.Scene();
+  const system = new WeatherAndSkySystem(scene, true, 1, true);
+  try {
+    system.setWeather('rain', true);
+    const startRain = system.update(0.5, player, scene, sound, null);
+    assert.equal(startRain.waterSwellStrength, 0);
+
+    for (let i = 0; i < 40; i++) {
+      system.update(1.0, player, scene, sound, null, undefined, 1);
+    }
+    const midRain = system.update(0.5, player, scene, sound, null, undefined, 1);
+    assert.equal(midRain.waterSwellStrength, 0);
+
+    system.advanceTime(1.0);
+    const afterHour = system.update(0.1, player, scene, sound, null, undefined, 1);
+    assert.ok(
+      (afterHour.waterSwellStrength ?? 0) > 0.5,
+      `expected large lazy waves after ~1h since rain, got ${afterHour.waterSwellStrength}`
+    );
   } finally {
     system.dispose();
   }

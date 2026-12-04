@@ -24,6 +24,7 @@ uniform float uTime;
 uniform float uWindStrength;
 uniform vec2 uWindDir;
 uniform float uRainIntensity;
+uniform float uSwellStrength;
 uniform float uFillOffset;
 
 uniform sampler2D uReflectionMap;
@@ -90,26 +91,103 @@ float vnoise(vec2 p) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// Procedural expanding concentric raindrop ripples across standing water
-vec2 rainRippleGrad(vec2 p, float t) {
+vec3 vnoiseGrad(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  vec2 du = 6.0 * f * (1.0 - f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  float k0 = a;
+  float k1 = b - a;
+  float k2 = c - a;
+  float k3 = a - b - c + d;
+  float val = k0 + k1 * u.x + k2 * u.y + k3 * u.x * u.y;
+  vec2 grad = du * vec2(k1 + k3 * u.y, k2 + k3 * u.x);
+  return vec3(val, grad);
+}
+
+vec4 rainSurfaceEffects(vec2 p, float t, float rainInt, float dist, float viewElev) {
   vec2 g = vec2(0.0);
-  for (int layer = 0; layer < 2; layer++) {
-    float scale = layer == 0 ? 1.55 : 2.35;
+  float splash = 0.0;
+  float ringCrest = 0.0;
+  float heavyRain = smoothstep(0.55, 0.98, rainInt);
+  float grazingAntialias = smoothstep(0.05, 0.22, viewElev);
+
+  for (int layer = 0; layer < 4; layer++) {
+    float scale = layer == 0 ? 1.12 : layer == 1 ? 1.85 : layer == 2 ? 2.95 : 4.65;
+    float rate = layer == 0 ? 0.55 : layer == 1 ? 0.72 : layer == 2 ? 0.95 : 1.25;
+    float farEdge = layer == 0 ? 44.0 : layer == 1 ? 32.0 : layer == 2 ? 22.0 : 14.0;
+    float nearEdge = layer == 0 ? 14.0 : layer == 1 ? 10.0 : layer == 2 ? 6.0 : 4.0;
+    float distFade = (1.0 - smoothstep(nearEdge, farEdge, dist)) * mix(0.25, 1.0, grazingAntialias);
+    if (distFade <= 0.002) continue;
+
+    float prob = layer == 3 ? smoothstep(0.38, 0.95, rainInt) : mix(0.62, 1.0, rainInt);
     vec2 uv = p * scale + float(layer) * 19.7;
     vec2 cell = floor(uv);
     vec2 f = fract(uv) - 0.5;
     float rnd = hash21(cell + float(layer) * 37.0);
-    float age = fract(t * (0.75 + rnd * 0.45) + rnd);
-    vec2 center = (vec2(hash21(cell + 13.1), hash21(cell + 71.7)) - 0.5) * 0.52;
-    vec2 d = f - center;
-    float r = length(d);
-    float ringR = age * 0.44;
-    float distRing = r - ringR;
-    float env = exp(-distRing * distRing * 155.0) * (1.0 - age) * smoothstep(0.0, 0.08, age);
-    float wave = cos(distRing * 42.0) * env;
-    g += (d / max(r, 0.001)) * wave;
+    if (rnd < prob) {
+      float age = fract(t * (rate + rnd * 0.35) + rnd * 3.17);
+      vec2 center = (vec2(hash21(cell + 13.1), hash21(cell + 71.7)) - 0.5) * 0.42;
+      vec2 d = f - center;
+      float r = length(d);
+      float cellFade = 1.0 - smoothstep(0.30, 0.48, length(f));
+      float ringR = 0.015 + age * 0.36;
+      float behind = ringR - r;
+      float amp = smoothstep(-0.032, 0.008, behind)
+        * exp(-max(behind, 0.0) * 7.2)
+        * smoothstep(0.0, 0.045, age)
+        * (1.0 - age)
+        * (1.0 - age * 0.28)
+        * cellFade;
+      float wave = sin(behind * 58.0) * amp;
+      float weight = layer == 0 ? 1.15 : layer == 1 ? 1.05 : layer == 2 ? 0.88 : 0.72 * prob;
+      g += (d / max(r, 0.002)) * (wave * weight * distFade);
+      ringCrest += wave * weight * distFade;
+
+      float impactAge = 1.0 - smoothstep(0.0, 0.13, age);
+      float crownRing = exp(-pow((r - age * 0.24) / 0.024, 2.0));
+      float centerDot = exp(-(r * r) / 0.00075);
+      splash += (crownRing * 0.88 + centerDot * 0.75)
+        * impactAge * cellFade * distFade * mix(0.28, 1.15, heavyRain) * prob;
+    }
   }
-  return g;
+
+  if (heavyRain > 0.01) {
+    float chopFineFade = (1.0 - smoothstep(4.0, 14.0, dist)) * smoothstep(0.14, 0.34, viewElev);
+    float chopMedFade = (1.0 - smoothstep(7.0, 22.0, dist)) * smoothstep(0.09, 0.25, viewElev);
+    float chopCoarseFade = (1.0 - smoothstep(12.0, 36.0, dist)) * smoothstep(0.06, 0.18, viewElev);
+    vec3 c1 = vnoiseGrad(p * 6.8 + vec2(t * 2.2, -t * 1.6));
+    vec3 c2 = vnoiseGrad(p * 14.5 + vec2(-t * 3.1, t * 2.4));
+    vec3 c3 = vnoiseGrad(p * 3.4 + vec2(-t * 1.1, -t * 1.3));
+    g += (c1.yz * 0.38 * chopMedFade + c2.yz * 0.34 * chopFineFade + c3.yz * 0.38 * chopCoarseFade) * heavyRain;
+    ringCrest += ((c1.x - 0.5) * 0.32 * chopMedFade + (c3.x - 0.5) * 0.25 * chopCoarseFade) * heavyRain;
+  }
+
+  if (heavyRain > 0.05 && dist < 55.0 && viewElev > 0.045) {
+    float speckFade = smoothstep(2.0, 6.5, dist) * (1.0 - smoothstep(22.0, 52.0, dist)) * smoothstep(0.045, 0.15, viewElev);
+    vec2 pWarp = p + vec2(vnoise(p * 0.37) - 0.5, vnoise(p * 0.41 + 9.2) - 0.5) * 0.65;
+    for (int sLayer = 0; sLayer < 2; sLayer++) {
+      float sScale = sLayer == 0 ? 1.55 : 2.35;
+      vec2 suv = pWarp * sScale + vec2(7.3 + float(sLayer) * 17.1, -11.9);
+      vec2 scell = floor(suv);
+      vec2 sf = fract(suv) - 0.5;
+      float srnd = hash21(scell + 91.3 + float(sLayer) * 43.0);
+      float sage = fract(t * (1.9 + srnd * 1.3) + srnd * 5.7);
+      if (sage < 0.16 && srnd < heavyRain) {
+        vec2 sc = (vec2(hash21(scell + 3.7), hash21(scell + 29.1)) - 0.5) * 0.62;
+        float sr = length(sf - sc);
+        float speckR = mix(0.032, 0.072, smoothstep(8.0, 48.0, dist));
+        float dotMask = smoothstep(speckR, speckR * 0.22, sr) * (1.0 - sage / 0.16);
+        splash += dotMask * speckFade * heavyRain * 0.85;
+      }
+    }
+  }
+
+  return vec4(g, splash, ringCrest);
 }
 
 void main() {
@@ -167,39 +245,60 @@ void main() {
   vec2 wd = normalize(uWindDir);
   vec2 wdPerp = vec2(-wd.y, wd.x);
 
-  // Multi-directional wind swells & capillary chop (suppressed cleanly when uWindWaveScale == 0).
-  // Directions stay fanned within ~25 deg of wind direction at calm physical phase speeds so storm
-  // swells roll steadily across the lake instead of bouncing nervously from shore to shore.
   vec2 grad = vec2(0.0);
   float waveCrest = 0.0;
+  float heavyRain = smoothstep(0.55, 0.98, uRainIntensity);
+  float lightRainCalm = smoothstep(0.15, 0.62, uRainIntensity) * (1.0 - smoothstep(0.70, 0.98, uRainIntensity));
+
   if (uWindWaveScale > 0.001) {
-    vec2 d1 = normalize(wd + wdPerp * 0.09);
-    vec2 d2 = normalize(wd - wdPerp * 0.21);
-    vec2 d3 = normalize(wd + wdPerp * 0.36);
-    vec2 d4 = normalize(wd - wdPerp * 0.44);
+    float along = dot(p, wd);
+    float across = dot(p, wdPerp);
 
-    float spd = mix(0.38, 1.08, clamp(windNorm, 0.0, 1.0));
-    float ph1 = dot(p, d1) * 0.68 - t * (0.92 * spd);
-    float ph2 = dot(p, d2) * 1.18 - t * (1.28 * spd);
-    float ph3 = dot(p, d3) * 2.15 - t * (1.75 * spd);
-    float ph4 = dot(p, d4) * 3.85 - t * (2.35 * spd);
+    float windRippleEnv = clamp(windNorm, 0.0, 1.25) * mix(1.0, 0.35, lightRainCalm) * shoreCalm * uWindWaveScale;
+    if (windRippleEnv > 0.002) {
+      float gustPatch = mix(0.45, 1.18, vnoise(vec2(along * 0.18 - t * 0.24, across * 0.14)));
+      float wSpd = mix(0.65, 1.75, clamp(windNorm, 0.0, 1.0));
 
-    // Organic noise-modulated crest height (never uniform parallel stripes)
-    float crestMod = vnoise(p * 0.34 - wd * (t * 0.28 * spd));
-    waveCrest = clamp(
-      (sin(ph1) * 0.50 + sin(ph2) * 0.32 + sin(ph3) * 0.18) * 0.5 + 0.5,
-      0.0,
-      1.0
-    ) * (0.55 + 0.45 * crestMod) * clamp(windNorm, 0.0, 1.15) * shoreCalm;
+      float fineFade = (1.0 - smoothstep(10.0, 32.0, dist)) * smoothstep(0.06, 0.20, viewDir.y);
+      float medFade = (1.0 - smoothstep(20.0, 56.0, dist)) * smoothstep(0.04, 0.15, viewDir.y);
 
-    float swellScale = (0.0016 + windNorm * windNorm * 0.115) * shoreCalm * uWindWaveScale;
-    float chopScale = (0.0009 + windNorm * 0.068) * (0.35 + 0.65 * distFade) * shoreCalm * uWindWaveScale;
+      float warp1 = sin(along * 1.45 - t * 0.8 + across * 0.9) * 0.28;
+      vec3 wrMed = vnoiseGrad(vec2(along * 5.2 - t * (1.25 * wSpd) + warp1, across * 1.15));
+      vec3 wrFine = vnoiseGrad(vec2(along * 12.8 - t * (1.95 * wSpd) + wrMed.x * 0.45, across * 2.45));
 
-    grad +=
-      d1 * (cos(ph1) * 0.68 * swellScale) +
-      d2 * (cos(ph2) * 0.58 * swellScale) +
-      d3 * (cos(ph3) * 0.44 * chopScale) +
-      d4 * (cos(ph4) * 0.28 * chopScale);
+      vec2 medGrad = wd * wrMed.y * 5.2 + wdPerp * wrMed.z * 1.15;
+      vec2 fineGrad = wd * wrFine.y * 12.8 + wdPerp * wrFine.z * 2.45;
+
+      float rippleAmp = clamp(0.18 + windNorm * 0.82, 0.0, 1.15) * gustPatch * windRippleEnv;
+      grad += (medGrad * (0.044 * medFade) + fineGrad * (0.020 * fineFade)) * rippleAmp;
+      waveCrest += clamp(wrMed.x * 0.65 + wrFine.x * 0.35, 0.0, 1.0) * clamp(windNorm, 0.0, 1.0) * 0.55;
+    }
+
+    float swellActive = clamp(uSwellStrength, 0.0, 1.0) * shoreCalm * uWindWaveScale;
+    if (swellActive > 0.002) {
+      vec2 d1 = normalize(wd + wdPerp * 0.09);
+      vec2 d2 = normalize(wd - wdPerp * 0.21);
+      vec2 d3 = normalize(wd + wdPerp * 0.36);
+
+      float spd = mix(0.42, 0.95, clamp(windNorm, 0.0, 1.0));
+      float ph1 = dot(p, d1) * 1.05 - t * (1.05 * spd);
+      float ph2 = dot(p, d2) * 1.65 - t * (1.35 * spd);
+      float ph3 = dot(p, d3) * 2.45 - t * (1.68 * spd);
+
+      float crestMod = vnoise(p * 0.34 - wd * (t * 0.28 * spd));
+      float swellCrest = clamp(
+        (sin(ph1) * 0.52 + sin(ph2) * 0.32 + sin(ph3) * 0.16) * 0.5 + 0.5,
+        0.0,
+        1.0
+      ) * (0.55 + 0.45 * crestMod) * swellActive;
+      waveCrest = max(waveCrest, swellCrest);
+
+      float swellScale = (0.068 + clamp(windNorm, 0.0, 1.2) * 0.055) * swellActive * mix(1.0, 0.65, heavyRain);
+      grad +=
+        d1 * (cos(ph1) * 0.68 * swellScale) +
+        d2 * (cos(ph2) * 0.58 * swellScale) +
+        d3 * (cos(ph3) * 0.38 * swellScale * (0.4 + 0.6 * distFade));
+    }
   }
 
   // Subtle calm shoreline lapping shimmer (scaled by uSwashScale -> 0 on trail puddles)
@@ -217,11 +316,15 @@ void main() {
     grad += inDir * (inflowWave * clamp(inflowSpeed * 0.045, 0.0, 0.08));
   }
 
-  // Shelter-occluded procedural raindrop ripples across all standing water
-  if (uRainIntensity > 0.02 && dist < 42.0) {
+  float rainSplash = 0.0;
+  float rainCrest = 0.0;
+  if (uRainIntensity > 0.02 && dist < 120.0) {
     if (!shelterContains(vWorldPos, 0.0, true)) {
-      float rainFade = (1.0 - smoothstep(14.0, 42.0, dist)) * uRainIntensity * uRainRippleScale;
-      grad += rainRippleGrad(p, t) * (0.095 * rainFade);
+      vec4 rainFx = rainSurfaceEffects(p, t, uRainIntensity, dist, viewDir.y);
+      float rainScale = uRainIntensity * uRainRippleScale;
+      grad += rainFx.xy * (0.165 * rainScale);
+      rainSplash = rainFx.z * rainScale;
+      rainCrest = rainFx.w * rainScale;
     }
   }
 
@@ -256,15 +359,19 @@ void main() {
   if (uHasReflection > 0.5 && vReflClip.w > 0.001) {
     vec2 baseUv = vReflClip.xy / vReflClip.w;
     float simDistort = clamp(length(simGrad) * 0.30, 0.0, 0.24);
-    float rainDistort = uRainIntensity * 0.014;
-    float distortMag = max(mix(0.007, 0.095, clamp(windNorm, 0.0, 1.0)), max(simDistort, rainDistort));
-    vec2 uvDistort = vec2(nrm.x, nrm.z * 0.75) * distortMag / (0.35 + dist * 0.015);
+    float rainDistort = uRainIntensity * 0.022;
+    float swellDistort = clamp(uSwellStrength, 0.0, 1.0) * 0.032 * uWindWaveScale;
+    float distortMag = max(mix(0.006, 0.068, clamp(windNorm, 0.0, 1.0)), max(simDistort, max(rainDistort, swellDistort)));
+    vec2 uvDistort = vec2(nrm.x, nrm.z * 0.55) * distortMag / (0.35 + dist * 0.015);
+    float screenEdgeGuard = smoothstep(0.0, 0.09, baseUv.x) * smoothstep(1.0, 0.91, baseUv.x)
+      * smoothstep(0.0, 0.11, baseUv.y) * smoothstep(1.0, 0.91, baseUv.y);
+    uvDistort *= screenEdgeGuard;
     vec2 sampleUv = baseUv + uvDistort;
     vec2 clampedUv = clamp(sampleUv, vec2(0.004), vec2(0.996));
 
     // Smooth 5-tap rotated-grid tent filter removes distant texel stair-stepping & shimmer in motion
     float farBlur = smoothstep(8.0, 48.0, dist);
-    float filterScale = mix(0.85, 1.75, farBlur) + clamp(windNorm, 0.0, 1.0) * 1.35;
+    float filterScale = mix(0.85, 1.75, farBlur) + clamp(windNorm, 0.0, 1.0) * 1.15 + heavyRain * 1.65;
     vec2 tx = uReflectionTexelSize * filterScale;
     vec3 p0 = texture2D(uReflectionMap, clampedUv).rgb;
     vec3 p1 = texture2D(uReflectionMap, clamp(clampedUv + vec2(tx.x * 0.9, tx.y * 0.45), vec2(0.004), vec2(0.996))).rgb;
@@ -292,8 +399,10 @@ void main() {
 
   float liveRingCrest = clamp(simH.r * 16.0, -0.35, 0.55) * simFade;
   float liveSlopeMag = clamp(length(simGrad), 0.0, 1.2);
-  float troughShade = mix(1.0, 0.76 + 0.32 * waveCrest, clamp(windNorm, 0.0, 1.0))
-    * (1.0 + liveRingCrest * 0.42);
+  float crestMix = clamp(max(windNorm, clamp(uSwellStrength, 0.0, 1.0)), 0.0, 1.0);
+  float troughShade = mix(1.0, 0.72 + 0.36 * waveCrest, crestMix)
+    * (1.0 + liveRingCrest * 0.42)
+    * (1.0 + clamp(rainCrest * 0.25, -0.25, 0.32));
   vec3 col = mix(waterBody * troughShade, reflCol, clamp(fresnel * uReflectionWeight + liveSlopeMag * 0.16, 0.0, 0.96));
 
   // Crisp solar specular sparkles across swells, rain, and live wakes
@@ -301,7 +410,7 @@ void main() {
   if (sunVis > 0.005) {
     vec3 halfVec = normalize(uSunDir + viewDir);
     float ndh = max(dot(nrm, halfVec), 0.0);
-    float roughBoost = clamp(windNorm + length(simGrad) * 0.55, 0.0, 1.0);
+    float roughBoost = clamp(windNorm * 0.85 + heavyRain * 0.72 + length(simGrad) * 0.55, 0.0, 1.0);
     float specPower = mix(260.0, 68.0, roughBoost);
     float spec = pow(ndh, specPower) * mix(1.8, 1.4, roughBoost) * sunVis;
     float broadSpec = pow(ndh, 22.0) * (0.08 + roughBoost * 0.16) * sunVis;
@@ -325,6 +434,10 @@ void main() {
   float foamLight = clamp(skyLuma * 0.85 + sunLift * 0.65, 0.005, 1.0) * nightRainDim;
   vec3 foamCol = mix(uFoamTint * foamLight, uSkyHorizon * mix(0.42, 0.92, sunLift), 0.45);
   col = mix(col, foamCol, clamp(calmMeniscus + crestFoam + shoreFoam + liveWakeFoam, 0.0, 0.52));
+  if (rainSplash > 0.005) {
+    vec3 rainSplashCol = uSkyHorizon * (0.65 + 0.55 * sunLift) * nightRainDim + uSunColor * (0.22 * sunVis);
+    col = mix(col, max(foamCol, rainSplashCol), clamp(rainSplash * 0.56, 0.0, 0.68));
+  }
 
   // Exponential distance fog matching Three.js FogExp2
   float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);

@@ -244,6 +244,21 @@ export function stepWorldFrameScene(
     runtime.waterDisturbances.drain((event) => {
       runtime.waterSplashVfx?.emitSplash(event);
     });
+    if (
+      runtime.lastWeatherIntensity > 0.25 &&
+      runtime.propsCtx &&
+      getNearestWaterFeatureDistances(runtime.camera.position.x, runtime.camera.position.z).waterM <= 18
+    ) {
+      const shelters = runtime.propsCtx.shelters;
+      runtime.waterSplashVfx.stepRainSplashes(
+        atmosphere.simStepDt,
+        runtime.camera.position.x + camForward.x * 5.2,
+        runtime.camera.position.z + camForward.z * 5.2,
+        runtime.lastWeatherIntensity,
+        (x, z) => getWaterSurfaceAt(x, z),
+        (x, y, z) => shelters.blocksRain(x, y, z)
+      );
+    }
     runtime.waterSplashVfx.update(atmosphere.simStepDt, runtime.camera.position.x, runtime.camera.position.z);
   } else {
     runtime.waterDisturbances.clear();

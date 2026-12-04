@@ -82,24 +82,41 @@ float vnoise(vec2 p) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// Expanding concentric raindrop ripples across open stream surfaces
-vec2 streamRainRippleGrad(vec2 p, float t) {
+vec2 streamRainRippleGrad(vec2 p, float t, float rainInt, float dist) {
   vec2 g = vec2(0.0);
-  for (int layer = 0; layer < 2; layer++) {
-    float scale = layer == 0 ? 1.85 : 2.75;
+  float heavyRain = smoothstep(0.55, 0.98, rainInt);
+  for (int layer = 0; layer < 3; layer++) {
+    float scale = layer == 0 ? 1.45 : layer == 1 ? 2.45 : 3.85;
+    float rate = layer == 0 ? 0.65 : layer == 1 ? 0.88 : 1.15;
+    float prob = layer == 2 ? smoothstep(0.35, 0.95, rainInt) : mix(0.45, 1.0, rainInt);
     vec2 uv = p * scale + float(layer) * 19.7;
     vec2 cell = floor(uv);
     vec2 f = fract(uv) - 0.5;
     float rnd = hash21(cell + float(layer) * 37.0);
-    float age = fract(t * (0.80 + rnd * 0.45) + rnd);
-    vec2 center = (vec2(hash21(cell + 13.1), hash21(cell + 71.7)) - 0.5) * 0.52;
-    vec2 d = f - center;
-    float r = length(d);
-    float ringR = age * 0.42;
-    float distRing = r - ringR;
-    float env = exp(-distRing * distRing * 165.0) * (1.0 - age) * smoothstep(0.0, 0.08, age);
-    float wave = cos(distRing * 42.0) * env;
-    g += (d / max(r, 0.001)) * wave;
+    if (rnd < prob) {
+      float age = fract(t * (rate + rnd * 0.35) + rnd * 3.17);
+      vec2 center = (vec2(hash21(cell + 13.1), hash21(cell + 71.7)) - 0.5) * 0.42;
+      vec2 d = f - center;
+      float r = length(d);
+      float cellFade = 1.0 - smoothstep(0.30, 0.48, length(f));
+      float ringR = 0.015 + age * 0.36;
+      float behind = ringR - r;
+      float amp = smoothstep(-0.032, 0.008, behind)
+        * exp(-max(behind, 0.0) * 7.8)
+        * smoothstep(0.0, 0.045, age)
+        * (1.0 - age)
+        * (1.0 - age * 0.30)
+        * cellFade;
+      float wave = sin(behind * 58.0) * amp;
+      float weight = layer == 0 ? 1.0 : layer == 1 ? 0.9 : 0.72 * prob;
+      g += (d / max(r, 0.002)) * (wave * weight);
+    }
+  }
+  if (heavyRain > 0.01) {
+    float chopFade = 1.0 - smoothstep(14.0, 38.0, dist);
+    float c1 = vnoise(p * 8.2 + vec2(t * 2.1, -t * 1.5)) - 0.5;
+    float c2 = vnoise(p * 14.0 + vec2(-t * 2.7, t * 2.2)) - 0.5;
+    g += vec2(c1, c2) * (heavyRain * chopFade * 0.24);
   }
   return g;
 }
@@ -232,7 +249,8 @@ void main() {
   if (uRainIntensity > 0.02 && vFogDepth < 38.0) {
     if (!shelterContains(vWorldPos, 0.0, true)) {
       float rainFade = (1.0 - smoothstep(14.0, 38.0, vFogDepth)) * uRainIntensity * shoreSoft;
-      grad += streamRainRippleGrad(vWorldPos.xz, uTime) * (0.095 * rainFade);
+      float calmStreamWeight = 1.0 - clamp(effectiveEnergy * 4.5, 0.0, 0.65);
+      grad += streamRainRippleGrad(vWorldPos.xz, uTime, uRainIntensity, vFogDepth) * (0.11 * rainFade * calmStreamWeight);
     }
   }
 

@@ -117,3 +117,42 @@ test('WaterSplashVfxSystem emits particles, steps without errors, and disposes c
   vfx.dispose();
   assert.equal(vfx.group.parent, null);
 });
+
+test('WaterSplashVfxSystem spawns ambient rain splashes only over unsheltered open water during rain', () => {
+  const scene = new THREE.Scene();
+  const vfx = createWaterSplashVfx({
+    initialTier: 3,
+    isSoftwareGl: false,
+    cascadePoints: [],
+  });
+  scene.add(vfx.group);
+  try {
+    for (let i = 0; i < 10; i++) {
+      vfx.stepRainSplashes(
+        0.05,
+        0,
+        0,
+        0.95,
+        () => ({ hasWater: true, waterY: 0, depth: 0.6, kind: 'lake' }),
+        () => true
+      );
+    }
+    vfx.update(0.016, 0, 0);
+    assert.equal(vfx.activeParticleCount, 0);
+
+    for (let i = 0; i < 10; i++) {
+      vfx.stepRainSplashes(
+        0.05,
+        0,
+        0,
+        0.95,
+        () => ({ hasWater: true, waterY: 0, depth: 0.6, kind: 'lake' }),
+        () => false
+      );
+    }
+    vfx.update(0.016, 0, 0);
+    assert.ok(vfx.activeParticleCount > 0, `expected rain splashes over open water, got ${vfx.activeParticleCount}`);
+  } finally {
+    vfx.dispose();
+  }
+});

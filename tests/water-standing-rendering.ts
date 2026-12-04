@@ -21,7 +21,7 @@ function diffRgb(a: Uint8Array, b: Uint8Array): number {
   return d;
 }
 
-function makeSky(windStrength: number): SkyFrameState {
+function makeSky(windStrength: number, waterSwellStrength = 0): SkyFrameState {
   return {
     timeLabel: '12:00',
     weatherLabel: 'clear',
@@ -34,6 +34,7 @@ function makeSky(windStrength: number): SkyFrameState {
     dayFactor: 1,
     goldenFactor: 0,
     fogDensity: 0.004,
+    waterSwellStrength,
   };
 }
 
@@ -292,6 +293,29 @@ async function verify(): Promise<void> {
     `Expected shelter roof to occlude storm rain ripples on lake, diff=${lakeRainShelterDiff}`
   );
 
+  // Storm rain vs light rain surface difference + delayed lazy swell check
+  const lightRainSky = makeSky(0.45, 0);
+  for (let i = 0; i < 30; i++) lakeBundle.updateEnvironment(5.5 + i * 0.02, lightRainSky, 'rain');
+  const lakeLightRain = renderView(sharedScene, lakeCam);
+  const rainIntensityDiff = diffRgb(lakeLightRain, lakeStormExposed);
+  assert(
+    rainIntensityDiff > 1200,
+    `Expected heavy rain surface to differ clearly from light rain, diff=${rainIntensityDiff}`
+  );
+
+  const calmNoSwell = makeSky(0.18, 0);
+  const calmWithSwell = makeSky(0.18, 1.0);
+  for (let i = 0; i < 30; i++) lakeBundle.updateEnvironment(3.2 + i * 0.02, calmNoSwell, 'clear');
+  reflection.render(renderer, sharedScene, lakeCam, true);
+  const lakeNoSwellView = renderView(sharedScene, lakeCam);
+  for (let i = 0; i < 30; i++) lakeBundle.updateEnvironment(3.2 + i * 0.02, calmWithSwell, 'clear');
+  const lakeSwellView = renderView(sharedScene, lakeCam);
+  const swellDiff = diffRgb(lakeNoSwellView, lakeSwellView);
+  assert(
+    swellDiff > 1500,
+    `Expected waterSwellStrength=1 to produce visible lazy swells on calm water, diff=${swellDiff}`
+  );
+
   // Organic edge feathering check: verify translucent intermediate alpha pixels exist along shore
   const shoreCam = new THREE.PerspectiveCamera(55, 1, 0.1, 120);
   shoreCam.position.set(13.5, 9.5, 0);
@@ -415,7 +439,7 @@ async function verify(): Promise<void> {
   sharedScene.background = new THREE.Color(0x1e2c22);
 
   lines.push(
-    `freshwater-lake: reflDiff=${lakeReflDiff} wakeDiff=${lakeWakeDiff} rainShelterDiff=${lakeRainShelterDiff} shoreBlendPx=${translucentShoreCount} maxNightStormRgb=${maxNightChannel} maxNightClearBankRgb=${maxNightClearBank} maxNightRainBankRgb=${maxNightRainBank}`
+    `freshwater-lake: reflDiff=${lakeReflDiff} wakeDiff=${lakeWakeDiff} rainShelterDiff=${lakeRainShelterDiff} rainIntensityDiff=${rainIntensityDiff} swellDiff=${swellDiff} shoreBlendPx=${translucentShoreCount} maxNightStormRgb=${maxNightChannel} maxNightClearBankRgb=${maxNightClearBank} maxNightRainBankRgb=${maxNightRainBank}`
   );
 
   lakeLandmark.geometry.dispose();

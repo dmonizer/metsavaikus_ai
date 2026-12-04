@@ -113,6 +113,7 @@ export function createStandingWaterMaterial(
       uWindStrength: { value: 0.45 },
       uWindDir: { value: new THREE.Vector2(0.84, 0.54).normalize() },
       uRainIntensity: { value: 0.0 },
+      uSwellStrength: { value: 0.0 },
       uReflectionMap: { value: options.reflectionTexture },
       uReflectionTexelSize: { value: new THREE.Vector2(1 / 1024, 1 / 512) },
       uDepthMap: { value: options.depthTexture },
@@ -175,6 +176,7 @@ export function createStandingWaterMaterial(
 
       if (skyState) {
         material.uniforms.uWindStrength.value = skyState.windStrength;
+        material.uniforms.uSwellStrength.value = skyState.waterSwellStrength ?? 0;
         material.uniforms.uSunDir.value.copy(skyState.sunDir);
         material.uniforms.uSunColor.value.copy(skyState.sunColor);
         material.uniforms.uSkyTop.value.copy(skyState.skyTopColor);

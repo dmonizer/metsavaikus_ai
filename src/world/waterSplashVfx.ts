@@ -18,7 +18,11 @@ import {
 } from 'three.quarks';
 import type { QualityTier } from '../game/qualityGovernor';
 import { getActiveBlueprint } from './terrainMath';
-import type { WaterBodyKind, WaterDisturbanceEvent } from './waterInteraction';
+import type {
+  WaterBodyKind,
+  WaterDisturbanceEvent,
+  WaterSurfaceSample,
+} from './waterInteraction';
 
 export interface SplashBurstParams {
   dropletCount: number;
@@ -302,13 +306,20 @@ export class WaterSplashVfxSystem {
   private readonly dropletMaterial: THREE.MeshBasicMaterial;
   private readonly mistMaterial: THREE.MeshBasicMaterial;
   private readonly dropletPool: PooledSplashSlot[] = [];
+  private readonly rainDropletPool: PooledSplashSlot[] = [];
   private readonly mistPool: PooledSplashSlot[] = [];
+  private readonly rainMistPool: PooledSplashSlot[] = [];
   private readonly cascadeSlot: PooledSplashSlot;
   private readonly cascadePoints: readonly CascadePoint[];
 
   private dropletCursor = 0;
+  private rainDropletCursor = 0;
   private mistCursor = 0;
+  private rainMistCursor = 0;
   private cascadeAccum = 0;
+  private rainSplashAccum = 0;
+  private rainMistAccum = 0;
+  private rainRngState = 0x6c8e9cf5;
   private budgetScale: number;
   private disposed = false;
   private lastLighting: SplashLightingInput = {
@@ -347,10 +358,21 @@ export class WaterSplashVfxSystem {
     for (let i = 0; i < 12; i++) {
       this.dropletPool.push(this.createBurstSlot(this.dropletMaterial, -9.8, false));
     }
+    for (let i = 0; i < 24; i++) {
+      this.rainDropletPool.push(this.createBurstSlot(this.dropletMaterial, -9.8, false));
+    }
     for (let i = 0; i < 8; i++) {
       this.mistPool.push(this.createBurstSlot(this.mistMaterial, -1.6, true));
     }
+    for (let i = 0; i < 8; i++) {
+      this.rainMistPool.push(this.createBurstSlot(this.mistMaterial, -0.35, true));
+    }
     this.cascadeSlot = this.createBurstSlot(this.mistMaterial, -0.45, true);
+  }
+
+  private nextRainRand(): number {
+    this.rainRngState = (Math.imul(this.rainRngState, 1664525) + 1013904223) >>> 0;
+    return this.rainRngState / 0x100000000;
   }
 
   private createBurstSlot(
@@ -438,8 +460,14 @@ export class WaterSplashVfxSystem {
     for (let i = 0; i < this.dropletPool.length; i++) {
       total += this.dropletPool[i].system.particleNum;
     }
+    for (let i = 0; i < this.rainDropletPool.length; i++) {
+      total += this.rainDropletPool[i].system.particleNum;
+    }
     for (let i = 0; i < this.mistPool.length; i++) {
       total += this.mistPool[i].system.particleNum;
+    }
+    for (let i = 0; i < this.rainMistPool.length; i++) {
+      total += this.rainMistPool[i].system.particleNum;
     }
     return total;
   }
@@ -460,8 +488,14 @@ export class WaterSplashVfxSystem {
     const tint = computeSplashTint(this.lastLighting, event.waterKind);
 
     if (params.dropletCount > 0) {
-      const slot = this.dropletPool[this.dropletCursor];
-      this.dropletCursor = (this.dropletCursor + 1) % this.dropletPool.length;
+      let slot: PooledSplashSlot;
+      if (event.kind === 'storm_drip') {
+        slot = this.rainDropletPool[this.rainDropletCursor];
+        this.rainDropletCursor = (this.rainDropletCursor + 1) % this.rainDropletPool.length;
+      } else {
+        slot = this.dropletPool[this.dropletCursor];
+        this.dropletCursor = (this.dropletCursor + 1) % this.dropletPool.length;
+      }
       slot.shape.radius = params.spreadRadius;
       slot.shape.angle = params.coneAngle;
       slot.burstCount.value = params.dropletCount;
@@ -496,6 +530,91 @@ export class WaterSplashVfxSystem {
     }
 
     return true;
+  }
+
+  stepRainSplashes(
+    dt: number,
+    cameraX: number,
+    cameraZ: number,
+    rainIntensity: number,
+    sampleWater: (x: number, z: number) => WaterSurfaceSample,
+    isSheltered: (x: number, y: number, z: number) => boolean
+  ): void {
+    if (this.disposed || this.budgetScale <= 0.001 || rainIntensity <= 0.25) {
+      this.rainSplashAccum = 0;
+      this.rainMistAccum = 0;
+      return;
+    }
+
+    const safeDt = clamp(dt, 0, 0.08);
+    if (safeDt <= 0) return;
+
+    const heavyRain = clamp((rainIntensity - 0.52) / 0.48, 0, 1);
+    const rate = (10 + heavyRain * 56) * Math.min(1.25, this.budgetScale);
+    this.rainSplashAccum = Math.min(6, this.rainSplashAccum + safeDt * rate);
+
+    let spawned = 0;
+    while (this.rainSplashAccum >= 1 && spawned < 6) {
+      this.rainSplashAccum -= 1;
+      const angle = this.nextRainRand() * Math.PI * 2;
+      const dist = 0.8 + Math.pow(this.nextRainRand(), 0.75) * 9.5;
+      const x = cameraX + Math.cos(angle) * dist;
+      const z = cameraZ + Math.sin(angle) * dist;
+
+      const water = sampleWater(x, z);
+      if (!water.hasWater || water.depth <= 0.02 || water.kind === 'none') continue;
+      if (isSheltered(x, water.waterY, z)) continue;
+
+      const tint = computeSplashTint(this.lastLighting, water.kind);
+      const slot = this.rainDropletPool[this.rainDropletCursor];
+      this.rainDropletCursor = (this.rainDropletCursor + 1) % this.rainDropletPool.length;
+      slot.shape.radius = 0.045;
+      slot.shape.angle = 0.4;
+      slot.burstCount.value = Math.max(2, Math.round((3 + heavyRain * 5) * Math.min(1, this.budgetScale)));
+      slot.startSpeed.a = 0.75 + heavyRain * 0.65;
+      slot.startSpeed.b = 1.35 + heavyRain * 1.15;
+      slot.startSize.a = 0.022;
+      slot.startSize.b = 0.042 + heavyRain * 0.02;
+      slot.startLife.a = 0.14;
+      slot.startLife.b = 0.26;
+      slot.startColor.color.set(tint.r, tint.g, tint.b, Math.min(0.95, tint.alpha * 1.12));
+      slot.system.emitter.position.set(x, water.waterY + 0.015, z);
+      slot.system.emitter.updateMatrixWorld(true);
+      slot.system.restart();
+      spawned++;
+    }
+
+    if (heavyRain > 0.25) {
+      this.rainMistAccum = Math.min(2, this.rainMistAccum + safeDt * (4.5 * heavyRain * Math.min(1, this.budgetScale)));
+      if (this.rainMistAccum >= 1) {
+        this.rainMistAccum -= 1;
+        const angle = this.nextRainRand() * Math.PI * 2;
+        const dist = 1.5 + Math.sqrt(this.nextRainRand()) * 14.0;
+        const x = cameraX + Math.cos(angle) * dist;
+        const z = cameraZ + Math.sin(angle) * dist;
+        const water = sampleWater(x, z);
+        if (water.hasWater && water.depth > 0.02 && water.kind !== 'none' && !isSheltered(x, water.waterY, z)) {
+          const tint = computeSplashTint(this.lastLighting, water.kind);
+          const slot = this.rainMistPool[this.rainMistCursor];
+          this.rainMistCursor = (this.rainMistCursor + 1) % this.rainMistPool.length;
+          slot.shape.radius = 0.35;
+          slot.shape.angle = 1.1;
+          slot.burstCount.value = 1;
+          slot.startSpeed.a = 0.06;
+          slot.startSpeed.b = 0.2;
+          slot.startSize.a = 0.28;
+          slot.startSize.b = 0.56;
+          slot.startLife.a = 0.55;
+          slot.startLife.b = 0.95;
+          slot.startColor.color.set(tint.r, tint.g, tint.b, tint.alpha * 0.16 * heavyRain);
+          slot.system.emitter.position.set(x, water.waterY + 0.05, z);
+          slot.system.emitter.updateMatrixWorld(true);
+          slot.system.restart();
+        }
+      }
+    } else {
+      this.rainMistAccum = 0;
+    }
   }
 
   update(dt: number, cameraX: number, cameraZ: number): void {
@@ -546,7 +665,13 @@ export class WaterSplashVfxSystem {
     if (this.disposed) return;
     this.disposed = true;
 
-    const allSlots = [...this.dropletPool, ...this.mistPool, this.cascadeSlot];
+    const allSlots = [
+      ...this.dropletPool,
+      ...this.rainDropletPool,
+      ...this.mistPool,
+      ...this.rainMistPool,
+      this.cascadeSlot,
+    ];
     for (let i = 0; i < allSlots.length; i++) {
       const slot = allSlots[i];
       this.batchRenderer.deleteSystem(slot.system);

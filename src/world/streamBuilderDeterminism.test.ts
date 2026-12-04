@@ -105,7 +105,7 @@ function digestStreamSystem(seed: number): StreamSystemDigest {
 
 test('stream water and caustic GLSL stay locked to the current shader sources', () => {
   assert.equal(sha256(STREAM_VERTEX), '7e898d38d579f663274cb5ce8b458332fe7fae70197a6bd9d961f12e680794be');
-  assert.equal(sha256(STREAM_FRAGMENT), '79926482a54d8ac3614c1fedf9c604f12392cca93b019cae45bbb17d4f3642cd');
+  assert.equal(sha256(STREAM_FRAGMENT), '32f76b451f898f35478f1b240e9512ae14efa1292031fd480136fd11786fa69c');
 
   const bed = patchedBedShaders();
   assert.equal(sha256(bed.vertex), '0b73b1bb647e85ce893a586a8d995ce19e39472a78e855f0377d823000e11d8f');
