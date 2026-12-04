@@ -109,7 +109,7 @@ vec3 vnoiseGrad(vec2 p) {
   return vec3(val, grad);
 }
 
-vec4 rainSurfaceEffects(vec2 p, float t, float rainInt, float dist, float viewElev) {
+vec4 rainSurfaceEffects(vec2 p, vec2 wd, float t, float rainInt, float dist, float viewElev) {
   vec2 g = vec2(0.0);
   float splash = 0.0;
   float ringCrest = 0.0;
@@ -148,6 +148,36 @@ vec4 rainSurfaceEffects(vec2 p, float t, float rainInt, float dist, float viewEl
       g += (d / max(r, 0.002)) * (wave * weight * distFade);
       ringCrest += wave * weight * distFade;
 
+      // Short-lived pointy splash wave spikes at fresh heavy-rain impact centers
+      if (heavyRain > 0.05 && layer >= 1) {
+        float spikeLife = smoothstep(0.0, 0.03, age) * (1.0 - smoothstep(0.03, 0.20, age));
+        float spikeR = 0.085;
+        if (r < spikeR && spikeLife > 0.001) {
+          float q = 1.0 - r / spikeR;
+          float coneSlope = 2.6 * q * q;
+          g -= (d / max(r, 0.002)) * (coneSlope * spikeLife * heavyRain * distFade * 0.95);
+          ringCrest += q * q * spikeLife * heavyRain * distFade * 1.45;
+        }
+      }
+
+      // Short-lived floating rain bubbles (surface dome + bright meniscus rim)
+      if (heavyRain > 0.08 && layer >= 2 && dist < 20.0) {
+        float bubbleChance = hash21(cell + 109.3 + float(layer) * 19.0);
+        if (bubbleChance > 0.54 && age > 0.05 && age < 0.62) {
+          float bFade = smoothstep(0.05, 0.12, age) * (1.0 - smoothstep(0.44, 0.62, age));
+          float bR = mix(0.030, 0.042, bubbleChance);
+          vec2 bOffset = vec2(hash21(cell + 5.1) - 0.5, hash21(cell + 83.4) - 0.5) * 0.06;
+          vec2 bd = d - bOffset;
+          float br = length(bd);
+          if (br < bR * 1.4) {
+            float rim = exp(-pow((br - bR) / (bR * 0.28), 2.0));
+            float dome = smoothstep(bR, 0.0, br);
+            g += (bd / max(br, 0.001)) * (dome * 0.85 * bFade * heavyRain * distFade);
+            splash += (rim * 0.85 + dome * 0.25) * bFade * heavyRain * distFade * 0.9;
+          }
+        }
+      }
+
       float impactAge = 1.0 - smoothstep(0.0, 0.13, age);
       float crownRing = exp(-pow((r - age * 0.24) / 0.024, 2.0));
       float centerDot = exp(-(r * r) / 0.00075);
@@ -156,15 +186,38 @@ vec4 rainSurfaceEffects(vec2 p, float t, float rainInt, float dist, float viewEl
     }
   }
 
+  // Turbulent boiling heavy-rain noise & cusped pointy wavelets (advects only along wd, never parallel to ripples)
   if (heavyRain > 0.01) {
-    float chopFineFade = (1.0 - smoothstep(4.0, 14.0, dist)) * smoothstep(0.14, 0.34, viewElev);
-    float chopMedFade = (1.0 - smoothstep(7.0, 22.0, dist)) * smoothstep(0.09, 0.25, viewElev);
+    float chopMicroFade = (1.0 - smoothstep(3.0, 11.0, dist)) * smoothstep(0.16, 0.38, viewElev);
+    float chopFineFade = (1.0 - smoothstep(5.0, 16.0, dist)) * smoothstep(0.12, 0.30, viewElev);
+    float chopMedFade = (1.0 - smoothstep(8.0, 24.0, dist)) * smoothstep(0.08, 0.22, viewElev);
     float chopCoarseFade = (1.0 - smoothstep(12.0, 36.0, dist)) * smoothstep(0.06, 0.18, viewElev);
-    vec3 c1 = vnoiseGrad(p * 6.8 + vec2(t * 2.2, -t * 1.6));
-    vec3 c2 = vnoiseGrad(p * 14.5 + vec2(-t * 3.1, t * 2.4));
-    vec3 c3 = vnoiseGrad(p * 3.4 + vec2(-t * 1.1, -t * 1.3));
-    g += (c1.yz * 0.38 * chopMedFade + c2.yz * 0.34 * chopFineFade + c3.yz * 0.38 * chopCoarseFade) * heavyRain;
-    ringCrest += ((c1.x - 0.5) * 0.32 * chopMedFade + (c3.x - 0.5) * 0.25 * chopCoarseFade) * heavyRain;
+
+    float boilA = fract(t * 1.35);
+    float boilB = fract(t * 1.35 + 0.5);
+    float boilMix = abs(2.0 * boilA - 1.0);
+    vec2 driftA = -wd * (boilA * 0.28);
+    vec2 driftB = -wd * (boilB * 0.28) + vec2(13.7, -9.4);
+
+    vec3 c1 = mix(vnoiseGrad((p + driftA) * 6.8), vnoiseGrad((p + driftB) * 6.8), boilMix);
+    vec3 c2 = mix(vnoiseGrad((p + driftA) * 14.5), vnoiseGrad((p + driftB) * 14.5), boilMix);
+    vec3 c3 = mix(vnoiseGrad((p + driftA) * 3.6), vnoiseGrad((p + driftB) * 3.6), boilMix);
+    vec3 c4 = vnoiseGrad((p - wd * (t * 0.18)) * 22.5 + vec2(c1.x * 0.4, c3.x * 0.4));
+
+    // Trochoidal-style sharpening turns rounded noise into small pointy choppy wavelets
+    float cusp1 = 0.65 + 1.55 * smoothstep(0.35, 0.92, c1.x);
+    float cusp2 = 0.65 + 1.45 * smoothstep(0.35, 0.92, c2.x);
+    g += (
+      c1.yz * (0.48 * cusp1 * chopMedFade) +
+      c2.yz * (0.46 * cusp2 * chopFineFade) +
+      c3.yz * (0.42 * chopCoarseFade) +
+      c4.yz * (0.34 * chopMicroFade)
+    ) * heavyRain;
+    ringCrest += (
+      (c1.x - 0.5) * 0.45 * cusp1 * chopMedFade +
+      (c2.x - 0.5) * 0.35 * chopFineFade +
+      (c3.x - 0.5) * 0.30 * chopCoarseFade
+    ) * heavyRain;
   }
 
   if (heavyRain > 0.05 && dist < 55.0 && viewElev > 0.045) {
@@ -256,15 +309,16 @@ void main() {
 
     float windRippleEnv = clamp(windNorm, 0.0, 1.25) * mix(1.0, 0.35, lightRainCalm) * shoreCalm * uWindWaveScale;
     if (windRippleEnv > 0.002) {
-      float gustPatch = mix(0.45, 1.18, vnoise(vec2(along * 0.18 - t * 0.24, across * 0.14)));
-      float wSpd = mix(0.65, 1.75, clamp(windNorm, 0.0, 1.0));
+      float rainSpeedCap = mix(1.0, 0.55, clamp(uRainIntensity, 0.0, 1.0));
+      float wSpd = mix(0.45, 0.88, clamp(windNorm, 0.0, 1.0)) * rainSpeedCap;
+      float gustPatch = mix(0.45, 1.18, vnoise(vec2(along * 0.18 - t * (0.14 * wSpd), across * 0.14)));
 
       float fineFade = (1.0 - smoothstep(10.0, 32.0, dist)) * smoothstep(0.06, 0.20, viewDir.y);
       float medFade = (1.0 - smoothstep(20.0, 56.0, dist)) * smoothstep(0.04, 0.15, viewDir.y);
 
-      float warp1 = sin(along * 1.45 - t * 0.8 + across * 0.9) * 0.28;
-      vec3 wrMed = vnoiseGrad(vec2(along * 5.2 - t * (1.25 * wSpd) + warp1, across * 1.15));
-      vec3 wrFine = vnoiseGrad(vec2(along * 12.8 - t * (1.95 * wSpd) + wrMed.x * 0.45, across * 2.45));
+      float warp1 = sin(along * 1.35 - t * (0.45 * wSpd)) * 0.20 + sin(across * 1.05) * 0.18;
+      vec3 wrMed = vnoiseGrad(vec2(along * 5.2 - t * (0.62 * wSpd) + warp1, across * 1.15));
+      vec3 wrFine = vnoiseGrad(vec2(along * 12.8 - t * (1.05 * wSpd) + wrMed.x * 0.40, across * 2.45));
 
       vec2 medGrad = wd * wrMed.y * 5.2 + wdPerp * wrMed.z * 1.15;
       vec2 fineGrad = wd * wrFine.y * 12.8 + wdPerp * wrFine.z * 2.45;
@@ -280,12 +334,12 @@ void main() {
       vec2 d2 = normalize(wd - wdPerp * 0.21);
       vec2 d3 = normalize(wd + wdPerp * 0.36);
 
-      float spd = mix(0.42, 0.95, clamp(windNorm, 0.0, 1.0));
+      float spd = mix(0.24, 0.46, clamp(windNorm, 0.0, 1.0)) * mix(1.0, 0.72, clamp(uRainIntensity, 0.0, 1.0));
       float ph1 = dot(p, d1) * 1.05 - t * (1.05 * spd);
       float ph2 = dot(p, d2) * 1.65 - t * (1.35 * spd);
       float ph3 = dot(p, d3) * 2.45 - t * (1.68 * spd);
 
-      float crestMod = vnoise(p * 0.34 - wd * (t * 0.28 * spd));
+      float crestMod = vnoise(p * 0.34 - wd * (t * 0.20 * spd));
       float swellCrest = clamp(
         (sin(ph1) * 0.52 + sin(ph2) * 0.32 + sin(ph3) * 0.16) * 0.5 + 0.5,
         0.0,
@@ -320,7 +374,7 @@ void main() {
   float rainCrest = 0.0;
   if (uRainIntensity > 0.02 && dist < 120.0) {
     if (!shelterContains(vWorldPos, 0.0, true)) {
-      vec4 rainFx = rainSurfaceEffects(p, t, uRainIntensity, dist, viewDir.y);
+      vec4 rainFx = rainSurfaceEffects(p, wd, t, uRainIntensity, dist, viewDir.y);
       float rainScale = uRainIntensity * uRainRippleScale;
       grad += rainFx.xy * (0.165 * rainScale);
       rainSplash = rainFx.z * rainScale;
