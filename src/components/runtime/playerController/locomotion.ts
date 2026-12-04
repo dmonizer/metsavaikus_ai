@@ -21,6 +21,7 @@ const _fwd = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _move = new THREE.Vector3();
 const UPHILL_SAMPLE_DISTANCE_M = 1;
+const PLAYER_PACE_MULTIPLIER = 1.25;
 
 export interface PlayerLocomotionOptions {
   noClip: boolean;
@@ -216,7 +217,8 @@ export function stepPlayerLocomotion(
 
   const prevX = controller.pos.x;
   const prevZ = controller.pos.z;
-  controller.pos.addScaledVector(_move, (replayInput?.speedMps ?? speedMps * opts.moveSpeedMult) * dt);
+  const movementSpeedMps = replayInput?.speedMps ?? speedMps * PLAYER_PACE_MULTIPLIER * opts.moveSpeedMult;
+  controller.pos.addScaledVector(_move, movementSpeedMps * dt);
   controller.resolvePlayerCollisions(controller.pos);
 
   const frameMovedM = Math.hypot(controller.pos.x - prevX, controller.pos.z - prevZ);
