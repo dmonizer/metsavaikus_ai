@@ -21,7 +21,7 @@ const _fwd = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _move = new THREE.Vector3();
 const UPHILL_SAMPLE_DISTANCE_M = 1;
-const PLAYER_PACE_MULTIPLIER = 1.25;
+const PLAYER_PACE_MULTIPLIER = 1.5625;
 
 export interface PlayerLocomotionOptions {
   noClip: boolean;
