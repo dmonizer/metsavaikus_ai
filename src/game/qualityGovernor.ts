@@ -83,6 +83,8 @@ interface DipSample {
   isDip: boolean;
 }
 
+const AUTO_QUALITY_TARGET_FPS = 30;
+
 function isPlausibleFrameTime(rawDtMs: number): boolean {
   return Number.isFinite(rawDtMs) && rawDtMs > 0 && rawDtMs <= 250;
 }
@@ -142,20 +144,20 @@ export class AdaptiveQualityGovernor {
     this.upgradeHoldBaseMs = options.upgradeHoldBaseMs ?? 2200;
     this.upgradeHoldUpperMs = options.upgradeHoldUpperMs ?? 3200;
     this.probationWindowMs = options.probationWindowMs ?? 5000;
-    this.probationRollbackFps = options.probationRollbackFps ?? 48;
+    this.probationRollbackFps = options.probationRollbackFps ?? AUTO_QUALITY_TARGET_FPS - 3;
     this.lockoutMs = options.lockoutMs ?? 45_000;
-    this.constantLowFps = options.constantLowFps ?? 38;
+    this.constantLowFps = options.constantLowFps ?? AUTO_QUALITY_TARGET_FPS - 2;
     this.constantLowHoldMs = options.constantLowHoldMs ?? 1800;
-    this.severeLowFps = options.severeLowFps ?? 26;
+    this.severeLowFps = options.severeLowFps ?? AUTO_QUALITY_TARGET_FPS - 10;
     this.severeLowHoldMs = options.severeLowHoldMs ?? 800;
-    this.oftenDipFps = options.oftenDipFps ?? 40;
+    this.oftenDipFps = options.oftenDipFps ?? AUTO_QUALITY_TARGET_FPS - 4;
     this.dipWindowMs = options.dipWindowMs ?? 10_000;
     this.oftenMinSamples = options.oftenMinSamples ?? 12;
     this.oftenMinDips = options.oftenMinDips ?? 4;
     this.oftenDipRatio = options.oftenDipRatio ?? 0.28;
-    this.upgradeMinFpsEma = options.upgradeMinFpsEma ?? 57;
-    this.upgradeMinFpsInstant = options.upgradeMinFpsInstant ?? 51;
-    this.upgradeMaxCpuMs = options.upgradeMaxCpuMs ?? 15.0;
+    this.upgradeMinFpsEma = options.upgradeMinFpsEma ?? AUTO_QUALITY_TARGET_FPS - 1;
+    this.upgradeMinFpsInstant = options.upgradeMinFpsInstant ?? AUTO_QUALITY_TARGET_FPS - 3;
+    this.upgradeMaxCpuMs = options.upgradeMaxCpuMs ?? (1000 / AUTO_QUALITY_TARGET_FPS) * 0.9;
     this.downgradeSettleMs = options.downgradeSettleMs ?? 2200;
     this.downgradeToUpgradeCooldownMs = options.downgradeToUpgradeCooldownMs ?? 20_000;
     this.sampleIntervalMs = options.sampleIntervalMs ?? 220;

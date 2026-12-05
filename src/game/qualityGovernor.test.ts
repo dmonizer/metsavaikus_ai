@@ -40,7 +40,7 @@ test('quality profiles scale render distance, LOD rings, foliage radius, and sha
   assert.equal(getQualityProfile(4).maxRenderDist, 264);
 });
 
-test('AdaptiveQualityGovernor promotes balanced -> high -> ultra on sustained 60 FPS with GPU/CPU headroom', () => {
+test('AdaptiveQualityGovernor promotes balanced -> high -> ultra on sustained 30 FPS with CPU headroom', () => {
   const gov = new AdaptiveQualityGovernor({
     hardware: { isSoftwareGl: false, isLowPowerGpu: false },
   });
@@ -50,15 +50,15 @@ test('AdaptiveQualityGovernor promotes balanced -> high -> ultra on sustained 60
   let upgradedToHigh = false;
   let upgradedToUltra = false;
 
-  // Step 250ms ticks at constant 60 FPS and 5.2ms CPU frame time
-  for (let i = 0; i < 65; i++) {
-    nowMs += 250;
+  const rawDtMs = 1000 / 30;
+  for (let i = 0; i < 480; i++) {
+    nowMs += rawDtMs;
     const res = gov.observe({
       nowMs,
-      rawDtMs: 250,
-      fpsEma: 60,
-      fpsInstant: 60,
-      frameCpuMs: 5.2,
+      rawDtMs,
+      fpsEma: 30,
+      fpsInstant: 30,
+      frameCpuMs: 24,
       isPlaying: true,
     });
     if (res?.toTier === 3) {
@@ -80,12 +80,12 @@ test('AdaptiveQualityGovernor promotes balanced -> high -> ultra on sustained 60
   assert.ok(gov.getProfile().understoryDist >= 150);
 });
 
-test('AdaptiveQualityGovernor degrades when FPS drops below 35-40 constantly', () => {
+test('AdaptiveQualityGovernor holds quality near 30 FPS and degrades when FPS stays below 28', () => {
   const gov = new AdaptiveQualityGovernor({
     hardware: { isSoftwareGl: false, isLowPowerGpu: false },
   });
   gov.setMode(4);
-  gov.setMode('auto'); // resets to 2, let's drive it to 3 first cleanly
+  gov.setMode('auto');
 
   let nowMs = 0;
   for (let i = 0; i < 16; i++) {
@@ -93,37 +93,36 @@ test('AdaptiveQualityGovernor degrades when FPS drops below 35-40 constantly', (
     gov.observe({
       nowMs,
       rawDtMs: 250,
-      fpsEma: 60,
-      fpsInstant: 60,
-      frameCpuMs: 4.5,
+      fpsEma: 30,
+      fpsInstant: 30,
+      frameCpuMs: 24,
       isPlaying: true,
     });
   }
   assert.equal(gov.getTier(), 3);
 
-  // Advance past probation window (5s) at stable FPS first (keep slight CPU margin < upgrade hold or stay just under 57 FPS)
   for (let i = 0; i < 22; i++) {
     nowMs += 250;
-    gov.observe({
+    const transition = gov.observe({
       nowMs,
       rawDtMs: 250,
-      fpsEma: 55,
-      fpsInstant: 55,
-      frameCpuMs: 6.0,
+      fpsEma: 28.5,
+      fpsInstant: 28.5,
+      frameCpuMs: 24,
       isPlaying: true,
     });
+    assert.equal(transition, null);
   }
 
-  // Now simulate constant 36 FPS (< 38 FPS threshold)
   let downgraded = null;
   for (let i = 0; i < 12; i++) {
     nowMs += 250;
     const tr = gov.observe({
       nowMs,
       rawDtMs: 250,
-      fpsEma: 36,
-      fpsInstant: 35,
-      frameCpuMs: 14,
+      fpsEma: 27,
+      fpsInstant: 27,
+      frameCpuMs: 26,
       isPlaying: true,
     });
     if (tr) downgraded = tr;
@@ -136,25 +135,23 @@ test('AdaptiveQualityGovernor degrades when FPS drops below 35-40 constantly', (
   assert.equal(gov.getTier(), 2);
 });
 
-test('AdaptiveQualityGovernor degrades when FPS dips below 40 often even if EMA stays above 40', () => {
+test('AdaptiveQualityGovernor degrades on frequent dips below 26 FPS even when the average stays at 30', () => {
   const gov = new AdaptiveQualityGovernor({
     hardware: { isSoftwareGl: false, isLowPowerGpu: false },
   });
 
   let nowMs = 0;
-  // Warmup at 60 FPS
   for (let i = 0; i < 12; i++) {
     nowMs += 250;
     gov.observe({
       nowMs,
       rawDtMs: 250,
-      fpsEma: 60,
-      fpsInstant: 60,
+      fpsEma: 30,
+      fpsInstant: 30,
       isPlaying: true,
     });
   }
 
-  // Alternating stuttering frames: EMA sits around 45 FPS, but >35% of samples dip to 34-37 FPS
   let downgraded = null;
   for (let i = 0; i < 20; i++) {
     nowMs += 250;
@@ -162,8 +159,8 @@ test('AdaptiveQualityGovernor degrades when FPS dips below 40 often even if EMA 
     const tr = gov.observe({
       nowMs,
       rawDtMs: 250,
-      fpsEma: 44,
-      fpsInstant: dip ? 36 : 56,
+      fpsEma: 30,
+      fpsInstant: dip ? 24 : 36,
       isPlaying: true,
     });
     if (tr) {
@@ -184,28 +181,26 @@ test('Probation rollback reverts over-ambitious upgrade and prevents ping-pong o
   });
 
   let nowMs = 0;
-  // Climb 2 -> 3 at 60 FPS
   for (let i = 0; i < 16; i++) {
     nowMs += 250;
     gov.observe({
       nowMs,
       rawDtMs: 250,
-      fpsEma: 60,
-      fpsInstant: 60,
-      frameCpuMs: 5,
+      fpsEma: 30,
+      fpsInstant: 30,
+      frameCpuMs: 24,
       isPlaying: true,
     });
   }
   assert.equal(gov.getTier(), 3);
 
-  // Immediately after stepping up to Tier 3, FPS drops to 42 (< 48 probation rollback)
   nowMs += 250;
   const rollback = gov.observe({
     nowMs,
     rawDtMs: 250,
-    fpsEma: 42,
-    fpsInstant: 39,
-    frameCpuMs: 11,
+    fpsEma: 26,
+    fpsInstant: 25,
+    frameCpuMs: 26,
     isPlaying: true,
   });
   assert.ok(rollback);
