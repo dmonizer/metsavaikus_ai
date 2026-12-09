@@ -63,9 +63,17 @@ export const handleInteractionPrimaryAction = (host: InteractionActionHost): voi
   }
 
   if (host.hoveredObj.pickupItemId && propsCtx) {
+    const preservedBottle = host.hoveredObj.droppedBottle;
     const pickedId = propsCtx.collectPickupItem(host.hoveredObj);
     if (pickedId) {
-      addItemToInventory(inventory, pickedId, 1);
+      if (preservedBottle) {
+        inventory.bottles.push({
+          ...preservedBottle,
+          uid: `b${inventory.nextBottleUid++}`,
+        });
+      } else {
+        addItemToInventory(inventory, pickedId, 1);
+      }
       host.deps.onFinishInventoryChange(() => {
         const woodCount = inventory.stacks.firewood ?? 0;
         const totalKg = survival.backpackWeightKg.toFixed(2);
@@ -91,7 +99,9 @@ export const handleInteractionPrimaryAction = (host: InteractionActionHost): voi
     return;
   }
 
-  if (host.hoveredObj.carryable) {
+  if (host.hoveredObj.container && host.hoveredObj.onUse) {
+    host.hoveredObj.onUse();
+  } else if (host.hoveredObj.carryable) {
     player.carrying = host.hoveredObj;
     host.deps.onCarryChange(t('hud.carrying', { name: getEntryName(host.hoveredObj) }));
     sound.playImpact(0.35);

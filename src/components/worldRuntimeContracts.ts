@@ -1,4 +1,5 @@
 import type { CampfireRecipe } from '../game/survivalEngine';
+import type { ContainerSnapshot } from '../game/containerState';
 import type React from 'react';
 import type { InteractionPromptData, MushroomSpecies } from '../game/gameLogic';
 import type { ItemId, NavigationMode, PackingSelection } from '../game/itemCatalog';
@@ -81,6 +82,7 @@ export interface WorldCallbacks {
   onSurvivalSnapshot: (snap: WorldSurvivalSnapshot) => void;
   onOpenSleepModal: (spot: SleepSpotInfo) => void;
   onOpenCampfireModal: (campfire: CampfireInfo) => void;
+  onOpenContainerModal?: (container: ContainerSnapshot) => void;
   onToggleBackpack: () => void;
   onToggleFullMap: () => void;
   onCloseModals: () => void;
@@ -124,6 +126,12 @@ export interface WorldActions {
   dropItem: (itemId: ItemId) => void;
   dropBottleByUid: (uid: string) => void;
   dropBallast: () => void;
+  takeFromContainer: (containerId: string, itemId: ItemId, qty?: number) => ContainerSnapshot | null;
+  storeInContainer: (containerId: string, itemId: ItemId, qty?: number) => ContainerSnapshot | null;
+  takeBottleFromContainer: (containerId: string, uid: string) => ContainerSnapshot | null;
+  storeBottleInContainer: (containerId: string, uid: string) => ContainerSnapshot | null;
+  lootAllContainer: (containerId: string) => ContainerSnapshot | null;
+  carryContainer: (containerId: string) => boolean;
   igniteCampfire: (campfireId: string) => CampfireInfo | null;
   bankCampfire: (campfireId: string) => CampfireInfo | null;
   throwFirewoodIntoCampfire: (campfireId: string) => CampfireInfo | null;

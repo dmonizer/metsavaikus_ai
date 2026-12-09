@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildContainerSnapshot } from '../../../game/containerState';
 import { addItemToInventory, removeStackItem } from '../../../game/itemCatalog';
 import { refillPlayerBottle } from '../refillPlayerBottle';
 import { getItemName, t } from '../../../i18n/i18n';
@@ -47,6 +48,15 @@ export function buildWorldInteractionHandlers(
       }
       deps.getCallbacks().onToast(t('prop.lootedCrate', { label, items: names.join(', ') }));
       deps.onFinishInventoryChange();
+    },
+    onOpenContainer: (entry) => {
+      if (!entry.container) return;
+      deps.setUiModalOpen(true);
+      deps.player.resetIdleMotionFlags();
+      if (document.pointerLockElement) document.exitPointerLock?.();
+      deps.onPushSurvivalSnapshot();
+      const label = entry.getName ? entry.getName() : entry.name;
+      deps.getCallbacks().onOpenContainerModal?.(buildContainerSnapshot(entry.container, label));
     },
     onDoorToggle: (info) => {
       deps.soundscape.engine.emitEvent({

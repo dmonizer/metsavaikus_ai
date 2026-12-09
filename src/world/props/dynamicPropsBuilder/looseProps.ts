@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import type { AuthoredModel } from '../authoredModel';
-import { ItemId, ITEM_CATALOG } from '../../../game/itemCatalog';
+import { createPropContainerState } from '../../../game/containerState';
+import { getBottleWeightKg, ItemId, ITEM_CATALOG } from '../../../game/itemCatalog';
 import { getItemName, t } from '../../../i18n/i18n';
 import { ROAD_STYLES } from '../../roadStyles';
 import { extractGeometryVertices } from '../../rigidBodyWorld/shapeFactory';
 import { canPlaceStoneAt, distToRoadDetail, getTerrainHeight } from '../../terrainMath';
 import type { WorldBlueprint } from '../../worldBlueprint/types';
-import type { PropBuildContext } from '../propTypes';
+import { buildWoodenCrateVisual, registerContainerCrate } from '../containerVisuals';
+import type { InteractiveEntry, PropBuildContext, SpawnPickupOptions } from '../propTypes';
 import type { PlacedPropRecord } from './spawnRecords';
 
 const BARREL_HEIGHT = 0.95;
@@ -17,11 +19,17 @@ export interface LooseProps {
   spawnBarrel: (x: number, z: number) => void;
   spawnStone: (x: number, z: number) => void;
   spawnScatteredStones: (bp: WorldBlueprint) => void;
-  spawnCatalogItemPickup: (x: number, z: number, itemId: ItemId) => {
+  spawnCatalogItemPickup: (
+    x: number,
+    z: number,
+    itemId: ItemId,
+    opts?: SpawnPickupOptions
+  ) => {
     x: number;
     y: number;
     z: number;
     itemId: ItemId;
+    entry: InteractiveEntry;
   };
 }
 
@@ -55,38 +63,28 @@ export function createLooseProps(
   });
   ctx.resources.own(crateMat, stonePropMat);
 
+  let outdoorCrateCounter = 0;
+
   function spawnCrate(x: number, z: number, size = 0.72): void {
     const y = getTerrainHeight(x, z) + size / 2;
-    const crateGeo = new THREE.BoxGeometry(size, size, size);
-    ctx.resources.own(crateGeo);
-    const mesh = new THREE.Mesh(crateGeo, crateMat);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = ctx.shadows;
-    mesh.receiveShadow = true;
-    ctx.resources.add(mesh);
-    ctx.registerInteractive(mesh, {
-      name: t('prop.woodenCrate'),
-      desc: t('prop.woodenCrateDesc'),
+    const container = createPropContainerState(
+      `outdoor_crate_${outdoorCrateCounter++}`,
+      t('prop.woodenCrate'),
+      1.8,
+      24
+    );
+    const visual = buildWoodenCrateVisual(ctx, size, size, size, crateMat);
+    visual.group.position.set(x, y, z);
+    ctx.resources.add(visual.group);
+    registerContainerCrate({
+      ctx,
+      visual,
+      container,
+      width: size,
+      height: size,
+      depth: size,
       getName: () => t('prop.woodenCrate'),
       getDesc: () => t('prop.woodenCrateDesc'),
-      carryable: true,
-      kickable: true,
-      breakable: true,
-      isDynamic: true,
-      resting: true,
-      materialType: 'wood',
-      radius: size * 0.55,
-      mass: 1.8,
-      onGroundYOffset: size * 0.5,
-      rigidBodySpec: {
-        shape: { kind: 'cuboid', hx: size * 0.5, hy: size * 0.5, hz: size * 0.5 },
-        restitution: 0.14,
-        friction: 0.82,
-        linearDamping: 0.1,
-        angularDamping: 0.25,
-        groundLinearDamping: 1.8,
-        groundAngularDamping: 3.4,
-      },
     });
   }
 
@@ -183,10 +181,11 @@ export function createLooseProps(
   function spawnCatalogItemPickup(
     x: number,
     z: number,
-    itemId: ItemId
-  ): { x: number; y: number; z: number; itemId: ItemId } {
+    itemId: ItemId,
+    opts?: SpawnPickupOptions
+  ): { x: number; y: number; z: number; itemId: ItemId; entry: InteractiveEntry } {
     const def = ITEM_CATALOG[itemId];
-    const y = getTerrainHeight(x, z) + 0.16;
+    const y = opts?.yOverride ?? getTerrainHeight(x, z) + 0.16;
     const itemGroup = new THREE.Group();
     itemGroup.position.set(x, y, z);
     itemGroup.rotation.y = ctx.rand() * Math.PI * 2;
@@ -228,6 +227,7 @@ export function createLooseProps(
     ctx.resources.add(itemGroup);
     ctx.resources.own(mat, bodyGeo);
 
+    const itemMass = opts?.bottle ? Math.max(0.25, getBottleWeightKg(opts.bottle)) : Math.max(0.3, def.weightKg);
     const entry = ctx.registerInteractive(itemGroup, {
       name: getItemName(itemId),
       desc: def.description,
@@ -239,8 +239,10 @@ export function createLooseProps(
       carryable: false,
       kickable: true,
       isDynamic: true,
+      resting: opts?.resting ?? true,
+      droppedBottle: opts?.bottle ? { ...opts.bottle } : undefined,
       radius: 0.2,
-      mass: Math.max(0.3, def.weightKg),
+      mass: itemMass,
       onGroundYOffset: 0.14,
       rigidBodySpec: {
         shape:
@@ -258,10 +260,13 @@ export function createLooseProps(
         ccdEnabled: true,
       },
     });
-    entry.resting = true;
+    if (opts && (opts.vx !== undefined || opts.vy !== undefined || opts.vz !== undefined)) {
+      entry.vel.set(opts.vx ?? 0, opts.vy ?? 0, opts.vz ?? 0);
+      entry.resting = false;
+    }
     pickupItems.push({ x, z, entry });
     ctx.markLightShadowsDirty();
-    return { x, y, z, itemId };
+    return { x, y, z, itemId, entry };
   }
 
   return {

@@ -1,3 +1,4 @@
+import type * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { BoardwalkZone, CircleCollider, InteractiveEntry } from './props/propTypes';
 import type { ShelterGeometry } from './shelterGeometry';
@@ -84,6 +85,15 @@ export class RigidBodyWorld {
   getBodyForEntry(entry: InteractiveEntry): RAPIER.RigidBody | undefined {
     if (this.disposed) return undefined;
     return this.propBodies.getBodyForEntry(entry);
+  }
+
+  applyImpulseAtPoint(
+    entry: InteractiveEntry,
+    impulse: THREE.Vector3,
+    worldPoint: THREE.Vector3
+  ): boolean {
+    if (this.disposed) return false;
+    return this.propBodies.applyImpulseAtPoint(entry, impulse, worldPoint);
   }
 
   dispose(): void {

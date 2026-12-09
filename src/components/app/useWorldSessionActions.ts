@@ -59,7 +59,7 @@ export function useWorldSessionActions(deps: WorldSessionDeps): WorldSessionActi
     setPhase,
     modals,
   } = deps;
-  const { setBackpackOpen, setFullMapOpen, setActiveSleepSpot, setActiveCampfire } = modals;
+  const { closeAllModals } = modals;
 
   const handleOpenPacking = useCallback(() => {
     if (loadingStage !== null || worldError) return;
@@ -74,10 +74,7 @@ export function useWorldSessionActions(deps: WorldSessionDeps): WorldSessionActi
     setBasket(createEmptyBasket());
     setCarryLabel('');
     setPrompt(null);
-    setBackpackOpen(false);
-    setFullMapOpen(false);
-    setActiveSleepSpot(null);
-    setActiveCampfire(null);
+    closeAllModals();
     document.body.dataset.state = 'playing';
     setPhase('playing');
     if (document.activeElement instanceof HTMLElement) {
@@ -90,10 +87,7 @@ export function useWorldSessionActions(deps: WorldSessionDeps): WorldSessionActi
     setBasket,
     setCarryLabel,
     setPrompt,
-    setBackpackOpen,
-    setFullMapOpen,
-    setActiveSleepSpot,
-    setActiveCampfire,
+    closeAllModals,
     setPhase,
   ]);
 
@@ -107,10 +101,7 @@ export function useWorldSessionActions(deps: WorldSessionDeps): WorldSessionActi
     setBasket(createEmptyBasket());
     setCarryLabel('');
     setPrompt(null);
-    setBackpackOpen(false);
-    setFullMapOpen(false);
-    setActiveSleepSpot(null);
-    setActiveCampfire(null);
+    closeAllModals();
     document.body.dataset.state = 'playing';
     setPhase('playing');
     actionsRef.current?.restartWorld(packingSelection);
@@ -120,10 +111,7 @@ export function useWorldSessionActions(deps: WorldSessionDeps): WorldSessionActi
     setBasket,
     setCarryLabel,
     setPrompt,
-    setBackpackOpen,
-    setFullMapOpen,
-    setActiveSleepSpot,
-    setActiveCampfire,
+    closeAllModals,
     setPhase,
   ]);
 
@@ -132,10 +120,7 @@ export function useWorldSessionActions(deps: WorldSessionDeps): WorldSessionActi
     setBasket(createEmptyBasket());
     setCarryLabel('');
     setPrompt(null);
-    setBackpackOpen(false);
-    setFullMapOpen(false);
-    setActiveSleepSpot(null);
-    setActiveCampfire(null);
+    closeAllModals();
     setSnapshot(null);
     setLoadingStage('starting');
     setWorldKey((k) => k + 1);
@@ -144,10 +129,7 @@ export function useWorldSessionActions(deps: WorldSessionDeps): WorldSessionActi
     setBasket,
     setCarryLabel,
     setPrompt,
-    setBackpackOpen,
-    setFullMapOpen,
-    setActiveSleepSpot,
-    setActiveCampfire,
+    closeAllModals,
     setSnapshot,
     setLoadingStage,
     setWorldKey,
@@ -158,10 +140,7 @@ export function useWorldSessionActions(deps: WorldSessionDeps): WorldSessionActi
     setBasket(createEmptyBasket());
     setCarryLabel('');
     setPrompt(null);
-    setBackpackOpen(false);
-    setFullMapOpen(false);
-    setActiveSleepSpot(null);
-    setActiveCampfire(null);
+    closeAllModals();
     setLoadingStage('starting');
     setWorldKey((k) => k + 1);
     document.body.dataset.state = 'playing';
@@ -171,10 +150,7 @@ export function useWorldSessionActions(deps: WorldSessionDeps): WorldSessionActi
     setBasket,
     setCarryLabel,
     setPrompt,
-    setBackpackOpen,
-    setFullMapOpen,
-    setActiveSleepSpot,
-    setActiveCampfire,
+    closeAllModals,
     setLoadingStage,
     setWorldKey,
     setPhase,
@@ -187,10 +163,7 @@ export function useWorldSessionActions(deps: WorldSessionDeps): WorldSessionActi
     setBasket(createEmptyBasket());
     setCarryLabel('');
     setPrompt(null);
-    setBackpackOpen(false);
-    setFullMapOpen(false);
-    setActiveSleepSpot(null);
-    setActiveCampfire(null);
+    closeAllModals();
     setLoadingStage('starting');
     setWorldKey((k) => k + 1);
     document.body.dataset.state = 'playing';
@@ -203,10 +176,7 @@ export function useWorldSessionActions(deps: WorldSessionDeps): WorldSessionActi
     setBasket,
     setCarryLabel,
     setPrompt,
-    setBackpackOpen,
-    setFullMapOpen,
-    setActiveSleepSpot,
-    setActiveCampfire,
+    closeAllModals,
     setLoadingStage,
     setWorldKey,
     setPhase,
@@ -216,13 +186,10 @@ export function useWorldSessionActions(deps: WorldSessionDeps): WorldSessionActi
     if (document.pointerLockElement) {
       document.exitPointerLock?.();
     }
-    setBackpackOpen(false);
-    setFullMapOpen(false);
-    setActiveSleepSpot(null);
-    setActiveCampfire(null);
+    closeAllModals();
     document.body.dataset.state = 'title';
     setPhase('title');
-  }, [setBackpackOpen, setFullMapOpen, setActiveSleepSpot, setActiveCampfire, setPhase]);
+  }, [closeAllModals, setPhase]);
 
   return {
     handleOpenPacking,

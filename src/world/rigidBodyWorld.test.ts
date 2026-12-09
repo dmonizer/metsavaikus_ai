@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { buildArchitectureAndProps } from './architectureAndProps';
+import {
+  computeContainerTotalMassKg,
+  createPropContainerState,
+  lootAllFromContainer,
+} from '../game/containerState';
+import { createDefaultPackingSelection, createInventoryFromPacking } from '../game/itemCatalog';
+import { computeThrowLaunchSpeed } from '../game/throwPhysics';
 import { createArchitectureColliderRegistrar } from './architectureAndProps/obbColliderHelpers';
 import type { WorldTextures } from './proceduralTextures';
 import type { BoardwalkZone, CircleCollider, InteractiveEntry } from './props/propTypes';
@@ -515,7 +522,124 @@ test('RigidBodyWorld keeps initial village firewood still and stops grass rollin
       grassDist < roadDist * 0.8,
       `grass should slow rolling noticeably faster than gravel road (grass=${grassDist.toFixed(2)}m, road=${roadDist.toFixed(2)}m)`
     );
+
+    const indoorCrate = props.dynamicObjects.find((o) => o.container && o.container.id.startsWith('crate_'));
+    assert.ok(indoorCrate, 'indoor supply/pantry crate must be detached into dynamicObjects');
+    assert.equal(indoorCrate.mesh.parent, scene, 'indoor crate must live in world space');
+    assert.equal(indoorCrate.carryable, true);
+    assert.ok(indoorCrate.mass > indoorCrate.container!.emptyMassKg, 'filled indoor crate must include loot mass');
   } finally {
     props.dispose();
   }
+});
+
+test('RigidBodyWorld updates mass dynamically on loot and differentiates empty vs full crate throw arcs', async () => {
+  await initRigidBodyPhysics();
+  const bp = getActiveBlueprint();
+  const sx = bp.spawnX;
+  const sz = bp.spawnZ;
+  const groundY = getTerrainHeight(sx, sz);
+
+  const inv = createInventoryFromPacking(createDefaultPackingSelection());
+  const fullContainer = createPropContainerState('c_full', 'Supply Crate', 2.0, 24, [
+    { itemId: 'firewood', qty: 10 },
+    { itemId: 'bottle_2l', qty: 2 },
+  ]);
+  const fullMass = computeContainerTotalMassKg(fullContainer);
+
+  const emptyCrate = makeEntry('empty_crate', new THREE.Vector3(sx, groundY + 1.6, sz), {
+    mass: 2.0,
+    radius: 0.42,
+    rigidBodySpec: {
+      shape: { kind: 'cuboid', hx: 0.36, hy: 0.28, hz: 0.28 },
+      dragAreaM2: 0.42,
+      dragCoeff: 1.05,
+      restitution: 0.14,
+    },
+  });
+  const fullCrate = makeEntry('full_crate', new THREE.Vector3(sx, groundY + 1.6, sz + 4), {
+    mass: fullMass,
+    radius: 0.42,
+    container: fullContainer,
+    rigidBodySpec: {
+      shape: { kind: 'cuboid', hx: 0.36, hy: 0.28, hz: 0.28 },
+      dragAreaM2: 0.42,
+      dragCoeff: 1.05,
+      restitution: 0.14,
+    },
+  });
+
+  const emptySpeed = computeThrowLaunchSpeed({
+    massKg: emptyCrate.mass,
+    physicalTiredness: 0,
+    energy: 100,
+    isGentleDrop: false,
+  });
+  const fullSpeed = computeThrowLaunchSpeed({
+    massKg: fullCrate.mass,
+    physicalTiredness: 0,
+    energy: 100,
+    isGentleDrop: false,
+  });
+  emptyCrate.vel.set(emptySpeed, emptySpeed * 0.25, 0);
+  fullCrate.vel.set(fullSpeed, fullSpeed * 0.25, 0);
+
+  const harness = createHarness([emptyCrate, fullCrate]);
+  for (let i = 0; i < 90; i++) {
+    harness.rbWorld.step({ dt: 1 / 60, elapsed: i / 60, carriedEntry: null });
+  }
+
+  const emptyTravel = emptyCrate.mesh.position.x - sx;
+  const fullTravel = fullCrate.mesh.position.x - sx;
+  assert.ok(
+    emptyTravel > fullTravel * 1.8,
+    `empty crate should throw noticeably farther than full crate (empty=${emptyTravel.toFixed(2)}m, full=${fullTravel.toFixed(2)}m)`
+  );
+
+  lootAllFromContainer(fullContainer, inv);
+  fullCrate.mass = computeContainerTotalMassKg(fullContainer);
+  fullCrate.resting = false;
+  harness.rbWorld.step({ dt: 1 / 60, elapsed: 2.0, carriedEntry: null });
+  const bodyAfterLoot = harness.rbWorld.getBodyForEntry(fullCrate);
+  assert.ok(bodyAfterLoot);
+  assert.ok(Math.abs(bodyAfterLoot.mass() - 2.0) < 0.05, `expected Rapier mass 2.0 after loot, got ${bodyAfterLoot.mass()}`);
+
+  harness.rbWorld.dispose();
+});
+
+test('RigidBodyWorld applyImpulseAtPoint tips a standing crate when kicked near the top edge', async () => {
+  await initRigidBodyPhysics();
+  const bp = getActiveBlueprint();
+  const sx = bp.spawnX;
+  const sz = bp.spawnZ;
+  const groundY = getTerrainHeight(sx, sz);
+
+  const tallBox = makeEntry('tall_box', new THREE.Vector3(sx, groundY + 0.5, sz), {
+    mass: 2.5,
+    radius: 0.45,
+    rigidBodySpec: {
+      shape: { kind: 'cuboid', hx: 0.32, hy: 0.48, hz: 0.32 },
+      friction: 0.85,
+      restitution: 0.1,
+    },
+  });
+  const harness = createHarness([tallBox]);
+  for (let i = 0; i < 30; i++) {
+    harness.rbWorld.step({ dt: 1 / 60, elapsed: i / 60, carriedEntry: null });
+  }
+
+  const topHit = new THREE.Vector3(
+    tallBox.mesh.position.x - 0.3,
+    tallBox.mesh.position.y + 0.42,
+    tallBox.mesh.position.z
+  );
+  const applied = harness.rbWorld.applyImpulseAtPoint(
+    tallBox,
+    new THREE.Vector3(10, 1, 0),
+    topHit
+  );
+  assert.equal(applied, true);
+  assert.ok(Math.abs(tallBox.angVel.z) > 3.0, `high off-center kick should impart strong pitch/tip angular velocity (angVel.z=${tallBox.angVel.z})`);
+
+  harness.rbWorld.dispose();
 });

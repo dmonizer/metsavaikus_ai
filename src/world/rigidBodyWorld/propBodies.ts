@@ -1,20 +1,15 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import type { SurfaceMaterial } from '../../soundscape/types';
 import type { InteractiveEntry } from '../props/propTypes';
 import { unfreezeObject } from '../staticTransforms';
-import type { StreamBoulderInstanceSpec } from '../streamBoulderPromotion';
-import { getTerrainHeight, getWaterSurfaceAt } from '../terrainMath';
-import {
-  computePropSplashImpulse,
-  isHeavySinkingProp,
-} from '../waterInteraction';
+import { getTerrainHeight } from '../terrainMath';
+import { applyPropWaterInteraction, drainPropContactEvents } from './propEffects';
 import type { RapierModule } from './rapierLoader';
 import { buildPropColliderDescs } from './shapeFactory';
 import type { StaticColliderBridge } from './staticBridge';
 import type { StepRigidBodyWorldParams } from './types';
 
-const CONTACT_COOLDOWN_SEC = 0.11;
+const AIR_DENSITY_KG_M3 = 1.225;
 
 interface DynamicBodyRecord {
   entry: InteractiveEntry;
@@ -23,6 +18,7 @@ interface DynamicBodyRecord {
   colliderHandles: number[];
   lastSyncedVel: THREE.Vector3;
   lastSyncedAngVel: THREE.Vector3;
+  lastSyncedMass: number;
   lowSpeedContactSec: number;
   wasCarried: boolean;
   inWater: boolean;
@@ -64,7 +60,14 @@ export class DynamicPropBodies {
 
     this.applyContactDampingAndSettle(dt);
     this.syncBodiesAfterStep();
-    this.drainContactEvents(params);
+    drainPropContactEvents(
+      this.deps.eventQueue,
+      this.recordByColliderHandle,
+      this.deps.staticBridge,
+      this.deps.promoteStreamBoulder,
+      this.contactCooldowns,
+      params
+    );
   }
 
   private reconcileDynamicObjects(): void {
@@ -110,6 +113,7 @@ export class DynamicPropBodies {
         colliderHandles,
         lastSyncedVel: startSleeping ? new THREE.Vector3() : entry.vel.clone(),
         lastSyncedAngVel: startSleeping ? new THREE.Vector3() : entry.angVel.clone(),
+        lastSyncedMass: Math.max(0.05, entry.mass),
         lowSpeedContactSec: 0,
         wasCarried: false,
         inWater: false,
@@ -150,6 +154,7 @@ export class DynamicPropBodies {
       if (rec.wasCarried) {
         rec.wasCarried = false;
         rec.lowSpeedContactSec = 0;
+        this.syncMassIfChanged(rec);
         const p = entry.mesh.position;
         const q = entry.mesh.quaternion;
         body.setTranslation({ x: p.x, y: p.y, z: p.z }, false);
@@ -162,6 +167,7 @@ export class DynamicPropBodies {
         body.wakeUp();
         entry.resting = false;
       } else {
+        this.syncMassIfChanged(rec);
         const velMutated =
           entry.vel.distanceToSquared(rec.lastSyncedVel) > 1e-6 ||
           entry.angVel.distanceToSquared(rec.lastSyncedAngVel) > 1e-6;
@@ -186,89 +192,85 @@ export class DynamicPropBodies {
 
       const t = body.translation();
       this.awakeStreamPoints.push({ x: t.x, z: t.z, radius: entry.radius });
-      this.applyWaterInteraction(rec, dt, params);
+      applyPropWaterInteraction(rec, dt, params);
+      if (!rec.inWater) {
+        this.applyAerodynamicDrag(rec, dt);
+      }
     }
   }
 
-  private applyWaterInteraction(
-    rec: DynamicBodyRecord,
-    dt: number,
-    params: StepRigidBodyWorldParams
-  ): void {
-    const { entry, body } = rec;
-    const t = body.translation();
-    const water = getWaterSurfaceAt(t.x, t.z);
-    const inWaterNow =
-      water.hasWater &&
-      water.depth > 0.02 &&
-      t.y - entry.radius <= water.waterY + 0.03;
-
-    if (!inWaterNow) {
-      rec.inWater = false;
-      return;
-    }
-
-    const v = body.linvel();
-    const w = body.angvel();
-    const sinks = isHeavySinkingProp(entry.materialType, entry.mass);
-
-    if (!rec.inWater) {
-      rec.inWater = true;
-      const horizSpeed = Math.hypot(v.x, v.z);
-      const splash = computePropSplashImpulse(
-        entry.radius,
-        entry.mass,
-        Math.max(0, -v.y),
-        horizSpeed
-      );
-      if (splash) {
-        splash.impulse.x = t.x;
-        splash.impulse.z = t.z;
-        params.onWaterImpulse?.(splash.impulse);
-        params.waterDisturbances?.push(
-          'prop_impact',
-          t.x,
-          water.waterY,
-          t.z,
-          splash.impulse.radius,
-          splash.energy,
-          water.kind,
-          v.x,
-          v.z
-        );
-        params.onWaterEntry?.({
-          entry,
-          waterY: water.waterY,
-          waterKind: water.kind,
-          splashImpulse: splash.impulse,
-          splashEnergy: splash.energy,
-          impactSpeed: Math.hypot(v.x, v.y, v.z),
-        });
-        const nextVy = v.y < -0.5 ? v.y * (sinks ? 0.55 : 0.4) : v.y;
-        body.setLinvel({ x: v.x * 0.72, y: nextVy, z: v.z * 0.72 }, true);
+  private syncMassIfChanged(rec: DynamicBodyRecord): void {
+    const nextMass = Math.max(0.05, rec.entry.mass);
+    if (Math.abs(nextMass - rec.lastSyncedMass) <= 1e-4) return;
+    rec.lastSyncedMass = nextMass;
+    const shape = rec.entry.rigidBodySpec?.shape;
+    const forceThreshold = Math.max(2.5, nextMass * 15 * 1.9);
+    if (shape?.kind === 'compound' && rec.colliders.length === shape.parts.length) {
+      let weightSum = 0;
+      for (let i = 0; i < shape.parts.length; i++) {
+        weightSum += Math.max(0.05, shape.parts[i].densityScale ?? 1);
+      }
+      for (let i = 0; i < rec.colliders.length; i++) {
+        const partWeight = Math.max(0.05, shape.parts[i].densityScale ?? 1);
+        rec.colliders[i].setMass((nextMass * partWeight) / Math.max(0.05, weightSum));
+        rec.colliders[i].setContactForceEventThreshold(forceThreshold);
+      }
+    } else if (rec.colliders.length > 0) {
+      const eachMass = nextMass / rec.colliders.length;
+      for (let i = 0; i < rec.colliders.length; i++) {
+        rec.colliders[i].setMass(eachMass);
+        rec.colliders[i].setContactForceEventThreshold(forceThreshold);
       }
     }
+    rec.body.recomputeMassPropertiesFromColliders();
+    if (!rec.body.isSleeping()) rec.body.wakeUp();
+  }
 
-    const lin = body.linvel();
-    const ang = body.angvel();
-    if (sinks && t.y < water.waterY) {
-      const nextVy = Math.max(-2.4, lin.y + 7.4 * dt);
-      const damp = Math.pow(0.14, dt);
-      const angDamp = Math.pow(0.16, dt);
-      body.setLinvel({ x: lin.x * damp, y: nextVy, z: lin.z * damp }, true);
-      body.setAngvel({ x: ang.x * angDamp, y: ang.y * angDamp, z: ang.z * angDamp }, true);
-    } else if (!sinks) {
-      const targetY = water.waterY - Math.min(0.16, entry.radius * 0.45) + entry.onGroundYOffset;
-      const depth = targetY - t.y;
-      const accelY = depth > -0.05 ? Math.min(34, depth * 38 - lin.y * 8 + 15) : 0;
-      const damp = Math.pow(0.22, dt);
-      const angDamp = Math.pow(0.2, dt);
-      body.setLinvel(
-        { x: lin.x * damp, y: lin.y + accelY * dt, z: lin.z * damp },
-        true
-      );
-      body.setAngvel({ x: ang.x * angDamp, y: ang.y * angDamp, z: ang.z * angDamp }, true);
+  private applyAerodynamicDrag(rec: DynamicBodyRecord, dt: number): void {
+    const { entry, body } = rec;
+    const v = body.linvel();
+    const speedSq = v.x * v.x + v.y * v.y + v.z * v.z;
+    if (speedSq < 0.0625) return;
+    const speed = Math.sqrt(speedSq);
+    const spec = entry.rigidBodySpec;
+    const area = spec?.dragAreaM2 ?? Math.PI * entry.radius * entry.radius;
+    const cd = spec?.dragCoeff ?? (spec?.shape.kind === 'cuboid' ? 1.05 : 0.72);
+    const dragFactor = (0.5 * AIR_DENSITY_KG_M3 * cd * area * speed * dt) / Math.max(0.05, entry.mass);
+    const clampedScale = Math.max(0.35, 1 - dragFactor);
+    body.setLinvel({ x: v.x * clampedScale, y: v.y * clampedScale, z: v.z * clampedScale }, false);
+  }
+
+  applyImpulseAtPoint(
+    entry: InteractiveEntry,
+    impulse: THREE.Vector3,
+    worldPoint: THREE.Vector3
+  ): boolean {
+    const rec = this.records.get(entry);
+    if (!rec) return false;
+    const { body } = rec;
+    if (!body.isEnabled()) return false;
+    this.syncMassIfChanged(rec);
+    rec.lowSpeedContactSec = 0;
+    if (body.isSleeping()) {
+      const p = entry.mesh.position;
+      const q = entry.mesh.quaternion;
+      body.setTranslation({ x: p.x, y: p.y, z: p.z }, false);
+      body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, false);
     }
+    body.applyImpulseAtPoint(
+      { x: impulse.x, y: impulse.y, z: impulse.z },
+      { x: worldPoint.x, y: worldPoint.y, z: worldPoint.z },
+      true
+    );
+    const v = body.linvel();
+    const w = body.angvel();
+    entry.vel.set(v.x, v.y, v.z);
+    entry.angVel.set(w.x, w.y, w.z);
+    rec.lastSyncedVel.set(v.x, v.y, v.z);
+    rec.lastSyncedAngVel.set(w.x, w.y, w.z);
+    entry.resting = false;
+    entry.mesh.visible = true;
+    return true;
   }
 
   private hasSurfaceContact(rec: DynamicBodyRecord): boolean {
@@ -372,83 +374,6 @@ export class DynamicPropBodies {
         invalidateLightShadows();
       }
       updateInteractivePosition(entry);
-    }
-  }
-
-  private drainContactEvents(params: StepRigidBodyWorldParams): void {
-    const { eventQueue, staticBridge, promoteStreamBoulder } = this.deps;
-    const { elapsed, dt, onContactImpact } = params;
-
-    eventQueue.drainContactForceEvents((ev) => {
-      const h1 = ev.collider1();
-      const h2 = ev.collider2();
-      const rec1 = this.recordByColliderHandle.get(h1);
-      const rec2 = this.recordByColliderHandle.get(h2);
-      const primary = rec1 ?? rec2;
-      if (!primary) return;
-
-      const otherRec = rec1 && rec2 && rec2 !== rec1 ? rec2 : undefined;
-      const staticHandle = rec1 && !rec2 ? h2 : !rec1 && rec2 ? h1 : undefined;
-      const boulderSpec: StreamBoulderInstanceSpec | undefined =
-        staticHandle !== undefined ? staticBridge.getStreamBoulderByHandle(staticHandle) : undefined;
-
-      const minMass = otherRec
-        ? Math.min(primary.entry.mass, otherRec.entry.mass)
-        : primary.entry.mass;
-      const totalForce = ev.totalForceMagnitude();
-      if (totalForce <= minMass * 15 * 2.1) return;
-
-      const impactSpeed = (totalForce * dt) / Math.max(0.05, minMass);
-      if (impactSpeed < 0.75) return;
-
-      if (boulderSpec && boulderSpec.mobility !== 'immovable' && impactSpeed >= 1.1) {
-        promoteStreamBoulder(boulderSpec.instanceIndex);
-        staticBridge.removeStreamBoulderCollider(boulderSpec.instanceIndex);
-      }
-
-      if (!onContactImpact) return;
-      const pairKey =
-        h1 < h2 ? `${h1}_${h2}` : `${h2}_${h1}`;
-      const lastAt = this.contactCooldowns.get(pairKey) ?? -Infinity;
-      if (elapsed - lastAt < CONTACT_COOLDOWN_SEC) return;
-      this.contactCooldowns.set(pairKey, elapsed);
-
-      let material: SurfaceMaterial = primary.entry.materialType ?? 'wood';
-      if (otherRec) {
-        const mA = primary.entry.materialType ?? 'wood';
-        const mB = otherRec.entry.materialType ?? 'wood';
-        material =
-          mA === 'stone' || mB === 'stone'
-            ? 'stone'
-            : mA === 'metal' || mB === 'metal'
-              ? 'metal'
-              : mA;
-      } else if (staticHandle !== undefined) {
-        const staticMat = staticBridge.getColliderMaterial(staticHandle);
-        if (staticMat === 'stone') material = 'stone';
-        else if (staticMat === 'ground' && impactSpeed < 1.15) return;
-      }
-
-      const t = primary.body.translation();
-      const intensity = Math.min(1.25, Math.max(0.25, impactSpeed / 7.2));
-      onContactImpact({
-        entry: primary.entry,
-        otherEntry: otherRec?.entry,
-        x: t.x,
-        y: t.y,
-        z: t.z,
-        intensity,
-        material,
-        breakable: Boolean(primary.entry.breakable || otherRec?.entry.breakable),
-      });
-    });
-
-    if (this.contactCooldowns.size > 256) {
-      for (const [k, ts] of this.contactCooldowns) {
-        if (elapsed - ts > CONTACT_COOLDOWN_SEC * 4) {
-          this.contactCooldowns.delete(k);
-        }
-      }
     }
   }
 

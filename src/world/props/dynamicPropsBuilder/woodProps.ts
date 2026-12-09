@@ -12,11 +12,16 @@ import {
   getTerrainHeight,
 } from '../../terrainMath';
 import type { WorldBlueprint } from '../../worldBlueprint/types';
-import type { InteractiveEntry, PropBuildContext } from '../propTypes';
+import type { InteractiveEntry, PropBuildContext, SpawnPickupOptions } from '../propTypes';
 import type { PlacedPropRecord } from './spawnRecords';
 
 export interface WoodProps {
-  spawnFirewoodLog: (x: number, z: number, yOverride?: number) => InteractiveEntry;
+  spawnFirewoodLog: (
+    x: number,
+    z: number,
+    yOverride?: number,
+    opts?: SpawnPickupOptions
+  ) => InteractiveEntry;
   shatterWoodAt: (x: number, y: number, z: number, yaw: number, pieceCount?: number) => number;
   spawnLyingStump: (x: number, z: number) => void;
   spawnScatteredStumps: (bp: WorldBlueprint) => void;
@@ -303,8 +308,13 @@ export function createWoodProps(
     breakableStumps.push({ x, z, entry: stumpEntry });
   }
 
-  function spawnFirewoodLog(x: number, z: number, yOverride?: number): InteractiveEntry {
-    const y = yOverride ?? getTerrainHeight(x, z) + 0.12;
+  function spawnFirewoodLog(
+    x: number,
+    z: number,
+    yOverride?: number,
+    opts?: SpawnPickupOptions
+  ): InteractiveEntry {
+    const y = opts?.yOverride ?? yOverride ?? getTerrainHeight(x, z) + 0.12;
     const logGroup = new THREE.Group();
     logGroup.position.set(x, y, z);
     logGroup.rotation.y = ctx.rand() * Math.PI;
@@ -327,7 +337,7 @@ export function createWoodProps(
       carryable: false,
       kickable: true,
       isDynamic: true,
-      resting: yOverride === undefined,
+      resting: opts?.resting ?? yOverride === undefined,
       radius: 0.2,
       mass: 0.9,
       onGroundYOffset: 0.12,
@@ -347,6 +357,10 @@ export function createWoodProps(
         ccdEnabled: true,
       },
     });
+    if (opts && (opts.vx !== undefined || opts.vy !== undefined || opts.vz !== undefined)) {
+      entry.vel.set(opts.vx ?? 0, opts.vy ?? 0, opts.vz ?? 0);
+      entry.resting = false;
+    }
     pickupItems.push({ x, z, entry });
     return entry;
   }

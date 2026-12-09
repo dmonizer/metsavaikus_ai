@@ -75,6 +75,9 @@ export function createInteractiveRegistration(
       materialType: opts.materialType,
       ownCollider: opts.ownCollider,
       rigidBodySpec: opts.rigidBodySpec,
+      container: opts.container,
+      onContainerChanged: opts.onContainerChanged,
+      droppedBottle: opts.droppedBottle,
     };
     mesh.updateMatrixWorld(true);
     mesh.userData.interactive = entry;

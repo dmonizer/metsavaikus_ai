@@ -68,6 +68,7 @@ export interface SurvivalEnvInput {
   nearLitCampfireFactor: number; // 0 (far) .. 1 (right beside lit campfire)
   flashlightActive: boolean;
   godMode?: boolean;
+  carriedWeightKg?: number;
   weightThresholds?: Partial<WeightTierThresholds>;
 }
 

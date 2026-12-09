@@ -30,6 +30,8 @@ export interface RigidBodyPropSpec {
   angularDamping?: number;
   groundLinearDamping?: number;
   groundAngularDamping?: number;
+  dragAreaM2?: number;
+  dragCoeff?: number;
   ccdEnabled?: boolean;
 }
 

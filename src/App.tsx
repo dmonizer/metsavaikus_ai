@@ -84,10 +84,13 @@ export default function App() {
     fullMapOpen,
     activeSleepSpot,
     activeCampfire,
+    activeContainer,
     setBackpackOpen,
     setFullMapOpen,
     setActiveSleepSpot,
     setActiveCampfire,
+    setActiveContainer,
+    closeAllModals,
   } = modals;
   const { diagnosticsOpen, debugPanelOpen, setDiagnosticsOpen, setDebugPanelOpen } = debug;
 
@@ -134,7 +137,11 @@ export default function App() {
 
   const anyGameplayModalOpen =
     phase === 'playing' &&
-    (backpackOpen || fullMapOpen || activeSleepSpot !== null || activeCampfire !== null);
+    (backpackOpen ||
+      fullMapOpen ||
+      activeSleepSpot !== null ||
+      activeCampfire !== null ||
+      activeContainer !== null);
 
   useEffect(() => {
     document.body.dataset.state = phase;
@@ -155,10 +162,7 @@ export default function App() {
       if (e.code === 'Escape') {
         if (anyGameplayModalOpen) {
           e.preventDefault();
-          setBackpackOpen(false);
-          setFullMapOpen(false);
-          setActiveSleepSpot(null);
-          setActiveCampfire(null);
+          closeAllModals();
         } else if (diagnosticsOpen) {
           e.preventDefault();
           setDiagnosticsOpen(false);
@@ -174,10 +178,7 @@ export default function App() {
     anyGameplayModalOpen,
     diagnosticsOpen,
     debugPanelOpen,
-    setBackpackOpen,
-    setFullMapOpen,
-    setActiveSleepSpot,
-    setActiveCampfire,
+    closeAllModals,
     setDiagnosticsOpen,
     setDebugPanelOpen,
   ]);
@@ -255,6 +256,7 @@ export default function App() {
       setFullMapOpen(false);
       setActiveSleepSpot(null);
       setActiveCampfire(null);
+      setActiveContainer(null);
       setBackpackOpen((prev) => !prev);
     },
     [
@@ -264,6 +266,7 @@ export default function App() {
       setFullMapOpen,
       setActiveSleepSpot,
       setActiveCampfire,
+      setActiveContainer,
     ]
   );
 
@@ -277,21 +280,19 @@ export default function App() {
     setBackpackOpen(false);
     setActiveSleepSpot(null);
     setActiveCampfire(null);
+    setActiveContainer(null);
     setFullMapOpen((prev) => !prev);
-  }, [setBackpackOpen, setFullMapOpen, setActiveSleepSpot, setActiveCampfire]);
+  }, [setBackpackOpen, setFullMapOpen, setActiveSleepSpot, setActiveCampfire, setActiveContainer]);
 
   const handlePauseBtn = useCallback((e: MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
     if (document.pointerLockElement) {
       document.exitPointerLock?.();
     }
-    setBackpackOpen(false);
-    setFullMapOpen(false);
-    setActiveSleepSpot(null);
-    setActiveCampfire(null);
+    closeAllModals();
     document.body.dataset.state = 'paused';
     setPhase('paused');
-  }, [setBackpackOpen, setFullMapOpen, setActiveSleepSpot, setActiveCampfire, setPhase]);
+  }, [closeAllModals, setPhase]);
 
   const handleOpenSleepForSeatedTent = useCallback(() => {
     actionsRef.current?.openSleepForSeatedTent();

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { evaluateBogWaterFocusTarget, SWIM_ENTER_DEPTH, SWIM_EXIT_DEPTH } from '../../../game/waterPhysics';
 import type { InteractiveEntry, WorldPropsContext } from '../../../world/architectureAndProps';
 import type { DeadfallLogTarget, WorldVegetationSystem } from '../../../world/foliageFactory';
-import { selectUnobstructedInteractiveHit } from '../../../world/interactionTargeting';
+import { selectUnobstructedInteractiveHitDetail } from '../../../world/interactionTargeting';
 import {
   findNearestColliderObstructionDistance,
   sweepSphere,
@@ -25,6 +25,7 @@ export interface HoverTargetingInput {
 
 export interface HoverTargets {
   hoveredObj: InteractiveEntry | null;
+  hoveredHitPoint: THREE.Vector3 | null;
   hoveredStreamBoulder: StreamBoulderHoverTarget | null;
   hoveredDeadfall: DeadfallLogTarget | null;
   canRefillBogWater: boolean;
@@ -54,12 +55,22 @@ export class InteractionTargetResolver {
     }
 
     let nextHover: InteractiveEntry | null = null;
+    let nextHitPoint: THREE.Vector3 | null = null;
     if (this.nearbyInteractives.length > 0) {
       this.raycaster.setFromCamera(_rayCenter, camera);
       const hits = this.raycaster.intersectObjects(this.nearbyInteractives, true);
-      nextHover = selectUnobstructedInteractiveHit(camera.position, hits, propsCtx.boxColliders);
+      const hitDetail = selectUnobstructedInteractiveHitDetail(
+        camera.position,
+        hits,
+        propsCtx.boxColliders
+      );
+      if (hitDetail) {
+        nextHover = hitDetail.entry;
+        nextHitPoint = hitDetail.point;
+      }
     }
     const hoveredObj: InteractiveEntry | null = nextHover;
+    const hoveredHitPoint: THREE.Vector3 | null = nextHitPoint;
 
     let hoveredStreamBoulder: StreamBoulderHoverTarget | null = null;
     let hoveredDeadfall: DeadfallLogTarget | null = null;
@@ -133,6 +144,6 @@ export class InteractionTargetResolver {
       });
     }
 
-    return { hoveredObj, hoveredStreamBoulder, hoveredDeadfall, canRefillBogWater };
+    return { hoveredObj, hoveredHitPoint, hoveredStreamBoulder, hoveredDeadfall, canRefillBogWater };
   }
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MushroomSpecies } from '../../game/gameLogic';
-import type { ItemId } from '../../game/itemCatalog';
+import type { PropContainerState } from '../../game/containerState';
+import type { ItemId, WaterBottleInstance } from '../../game/itemCatalog';
 import type { ShelterQuality } from '../../game/survivalEngine';
 import type { CampfireFireVisual } from '../campfireFire';
 import type { PointSpatialIndex } from '../pointSpatialIndex';
@@ -92,6 +93,18 @@ export interface InteractiveEntry {
   materialType?: 'wood' | 'metal' | 'stone' | 'glass';
   ownCollider?: BoxCollider;
   rigidBodySpec?: RigidBodyPropSpec;
+  container?: PropContainerState;
+  onContainerChanged?: () => void;
+  droppedBottle?: WaterBottleInstance;
+}
+
+export interface SpawnPickupOptions {
+  yOverride?: number;
+  vx?: number;
+  vy?: number;
+  vz?: number;
+  resting?: boolean;
+  bottle?: WaterBottleInstance;
 }
 
 export interface SleepSpotInfo {
@@ -133,6 +146,7 @@ export interface WorldInteractionHandlers {
     label: string,
     loot: Array<{ itemId: ItemId; qty: number }>
   ) => void;
+  onOpenContainer?: (entry: InteractiveEntry) => void;
   onDoorToggle?: (info: {
     doorId: string;
     buildingId: string;
@@ -282,8 +296,10 @@ export interface WorldPropsContext {
   spawnPickupItemAt: (
     x: number,
     z: number,
-    itemId: ItemId
-  ) => { x: number; y: number; z: number; itemId: ItemId };
+    itemId: ItemId,
+    opts?: SpawnPickupOptions
+  ) => { x: number; y: number; z: number; itemId: ItemId; entry?: InteractiveEntry };
+  getContainerEntryById: (containerId: string) => InteractiveEntry | null;
   getInspectableMeshes: () => THREE.Object3D[];
   rigidBodyWorld: RigidBodyWorld | null;
   dispose: () => void;

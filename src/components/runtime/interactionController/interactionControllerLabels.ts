@@ -37,15 +37,16 @@ export const buildHoverPrompt = (input: HoverPromptInput): InteractionPromptData
 
   let nextPrompt: InteractionPromptData | null = null;
   if (hoveredObj) {
+    const isContainer = Boolean(hoveredObj.container);
     nextPrompt = buildInteractionPrompt(
       {
         name: getEntryName(hoveredObj),
         desc: getEntryDesc(hoveredObj),
         gatherable: hoveredObj.gatherable,
-        carryable: hoveredObj.carryable,
+        carryable: isContainer ? false : hoveredObj.carryable,
         kickable: hoveredObj.kickable,
         breakable: hoveredObj.breakable,
-        pickupLabel: getEntryPickupLabel(hoveredObj),
+        pickupLabel: isContainer ? t('prop.openContainerAction') : getEntryPickupLabel(hoveredObj),
         secondaryActionLabel: getEntrySecondaryActionLabel(hoveredObj),
         hasUse: !!hoveredObj.onUse,
       },

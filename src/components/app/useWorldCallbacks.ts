@@ -46,7 +46,14 @@ export function useWorldCallbacks(deps: WorldCallbackDeps): WorldCallbacks {
     display,
     debug,
   } = deps;
-  const { setBackpackOpen, setFullMapOpen, setActiveSleepSpot, setActiveCampfire } = modals;
+  const {
+    setBackpackOpen,
+    setFullMapOpen,
+    setActiveSleepSpot,
+    setActiveCampfire,
+    setActiveContainer,
+    closeAllModals,
+  } = modals;
   const { setActiveQuality, setDisplayMetrics } = display;
   const { setDiagnosticsOpen, setDebugPanelOpen } = debug;
 
@@ -76,10 +83,7 @@ export function useWorldCallbacks(deps: WorldCallbackDeps): WorldCallbacks {
         if (document.pointerLockElement) {
           document.exitPointerLock?.();
         }
-        setBackpackOpen(false);
-        setFullMapOpen(false);
-        setActiveSleepSpot(null);
-        setActiveCampfire(null);
+        closeAllModals();
         setWorldError(message);
       },
       onDisplayMetrics: (info) => {
@@ -95,18 +99,28 @@ export function useWorldCallbacks(deps: WorldCallbackDeps): WorldCallbacks {
         setBackpackOpen(false);
         setFullMapOpen(false);
         setActiveCampfire(null);
+        setActiveContainer(null);
         setActiveSleepSpot(spot);
       },
       onOpenCampfireModal: (campfire) => {
         setBackpackOpen(false);
         setFullMapOpen(false);
         setActiveSleepSpot(null);
+        setActiveContainer(null);
         setActiveCampfire(campfire);
+      },
+      onOpenContainerModal: (container) => {
+        setBackpackOpen(false);
+        setFullMapOpen(false);
+        setActiveSleepSpot(null);
+        setActiveCampfire(null);
+        setActiveContainer(container);
       },
       onToggleBackpack: () => {
         setFullMapOpen(false);
         setActiveSleepSpot(null);
         setActiveCampfire(null);
+        setActiveContainer(null);
         setBackpackOpen((prev) => !prev);
       },
       onToggleFullMap: () => {
@@ -116,14 +130,10 @@ export function useWorldCallbacks(deps: WorldCallbackDeps): WorldCallbacks {
         setBackpackOpen(false);
         setActiveSleepSpot(null);
         setActiveCampfire(null);
+        setActiveContainer(null);
         setFullMapOpen((prev) => !prev);
       },
-      onCloseModals: () => {
-        setBackpackOpen(false);
-        setFullMapOpen(false);
-        setActiveSleepSpot(null);
-        setActiveCampfire(null);
-      },
+      onCloseModals: closeAllModals,
       onToggleDiagnostics: () => {
         setDiagnosticsOpen((prev) => !prev);
       },
@@ -137,6 +147,8 @@ export function useWorldCallbacks(deps: WorldCallbackDeps): WorldCallbacks {
       setFullMapOpen,
       setActiveSleepSpot,
       setActiveCampfire,
+      setActiveContainer,
+      closeAllModals,
       setActiveQuality,
       setDisplayMetrics,
       setDiagnosticsOpen,

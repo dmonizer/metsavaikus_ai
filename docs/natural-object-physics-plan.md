@@ -83,7 +83,7 @@ Maintain a single authoritative source of geometry by mirroring existing world c
    - Replace the `crateMesh.scale.y = 0.72` looted visual hack with a lid/interior fill visual state so physical box bounds remain constant.
 2. **Container Pack/Store & Loot UI:**
    - Wire a container interaction flow (`onOpenContainer` in `WorldInteractionHandlers`, bridged through `WorldActions` / `App.tsx` / React `ContainerModal` without leaking physics imports into React) allowing one-click "Loot All", individual transfer from container → backpack, and packing items from backpack → container.
-   - **TODO — Drop from backpack into world:** Dropping an item from the backpack (UI/gamepad action) removes it from inventory and spawns it as an active physical rigid body right next to / slightly in front of the player (`spawnCatalogItemPickup` / `spawnFirewoodLog`, placed clear of walls/colliders so it settles cleanly on the ground and remains pickupable/kickable).
+   - **TODO — Drop from backpack into world:** Dropping an item from the backpack (UI/gamepad action) removes it from inventory and spawns it as an active physical rigid body right next to / slightly in front of the player (`spawnCatalogItemPickup` / `spawnFirewoodLog`, placed clear of walls/colliders so it settles cleanly on the ground and remains pickupable/kickable). *(Implemented in Stage 2.)*
 3. **Biomechanical throw & aerodynamic drag:**
    - Replace the constant `throwImpulse = 11.5` in `releaseCarriedItem` (`src/components/runtime/playerController/carriedItem.ts`) and `interactionControllerSecondaryActions.ts` with an energy-and-hand-speed-capped launch:
      - `launchSpeed = min(vMaxHand, sqrt(2 * availableThrowEnergy / totalMass))`
@@ -156,12 +156,13 @@ For any awake rigid body overlapping water (`getWaterSurfaceAt` in `src/world/te
 - **Primary files:** `package.json`, `vite.config.ts`, `src/world/worldInit.ts`, `src/components/world/metsavaikusWorldInit.ts`, `src/components/world/metsavaikusWorldTeardown.ts`, `src/world/rigidBodyWorld.ts`, `src/world/rigidBodyWorld/*`, `src/world/architectureAndProps.ts`, `src/world/props/propTypes.ts`, `src/world/props/dynamicPropsBuilder/*.ts`, `src/world/streamBoulderPromotion.ts`, `src/components/runtime/interactionController/interactionControllerPropPhysics.ts`.
 - **Exit criteria:** Existing crates, barrels, stones, cobbles, lanterns, and logs tumble, collide with walls/roofs/doors/tents/trees/each other, settle flush on slopes, and go to sleep cleanly; `npm test`, `npm run lint`, and `npm run build` pass.
 
-### Stage 2 — Variable Mass, Packable Containers & Throwing
-- **TODOs:**
-  - [ ] **Drop from pack into world:** Items dropped from the backpack appear next to the player as live rigid-body pickups (placed safely clear of walls/terrain, keeping container/item state intact).
-  - [ ] **Variable mass & throwing:** Energy-limited throws, quadratic aerodynamic drag, carried-object mass/exertion and spring-damped holding, off-center raycast kicks.
-  - [ ] **World-space packable containers:** Detach indoor pantry/supply boxes into world space with a React container modal (`ContainerModal`) and live mass/inertia updates when looting or storing items.
-- **Primary files:** `src/world/props/buildingsAndWells/logHouseBuilder.ts`, `src/world/pantry.ts`, `src/world/props/dynamicPropsBuilder/looseProps.ts`, `src/components/runtime/playerController/carriedItem.ts`, `src/components/runtime/interactionController/*.ts`, `src/components/runtime/worldActionsBuilder/*.ts`, `src/game/survivalEngine.ts`, React backpack/container modals under `src/components/`.
+### Stage 2 — Variable Mass, Packable Containers & Throwing *(Implemented)*
+- **Status:** `[x]` Complete on branch `natural-object-physics`.
+- **Completed:**
+  - [x] **Drop from pack into world:** Items and bottles dropped from the backpack spawn next to the player as live rigid-body pickups (placed safely clear of walls/colliders, preserving bottle water volume/quality/temperature).
+  - [x] **Variable mass & throwing:** Energy-limited biomechanical throws (`throwPhysics.ts`), quadratic aerodynamic drag, dynamic Rapier mass recomputation, carried-object weight burden & spring-damped holding, off-center raycast point kicks (`applyImpulseAtPoint`).
+  - [x] **World-space packable containers:** Detached indoor pantry/supply boxes and pantry food into world space, unified crates with `containerState.ts` + `ContainerModal.tsx` (loot, store, loot all, carry crate) and live mass/inertia + visual lid updates.
+- **Primary files:** `src/game/containerState.ts`, `src/game/throwPhysics.ts`, `src/world/props/containerVisuals.ts`, `src/world/props/buildingsAndWells/logHouseBuilder.ts`, `src/world/pantry.ts`, `src/world/props/dynamicPropsBuilder/looseProps.ts`, `src/components/ContainerModal.tsx`, `src/components/runtime/playerController/carriedItem.ts`, `src/components/runtime/interactionController/*.ts`, `src/components/runtime/worldActionsBuilder/*.ts`, `src/game/survivalVitals.ts`.
 - **Exit criteria:** Full vs. empty boxes visibly differ in throw speed, arc, distance, air deceleration, bounce, and carry feel; indoor supply boxes can be looted, packed with items, carried outside, and thrown; items dropped from the pack spawn physically beside the player.
 
 ### Stage 3 — Campfire Physical Landing & Heat Ignition

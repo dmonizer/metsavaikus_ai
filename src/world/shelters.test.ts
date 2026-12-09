@@ -147,7 +147,9 @@ test('occupied farmhouses contain three visible, individually collectable pantry
       )!;
       assert.equal(house.abandoned, false);
       const food = props.interactiveObjects.filter(
-        (entry) => entry.mesh.parent === pantry && entry.pickupItemId
+        (entry) =>
+          (entry.mesh.parent === pantry || entry.mesh.userData.pantry === pantry) &&
+          entry.pickupItemId
       );
       assert.equal(food.length, 3);
       for (const entry of food) {

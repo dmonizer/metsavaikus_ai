@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import {
   CAMPFIRE_WOOD_COST,
   dropBottle,
@@ -7,7 +8,8 @@ import {
   removeStackItem,
   toggleWearClothing,
 } from '../../../game/itemCatalog';
-import type { ItemId } from '../../../game/itemCatalog';
+import type { ItemId, WaterBottleInstance } from '../../../game/itemCatalog';
+import { moveSphere } from '../../../world/spatialPhysics';
 import {
   boilBottleAtCampfire,
   cookCampfireRecipe,
@@ -67,6 +69,36 @@ export function buildWorldItemActions(
     });
   };
 
+  const _dropPos = new THREE.Vector3();
+  const _dropOffset = new THREE.Vector3();
+
+  const spawnDroppedItemNextToPlayer = (itemId: ItemId, bottle?: WaterBottleInstance) => {
+    const propsCtx = deps.getPropsCtx();
+    if (!propsCtx) return;
+    const { player, camera } = deps;
+    const fwdX = -Math.sin(player.yaw);
+    const fwdZ = -Math.cos(player.yaw);
+    const sideJitter = (Math.random() - 0.5) * 0.35;
+    const rightX = Math.cos(player.yaw);
+    const rightZ = -Math.sin(player.yaw);
+    _dropPos.copy(camera.position);
+    _dropOffset.set(
+      fwdX * 0.9 + rightX * sideJitter,
+      -0.36,
+      fwdZ * 0.9 + rightZ * sideJitter
+    );
+    moveSphere(_dropPos, _dropOffset, 1, 0.22, propsCtx.boxColliders, 0);
+    propsCtx.spawnPickupItemAt(_dropPos.x, _dropPos.z, itemId, {
+      yOverride: _dropPos.y,
+      vx: player.vel.x + fwdX * 1.45,
+      vy: 0.75,
+      vz: player.vel.z + fwdZ * 1.45,
+      resting: false,
+      bottle,
+    });
+    deps.sound.playImpact(0.28);
+  };
+
   return {
     eatItem: (itemId: ItemId) => {
       if (deps.onRejectIfSwimming()) return;
@@ -102,6 +134,7 @@ export function buildWorldItemActions(
         if (itemId === 'flashlight' && !hasFlashlight(inventory) && deps.getFlashlightOn()) {
           deps.setFlashlight(false);
         }
+        spawnDroppedItemNextToPlayer(itemId);
         deps.hudBridge.resetMinimapCache();
         deps.getCallbacks().onToast(t('toast.droppedItem', { name: getItemName(itemId) }));
         deps.onFinishInventoryChange();
@@ -109,7 +142,12 @@ export function buildWorldItemActions(
     },
     dropBottleByUid: (uid: string) => {
       if (deps.onRejectIfSwimming()) return;
-      if (dropBottle(deps.getInventory(), uid)) {
+      const inventory = deps.getInventory();
+      const idx = inventory.bottles.findIndex((b) => b.uid === uid);
+      if (idx < 0) return;
+      const bottleSnapshot = { ...inventory.bottles[idx] };
+      if (dropBottle(inventory, uid)) {
+        spawnDroppedItemNextToPlayer(bottleSnapshot.itemId, bottleSnapshot);
         deps.getCallbacks().onToast(t('toast.droppedBottle'));
         deps.onFinishInventoryChange();
       }

@@ -334,6 +334,8 @@ export function buildArchitectureAndProps(
     spawnCampfireAt: campfiresSys.spawnCampfireAt,
     buildSplitPoleFence: buildings.buildSplitPoleFence,
     spawnPickupItemAt: dynamicProps.spawnPickupItemAt,
+    getContainerEntryById: (containerId: string) =>
+      dynamicObjects.find((e) => !e.gathered && e.container?.id === containerId) ?? null,
     getInspectableMeshes: () => {
       const out: THREE.Object3D[] = [...bogWaters.map((water) => water.mesh), ...freshwaterSystem.meshes];
       const seen = new Set<THREE.Object3D>(out);

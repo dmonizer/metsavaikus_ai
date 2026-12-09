@@ -25,6 +25,9 @@ const LazySleepModal = makeLazyComponent(() =>
 const LazyCampfireHearthModal = makeLazyComponent(() =>
   import('../CampfireHearthModal').then((m) => ({ default: m.CampfireHearthModal }))
 );
+const LazyContainerModal = makeLazyComponent(() =>
+  import('../ContainerModal').then((m) => ({ default: m.ContainerModal }))
+);
 const LazyFullMapModal = makeLazyComponent(() =>
   import('../FullMapModal').then((m) => ({ default: m.FullMapModal }))
 );
@@ -55,10 +58,12 @@ export function GameplayOverlays({
     fullMapOpen,
     activeSleepSpot,
     activeCampfire,
+    activeContainer,
     setBackpackOpen,
     setFullMapOpen,
     setActiveSleepSpot,
     setActiveCampfire,
+    setActiveContainer,
   } = modals;
 
   const handleRenderFullMap = useCallback(
@@ -222,6 +227,45 @@ export function GameplayOverlays({
             onBoilBottle={(uid) => actionsRef.current?.boilBottle(activeCampfire.id, uid)}
             onOpenRest={handleOpenCampfireRest}
             onClose={() => setActiveCampfire(null)}
+          />
+        </LazyChunkBoundary>
+      )}
+
+      {activeContainer && (
+        <LazyChunkBoundary
+          fallback={<LazyOverlayLoadingFallback />}
+          onRetry={() => LazyContainerModal.reset()}
+          onClose={() => setActiveContainer(null)}
+        >
+          <LazyContainerModal.Component
+            container={activeContainer}
+            inventory={snapshot.inventory}
+            onTakeStack={(itemId, qty) => {
+              const updated = actionsRef.current?.takeFromContainer(activeContainer.id, itemId, qty);
+              if (updated) setActiveContainer(updated);
+            }}
+            onStoreStack={(itemId, qty) => {
+              const updated = actionsRef.current?.storeInContainer(activeContainer.id, itemId, qty);
+              if (updated) setActiveContainer(updated);
+            }}
+            onTakeBottle={(uid) => {
+              const updated = actionsRef.current?.takeBottleFromContainer(activeContainer.id, uid);
+              if (updated) setActiveContainer(updated);
+            }}
+            onStoreBottle={(uid) => {
+              const updated = actionsRef.current?.storeBottleInContainer(activeContainer.id, uid);
+              if (updated) setActiveContainer(updated);
+            }}
+            onLootAll={() => {
+              const updated = actionsRef.current?.lootAllContainer(activeContainer.id);
+              if (updated) setActiveContainer(updated);
+            }}
+            onCarryCrate={() => {
+              if (actionsRef.current?.carryContainer(activeContainer.id)) {
+                setActiveContainer(null);
+              }
+            }}
+            onClose={() => setActiveContainer(null)}
           />
         </LazyChunkBoundary>
       )}

@@ -194,7 +194,8 @@ export class PlayerController {
       this.vel,
       this.deps.getPropsCtx,
       throwImpulse,
-      this.deps.onCarryChange
+      this.deps.onCarryChange,
+      this.deps.getSurvival()
     );
   }
 

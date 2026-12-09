@@ -173,8 +173,9 @@ export function stepPlayerLocomotion(
   const isSwimming = waterState.isSwimming;
   const isSwampWading = waterState.isSwampWading;
 
+  const carriedKg = controller.carrying ? Math.max(0, controller.carrying.mass) : 0;
   const burden = computeWeightBurden(
-    survival.backpackWeightKg,
+    survival.backpackWeightKg + carriedKg,
     survival.waterStomachLoadL,
     deps.getWeightThresholds()
   );
@@ -251,7 +252,7 @@ export function stepPlayerLocomotion(
         ? 0.94
         : 0.68
       : moving
-        ? 0.25 + (survival.physicalTiredness / 100) * 0.28
+        ? 0.25 + (survival.physicalTiredness / 100) * 0.28 + (carriedKg > 0 ? Math.min(0.28, carriedKg * 0.022) : 0)
         : Math.max(
             0.05,
             (survival.physicalTiredness / 100) * 0.35 + ((100 - survival.energy) / 100) * 0.22
@@ -553,7 +554,8 @@ export function stepPlayerLocomotion(
       controller.pitch,
       controller.yaw,
       postWaterState.isInWater,
-      activeWaterY
+      activeWaterY,
+      dt
     );
   }
 
