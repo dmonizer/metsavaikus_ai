@@ -14,7 +14,6 @@ import { buildPropColliderDescs } from './shapeFactory';
 import type { StaticColliderBridge } from './staticBridge';
 import type { StepRigidBodyWorldParams } from './types';
 
-const WAKE_NEAR_PLAYER_DIST_SQ = 42 * 42;
 const CONTACT_COOLDOWN_SEC = 0.11;
 
 interface DynamicBodyRecord {
@@ -27,7 +26,6 @@ interface DynamicBodyRecord {
   lowSpeedContactSec: number;
   wasCarried: boolean;
   inWater: boolean;
-  settledNearPlayer: boolean;
 }
 
 export interface DynamicPropBodiesDeps {
@@ -54,7 +52,7 @@ export class DynamicPropBodies {
     if (dt <= 0) return;
 
     this.deps.staticBridge.syncWorldStructures();
-    this.reconcileDynamicObjects(params.playerPos ?? null);
+    this.reconcileDynamicObjects();
     this.prepareBodiesForStep(params);
 
     if (this.awakeStreamPoints.length > 0) {
@@ -69,7 +67,7 @@ export class DynamicPropBodies {
     this.drainContactEvents(params);
   }
 
-  private reconcileDynamicObjects(playerPos: THREE.Vector3 | null): void {
+  private reconcileDynamicObjects(): void {
     const { dynamicObjects, rapier, world } = this.deps;
     for (let i = 0; i < dynamicObjects.length; i++) {
       const entry = dynamicObjects[i];
@@ -85,21 +83,7 @@ export class DynamicPropBodies {
       const pos = entry.mesh.position;
       const quat = entry.mesh.quaternion;
       const hasVelocity = entry.vel.lengthSq() > 1e-4 || entry.angVel.lengthSq() > 1e-4;
-      let startSleeping = entry.resting;
-      let settledNearPlayer = false;
-
-      if (!startSleeping && !hasVelocity && playerPos) {
-        const dx = pos.x - playerPos.x;
-        const dz = pos.z - playerPos.z;
-        if (dx * dx + dz * dz > WAKE_NEAR_PLAYER_DIST_SQ) {
-          startSleeping = true;
-          entry.resting = true;
-        } else {
-          settledNearPlayer = true;
-        }
-      } else if (!playerPos && !startSleeping) {
-        settledNearPlayer = true;
-      }
+      const startSleeping = entry.resting && !hasVelocity;
 
       const spec = entry.rigidBodySpec;
       const desc = rapier.RigidBodyDesc.dynamic()
@@ -129,7 +113,6 @@ export class DynamicPropBodies {
         lowSpeedContactSec: 0,
         wasCarried: false,
         inWater: false,
-        settledNearPlayer,
       };
       for (let c = 0; c < colliderDescs.length; c++) {
         const col = world.createCollider(colliderDescs[c], body);
@@ -150,7 +133,7 @@ export class DynamicPropBodies {
   }
 
   private prepareBodiesForStep(params: StepRigidBodyWorldParams): void {
-    const { carriedEntry, playerPos, dt } = params;
+    const { carriedEntry, dt } = params;
     this.awakeStreamPoints.length = 0;
 
     for (const rec of this.records.values()) {
@@ -166,7 +149,6 @@ export class DynamicPropBodies {
 
       if (rec.wasCarried) {
         rec.wasCarried = false;
-        rec.settledNearPlayer = true;
         rec.lowSpeedContactSec = 0;
         const p = entry.mesh.position;
         const q = entry.mesh.quaternion;
@@ -184,7 +166,6 @@ export class DynamicPropBodies {
           entry.vel.distanceToSquared(rec.lastSyncedVel) > 1e-6 ||
           entry.angVel.distanceToSquared(rec.lastSyncedAngVel) > 1e-6;
         if (velMutated || (!entry.resting && body.isSleeping())) {
-          rec.settledNearPlayer = true;
           rec.lowSpeedContactSec = 0;
           if (body.isSleeping()) {
             const p = entry.mesh.position;
@@ -198,16 +179,6 @@ export class DynamicPropBodies {
           rec.lastSyncedAngVel.copy(entry.angVel);
           body.wakeUp();
           entry.resting = false;
-        } else if (!rec.settledNearPlayer && playerPos && body.isSleeping()) {
-          const p = body.translation();
-          const dx = p.x - playerPos.x;
-          const dz = p.z - playerPos.z;
-          if (dx * dx + dz * dz <= WAKE_NEAR_PLAYER_DIST_SQ) {
-            rec.settledNearPlayer = true;
-            rec.lowSpeedContactSec = 0;
-            body.wakeUp();
-            entry.resting = false;
-          }
         }
       }
 
@@ -328,9 +299,13 @@ export class DynamicPropBodies {
         continue;
       }
 
+      const t = body.translation();
+      const surface = this.deps.staticBridge.resolveSurfaceKind(t.x, t.y, t.z, entry.radius);
+      const linMult = surface === 'road_or_floor' ? 0.65 : surface === 'trail' ? 1.45 : 2.5;
+      const angMult = surface === 'road_or_floor' ? 0.65 : surface === 'trail' ? 1.6 : 3.0;
       const spec = entry.rigidBodySpec;
-      const groundLinDamp = spec?.groundLinearDamping ?? 1.8;
-      const groundAngDamp = spec?.groundAngularDamping ?? 3.2;
+      const groundLinDamp = (spec?.groundLinearDamping ?? 1.8) * linMult;
+      const groundAngDamp = (spec?.groundAngularDamping ?? 3.2) * angMult;
       const linFactor = Math.exp(-groundLinDamp * dt);
       const angFactor = Math.exp(-groundAngDamp * dt);
       const v = body.linvel();
@@ -343,10 +318,13 @@ export class DynamicPropBodies {
       const wz = w.z * angFactor;
       const linSpeedSq = vx * vx + vy * vy + vz * vz;
       const angSpeedSq = wx * wx + wy * wy + wz * wz;
+      const linStopSq = surface === 'grass_or_forest' ? 0.08 : 0.025;
+      const angStopSq = surface === 'grass_or_forest' ? 0.35 : 0.14;
+      const settleDuration = surface === 'grass_or_forest' ? 0.14 : 0.24;
 
-      if (linSpeedSq < 0.025 && angSpeedSq < 0.14) {
+      if (linSpeedSq < linStopSq && angSpeedSq < angStopSq) {
         rec.lowSpeedContactSec += dt;
-        if (rec.lowSpeedContactSec >= 0.22) {
+        if (rec.lowSpeedContactSec >= settleDuration) {
           body.setLinvel({ x: 0, y: 0, z: 0 }, false);
           body.setAngvel({ x: 0, y: 0, z: 0 }, false);
           body.sleep();
@@ -390,6 +368,7 @@ export class DynamicPropBodies {
         rec.lastSyncedVel.set(v.x, v.y, v.z);
         rec.lastSyncedAngVel.set(w.x, w.y, w.z);
         entry.resting = false;
+        entry.mesh.visible = true;
         invalidateLightShadows();
       }
       updateInteractivePosition(entry);

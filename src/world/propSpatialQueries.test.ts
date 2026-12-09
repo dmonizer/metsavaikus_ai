@@ -34,6 +34,7 @@ test('real prop candidates match a full scan after spawning, moving, opening, co
       verify(x, z);
     }
     const dynamic = props.dynamicObjects[0];
+    dynamic.mesh.visible = true;
     dynamic.mesh.position.set(-100, 2, -100);
     props.updateInteractivePosition(dynamic);
     verify(-100, -100); assert.ok(found.includes(dynamic));

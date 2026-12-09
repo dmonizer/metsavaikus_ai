@@ -327,6 +327,7 @@ export function createWoodProps(
       carryable: false,
       kickable: true,
       isDynamic: true,
+      resting: yOverride === undefined,
       radius: 0.2,
       mass: 0.9,
       onGroundYOffset: 0.12,

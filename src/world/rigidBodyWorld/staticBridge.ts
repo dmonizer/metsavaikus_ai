@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import type { BoardwalkZone, CircleCollider } from '../props/propTypes';
+import { isPointOnBoardwalkZone, type BoardwalkZone, type CircleCollider } from '../props/propTypes';
 import type { Footprint, ShelterGeometry } from '../shelterGeometry';
 import type { BoxCollider } from '../spatialPhysics';
 import type { StreamBoulderInstanceSpec } from '../streamBoulderPromotion';
-import { getTerrainHeight } from '../terrainMath';
+import { distToRoadDetail, getTerrainHeight } from '../terrainMath';
 import { computeStreamBedFloorY } from '../waterInteraction';
 import type { RapierModule } from './rapierLoader';
 import type { VegetationColliderQuery } from './types';
@@ -23,6 +23,7 @@ const _quat = new THREE.Quaternion();
 const _yAxis = new THREE.Vector3(0, 1, 0);
 
 export type StaticColliderMaterial = 'wood' | 'stone' | 'ground';
+export type RollingSurfaceKind = 'road_or_floor' | 'trail' | 'grass_or_forest';
 
 export interface StaticBridgeDeps {
   rapier: RapierModule;
@@ -80,6 +81,24 @@ export class StaticColliderBridge {
 
   getColliderMaterial(handle: number): StaticColliderMaterial | undefined {
     return this.colliderMaterials.get(handle);
+  }
+
+  resolveSurfaceKind(x: number, y: number, z: number, radius: number): RollingSurfaceKind {
+    const { boardwalkZones, shelters } = this.deps;
+    for (let i = 0; i < boardwalkZones.length; i++) {
+      const zone = boardwalkZones[i];
+      if (isPointOnBoardwalkZone(zone, x, z) && y - radius <= zone.y + 0.25) {
+        return 'road_or_floor';
+      }
+    }
+    const floorY = shelters.floorHeight(x, z, -9999);
+    if (floorY > -9000 && y - radius <= floorY + 0.25) {
+      return 'road_or_floor';
+    }
+    const road = distToRoadDetail(x, z);
+    if (road.dist < 3.3 && !road.isTrail) return 'road_or_floor';
+    if (road.dist < 3.3 && road.isTrail) return 'trail';
+    return 'grass_or_forest';
   }
 
   getStreamBoulderByHandle(handle: number): StreamBoulderInstanceSpec | undefined {

@@ -14,7 +14,7 @@ import { ShelterGeometry } from './shelterGeometry';
 import { freezeStaticObject } from './staticTransforms';
 import type { SoundEngine } from './soundEngine';
 import type { BoxCollider } from './spatialPhysics';
-import { getActiveBlueprint, getTerrainHeight, setActiveWorldSeed } from './terrainMath';
+import { distToRoadDetail, getActiveBlueprint, getTerrainHeight, setActiveWorldSeed } from './terrainMath';
 
 function makeEntry(
   name: string,
@@ -442,4 +442,80 @@ test('RigidBodyWorld unfreezes moving props for raycasting and applies second ki
   drumGeo.dispose();
   (drumMesh.material as THREE.Material).dispose();
   harness.rbWorld.dispose();
+});
+
+test('RigidBodyWorld keeps initial village firewood still and stops grass rolling faster than road rolling', async () => {
+  await initRigidBodyPhysics();
+  setActiveWorldSeed(2026);
+  const bp = getActiveBlueprint();
+  const scene = new THREE.Scene();
+  const texture = new THREE.Texture();
+  const textures = new Proxy({}, { get: () => texture }) as WorldTextures;
+  const sound = {
+    playImpact() {},
+    playGatherMushroom() {},
+    playFireSparkBurst() {},
+    playPhysicalImpactFallback() {},
+    getSoundscapeEngine() { return null; },
+  } as unknown as SoundEngine;
+
+  const props = buildArchitectureAndProps(scene, textures, sound, () => {}, false);
+  try {
+    const v0 = bp.villages[0];
+    const v0Logs = props.dynamicObjects.filter(
+      (o) => o.pickupItemId === 'firewood' && Math.hypot(o.mesh.position.x - v0.x, o.mesh.position.z - v0.z) < 20
+    );
+    assert.ok(v0Logs.length >= 3);
+    const startPositions = v0Logs.map((l) => l.mesh.position.clone());
+    const playerPos = new THREE.Vector3(v0.x, getTerrainHeight(v0.x, v0.z), v0.z);
+
+    for (let i = 0; i < 90; i++) {
+      props.rigidBodyWorld!.step({ dt: 1 / 60, elapsed: i / 60, carriedEntry: null, playerPos });
+    }
+    for (let i = 0; i < v0Logs.length; i++) {
+      assert.equal(v0Logs[i].resting, true, 'initial campfire firewood should stay at rest on arrival');
+      assert.ok(
+        v0Logs[i].mesh.position.distanceTo(startPositions[i]) < 0.05,
+        'initial campfire firewood should not roll around spontaneously'
+      );
+    }
+
+    const roadZ = v0.z;
+    let roadX = bp.spawnX;
+    for (let x = -1200; x < 1200; x += 2) {
+      const rd = distToRoadDetail(x, roadZ);
+      if (rd.dist < 1.0 && !rd.isTrail) {
+        roadX = x;
+        break;
+      }
+    }
+    const grassX = roadX + 12;
+
+    const roadLog = v0Logs[0];
+    const grassLog = v0Logs[1];
+    roadLog.mesh.position.set(roadX, getTerrainHeight(roadX, roadZ) + 0.14, roadZ);
+    roadLog.vel.set(0, 0, 7);
+    roadLog.angVel.set(7, 0, 0);
+    roadLog.resting = false;
+
+    grassLog.mesh.position.set(grassX, getTerrainHeight(grassX, roadZ) + 0.14, roadZ);
+    grassLog.vel.set(0, 0, 7);
+    grassLog.angVel.set(7, 0, 0);
+    grassLog.resting = false;
+
+    for (let i = 0; i < 180; i++) {
+      props.rigidBodyWorld!.step({ dt: 1 / 60, elapsed: 2 + i / 60, carriedEntry: null });
+    }
+
+    const roadDist = Math.hypot(roadLog.mesh.position.x - roadX, roadLog.mesh.position.z - roadZ);
+    const grassDist = Math.hypot(grassLog.mesh.position.x - grassX, grassLog.mesh.position.z - roadZ);
+    assert.equal(roadLog.resting, true);
+    assert.equal(grassLog.resting, true);
+    assert.ok(
+      grassDist < roadDist * 0.8,
+      `grass should slow rolling noticeably faster than gravel road (grass=${grassDist.toFixed(2)}m, road=${roadDist.toFixed(2)}m)`
+    );
+  } finally {
+    props.dispose();
+  }
 });

@@ -162,6 +162,7 @@ export function createHouseLanternProps(ctx: PropBuildContext, model?: AuthoredM
       carryable: true,
       kickable: true,
       isDynamic: true,
+      resting: true,
       radius: 0.22,
       mass: 0.7,
       onGroundYOffset: 0.18,

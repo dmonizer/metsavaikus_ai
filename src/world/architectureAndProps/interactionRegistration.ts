@@ -25,6 +25,13 @@ export function createInteractiveRegistration(
       interactiveIndex.delete(entry);
       return;
     }
+    if (!entry.mesh.matrixAutoUpdate || !entry.mesh.matrixWorldAutoUpdate) {
+      const prevWorldAuto = entry.mesh.matrixWorldAutoUpdate;
+      entry.mesh.updateMatrix();
+      entry.mesh.matrixWorldAutoUpdate = true;
+      entry.mesh.updateMatrixWorld(true);
+      entry.mesh.matrixWorldAutoUpdate = prevWorldAuto;
+    }
     entry.mesh.getWorldPosition(interactiveWorldPosition);
     interactiveIndex.set(entry, interactiveWorldPosition.x, interactiveWorldPosition.z);
   }
@@ -63,7 +70,7 @@ export function createInteractiveRegistration(
       vel: new THREE.Vector3(),
       angVel: new THREE.Vector3(),
       isDynamic: !!opts.isDynamic && !opts.gatherable,
-      resting: false,
+      resting: !!opts.resting,
       onGroundYOffset: opts.onGroundYOffset ?? (opts.radius ?? 0.35),
       materialType: opts.materialType,
       ownCollider: opts.ownCollider,
