@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { t } from '../../../i18n/i18n';
 import { ROAD_STYLES } from '../../roadStyles';
+import { extractGeometryVertices } from '../../rigidBodyWorld/shapeFactory';
 import { freezeStaticObject } from '../../staticTransforms';
 import { prepNonIndexed } from '../propMaterials';
 import {
@@ -109,9 +110,17 @@ export function createWoodProps(
       onGroundYOffset: 0.09,
       materialType: 'wood',
       rigidBodySpec: {
-        shape: { kind: 'cylinder', halfHeight: 0.28, radius: 0.075, axis: 'x' },
-        restitution: 0.18,
-        friction: 0.74,
+        shape: {
+          kind: 'convexHull',
+          vertices: extractGeometryVertices(splitPieceGeo, 1, 1, 1, 'x'),
+          fallbackRadius: 0.12,
+        },
+        restitution: 0.1,
+        friction: 0.88,
+        linearDamping: 0.12,
+        angularDamping: 0.5,
+        groundLinearDamping: 2.6,
+        groundAngularDamping: 5.5,
         ccdEnabled: true,
       },
     });
@@ -323,9 +332,17 @@ export function createWoodProps(
       onGroundYOffset: 0.12,
       materialType: 'wood',
       rigidBodySpec: {
-        shape: { kind: 'cylinder', halfHeight: 0.325, radius: 0.115, axis: 'x' },
-        restitution: 0.2,
-        friction: 0.72,
+        shape: {
+          kind: 'convexHull',
+          vertices: extractGeometryVertices(logGeo, 1, 1, 1, 'x'),
+          fallbackRadius: 0.16,
+        },
+        restitution: 0.12,
+        friction: 0.85,
+        linearDamping: 0.12,
+        angularDamping: 0.45,
+        groundLinearDamping: 2.2,
+        groundAngularDamping: 5.0,
         ccdEnabled: true,
       },
     });

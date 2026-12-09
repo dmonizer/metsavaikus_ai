@@ -182,9 +182,12 @@ export function createHouseLanternProps(ctx: PropBuildContext, model?: AuthoredM
             },
           ],
         },
-        restitution: 0.18,
-        friction: 0.74,
-        angularDamping: 0.24,
+        restitution: 0.14,
+        friction: 0.78,
+        linearDamping: 0.12,
+        angularDamping: 0.35,
+        groundLinearDamping: 2.0,
+        groundAngularDamping: 3.5,
       },
       onTouch: () => {
         lit = !lit;

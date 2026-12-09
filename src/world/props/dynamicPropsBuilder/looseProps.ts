@@ -79,8 +79,12 @@ export function createLooseProps(
       onGroundYOffset: size * 0.5,
       rigidBodySpec: {
         shape: { kind: 'cuboid', hx: size * 0.5, hy: size * 0.5, hz: size * 0.5 },
-        restitution: 0.18,
-        friction: 0.78,
+        restitution: 0.14,
+        friction: 0.82,
+        linearDamping: 0.1,
+        angularDamping: 0.25,
+        groundLinearDamping: 1.8,
+        groundAngularDamping: 3.4,
       },
     });
   }
@@ -113,10 +117,12 @@ export function createLooseProps(
       onGroundYOffset: yOffset,
       rigidBodySpec: {
         shape: { kind: 'cylinder', halfHeight: BARREL_HEIGHT * 0.5, radius: 0.34, axis: 'y' },
-        restitution: 0.22,
-        friction: 0.62,
-        linearDamping: 0.12,
-        angularDamping: 0.2,
+        restitution: 0.18,
+        friction: 0.68,
+        linearDamping: 0.14,
+        angularDamping: 0.35,
+        groundLinearDamping: 1.2,
+        groundAngularDamping: 2.6,
       },
     });
   }
@@ -149,8 +155,12 @@ export function createLooseProps(
           vertices: extractGeometryVertices(stoneGeo),
           fallbackRadius: r,
         },
-        restitution: 0.34,
-        friction: 0.72,
+        restitution: 0.26,
+        friction: 0.78,
+        linearDamping: 0.08,
+        angularDamping: 0.28,
+        groundLinearDamping: 1.6,
+        groundAngularDamping: 3.6,
         ccdEnabled: true,
       },
     });
@@ -236,8 +246,12 @@ export function createLooseProps(
             : def.category === 'camp'
               ? { kind: 'cylinder', halfHeight: 0.21, radius: 0.14, axis: 'x' }
               : { kind: 'cuboid', hx: 0.14, hy: 0.08, hz: 0.11 },
-        restitution: def.category === 'water' ? 0.26 : 0.18,
-        friction: 0.74,
+        restitution: def.category === 'water' ? 0.2 : 0.14,
+        friction: 0.8,
+        linearDamping: 0.12,
+        angularDamping: 0.35,
+        groundLinearDamping: 2.2,
+        groundAngularDamping: 4.0,
         ccdEnabled: true,
       },
     });

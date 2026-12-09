@@ -11,6 +11,7 @@ import {
   RigidBodyWorld,
 } from './rigidBodyWorld';
 import { ShelterGeometry } from './shelterGeometry';
+import { freezeStaticObject } from './staticTransforms';
 import type { SoundEngine } from './soundEngine';
 import type { BoxCollider } from './spatialPhysics';
 import { getActiveBlueprint, getTerrainHeight, setActiveWorldSeed } from './terrainMath';
@@ -334,4 +335,111 @@ test('buildArchitectureAndProps attaches RigidBodyWorld, simulates real props an
   } finally {
     props.dispose();
   }
+});
+
+test('RigidBodyWorld stops kicked faceted firewood cleanly and keeps gentle-slope logs settled', async () => {
+  await initRigidBodyPhysics();
+  const bp = getActiveBlueprint();
+  const sx = bp.spawnX;
+  const sz = bp.spawnZ;
+  const groundY = getTerrainHeight(sx, sz);
+
+  const logGeo = new THREE.CylinderGeometry(0.11, 0.12, 0.65, 8);
+  const logVerts = extractGeometryVertices(logGeo, 1, 1, 1, 'x');
+  logGeo.dispose();
+
+  const log = makeEntry('firewood_log', new THREE.Vector3(sx, groundY + 0.12, sz), {
+    mass: 0.9,
+    radius: 0.2,
+    onGroundYOffset: 0.12,
+    vel: new THREE.Vector3(5.5, 1.5, 0),
+    angVel: new THREE.Vector3(0, 0, -5),
+    rigidBodySpec: {
+      shape: { kind: 'convexHull', vertices: logVerts, fallbackRadius: 0.16 },
+      restitution: 0.12,
+      friction: 0.85,
+      linearDamping: 0.12,
+      angularDamping: 0.45,
+      groundLinearDamping: 2.2,
+      groundAngularDamping: 5.0,
+      ccdEnabled: true,
+    },
+  });
+
+  const harness = createHarness([log]);
+  for (let i = 0; i < 150; i++) {
+    harness.rbWorld.step({ dt: 1 / 60, elapsed: i / 60, carriedEntry: null });
+  }
+
+  const travel = Math.hypot(log.mesh.position.x - sx, log.mesh.position.z - sz);
+  assert.equal(log.resting, true, 'kicked firewood should settle and sleep within 2.5s');
+  assert.ok(travel > 0.3 && travel < 4.0, `kicked firewood travel should be bounded (got ${travel.toFixed(2)}m)`);
+  harness.rbWorld.dispose();
+});
+
+test('RigidBodyWorld unfreezes moving props for raycasting and applies second kicks mid-motion', async () => {
+  await initRigidBodyPhysics();
+  const bp = getActiveBlueprint();
+  const sx = bp.spawnX;
+  const sz = bp.spawnZ;
+  const groundY = getTerrainHeight(sx, sz);
+
+  const drumGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.95, 12);
+  const drumMesh = new THREE.Mesh(drumGeo, new THREE.MeshBasicMaterial());
+  drumMesh.position.set(sx, groundY + 0.475, sz);
+  freezeStaticObject(drumMesh);
+
+  const drum = makeEntry('oil_drum', drumMesh.position, {
+    mass: 2.5,
+    radius: 0.42,
+    onGroundYOffset: 0.475,
+    materialType: 'metal',
+    resting: true,
+    rigidBodySpec: {
+      shape: { kind: 'cylinder', halfHeight: 0.475, radius: 0.34, axis: 'y' },
+      restitution: 0.18,
+      friction: 0.68,
+      linearDamping: 0.14,
+      angularDamping: 0.35,
+      groundLinearDamping: 1.2,
+      groundAngularDamping: 2.6,
+    },
+  });
+  drum.mesh = drumMesh;
+
+  const harness = createHarness([drum]);
+  harness.rbWorld.step({ dt: 1 / 60, elapsed: 0, carriedEntry: null });
+
+  drum.vel.set(4, 1.5, 0);
+  drum.angVel.set(0, 0, -2);
+  drum.resting = false;
+
+  for (let i = 1; i <= 15; i++) {
+    harness.rbWorld.step({ dt: 1 / 60, elapsed: i / 60, carriedEntry: null });
+  }
+
+  assert.equal(drum.resting, false, 'drum should still be moving after 0.25s');
+  assert.ok(drum.mesh.position.x > sx + 0.4, 'drum should have moved forward');
+
+  const raycaster = new THREE.Raycaster(
+    new THREE.Vector3(drum.mesh.position.x, drum.mesh.position.y, drum.mesh.position.z + 2.0),
+    new THREE.Vector3(0, 0, -1),
+    0,
+    4.2
+  );
+  const hits = raycaster.intersectObject(drum.mesh, true);
+  assert.ok(hits.length > 0, 'raycaster must hit moving drum using updated matrixWorld');
+
+  const prevVelX = drum.vel.x;
+  drum.vel.x += 5.0;
+  drum.vel.y += 1.5;
+  harness.rbWorld.step({ dt: 1 / 60, elapsed: 16 / 60, carriedEntry: null });
+  assert.ok(
+    drum.vel.x > prevVelX + 3.0,
+    `second kick while already moving must accelerate body (before=${prevVelX.toFixed(2)}, after=${drum.vel.x.toFixed(2)})`
+  );
+
+  drumGeo.dispose();
+  (drumMesh.material as THREE.Material).dispose();
+  harness.rbWorld.dispose();
 });

@@ -28,6 +28,8 @@ export interface RigidBodyPropSpec {
   friction?: number;
   linearDamping?: number;
   angularDamping?: number;
+  groundLinearDamping?: number;
+  groundAngularDamping?: number;
   ccdEnabled?: boolean;
 }
 

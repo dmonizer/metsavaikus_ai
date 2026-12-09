@@ -11,15 +11,29 @@ export function extractGeometryVertices(
   geometry: THREE.BufferGeometry,
   sx = 1,
   sy = 1,
-  sz = 1
+  sz = 1,
+  axis: 'x' | 'y' | 'z' = 'y'
 ): Float32Array {
   const pos = geometry.getAttribute('position');
   if (!pos) return new Float32Array(0);
   const out = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
-    out[i * 3] = pos.getX(i) * sx;
-    out[i * 3 + 1] = pos.getY(i) * sy;
-    out[i * 3 + 2] = pos.getZ(i) * sz;
+    const px = pos.getX(i) * sx;
+    const py = pos.getY(i) * sy;
+    const pz = pos.getZ(i) * sz;
+    if (axis === 'x') {
+      out[i * 3] = -py;
+      out[i * 3 + 1] = px;
+      out[i * 3 + 2] = pz;
+    } else if (axis === 'z') {
+      out[i * 3] = px;
+      out[i * 3 + 1] = pz;
+      out[i * 3 + 2] = -py;
+    } else {
+      out[i * 3] = px;
+      out[i * 3 + 1] = py;
+      out[i * 3 + 2] = pz;
+    }
   }
   return out;
 }

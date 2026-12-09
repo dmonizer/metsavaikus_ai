@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { SurfaceMaterial } from '../../soundscape/types';
 import type { InteractiveEntry } from '../props/propTypes';
+import { unfreezeObject } from '../staticTransforms';
 import type { StreamBoulderInstanceSpec } from '../streamBoulderPromotion';
 import { getTerrainHeight, getWaterSurfaceAt } from '../terrainMath';
 import {
@@ -19,7 +20,11 @@ const CONTACT_COOLDOWN_SEC = 0.11;
 interface DynamicBodyRecord {
   entry: InteractiveEntry;
   body: RAPIER.RigidBody;
+  colliders: RAPIER.Collider[];
   colliderHandles: number[];
+  lastSyncedVel: THREE.Vector3;
+  lastSyncedAngVel: THREE.Vector3;
+  lowSpeedContactSec: number;
   wasCarried: boolean;
   inWater: boolean;
   settledNearPlayer: boolean;
@@ -59,6 +64,7 @@ export class DynamicPropBodies {
     this.deps.world.timestep = dt;
     this.deps.world.step(this.deps.eventQueue);
 
+    this.applyContactDampingAndSettle(dt);
     this.syncBodiesAfterStep();
     this.drainContactEvents(params);
   }
@@ -111,17 +117,23 @@ export class DynamicPropBodies {
 
       const body = world.createRigidBody(desc);
       const colliderDescs = buildPropColliderDescs(rapier, entry, spec);
+      const colliders: RAPIER.Collider[] = [];
       const colliderHandles: number[] = [];
       const rec: DynamicBodyRecord = {
         entry,
         body,
+        colliders,
         colliderHandles,
+        lastSyncedVel: startSleeping ? new THREE.Vector3() : entry.vel.clone(),
+        lastSyncedAngVel: startSleeping ? new THREE.Vector3() : entry.angVel.clone(),
+        lowSpeedContactSec: 0,
         wasCarried: false,
         inWater: false,
         settledNearPlayer,
       };
       for (let c = 0; c < colliderDescs.length; c++) {
         const col = world.createCollider(colliderDescs[c], body);
+        colliders.push(col);
         colliderHandles.push(col.handle);
         this.recordByColliderHandle.set(col.handle, rec);
       }
@@ -155,32 +167,47 @@ export class DynamicPropBodies {
       if (rec.wasCarried) {
         rec.wasCarried = false;
         rec.settledNearPlayer = true;
+        rec.lowSpeedContactSec = 0;
         const p = entry.mesh.position;
         const q = entry.mesh.quaternion;
         body.setTranslation({ x: p.x, y: p.y, z: p.z }, false);
         body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, false);
         body.setLinvel({ x: entry.vel.x, y: entry.vel.y, z: entry.vel.z }, false);
         body.setAngvel({ x: entry.angVel.x, y: entry.angVel.y, z: entry.angVel.z }, false);
+        rec.lastSyncedVel.copy(entry.vel);
+        rec.lastSyncedAngVel.copy(entry.angVel);
         body.setEnabled(true);
         body.wakeUp();
         entry.resting = false;
-      } else if (!entry.resting && body.isSleeping()) {
-        rec.settledNearPlayer = true;
-        const p = entry.mesh.position;
-        const q = entry.mesh.quaternion;
-        body.setTranslation({ x: p.x, y: p.y, z: p.z }, false);
-        body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, false);
-        body.setLinvel({ x: entry.vel.x, y: entry.vel.y, z: entry.vel.z }, false);
-        body.setAngvel({ x: entry.angVel.x, y: entry.angVel.y, z: entry.angVel.z }, false);
-        body.wakeUp();
-      } else if (!rec.settledNearPlayer && playerPos && body.isSleeping()) {
-        const p = body.translation();
-        const dx = p.x - playerPos.x;
-        const dz = p.z - playerPos.z;
-        if (dx * dx + dz * dz <= WAKE_NEAR_PLAYER_DIST_SQ) {
+      } else {
+        const velMutated =
+          entry.vel.distanceToSquared(rec.lastSyncedVel) > 1e-6 ||
+          entry.angVel.distanceToSquared(rec.lastSyncedAngVel) > 1e-6;
+        if (velMutated || (!entry.resting && body.isSleeping())) {
           rec.settledNearPlayer = true;
+          rec.lowSpeedContactSec = 0;
+          if (body.isSleeping()) {
+            const p = entry.mesh.position;
+            const q = entry.mesh.quaternion;
+            body.setTranslation({ x: p.x, y: p.y, z: p.z }, false);
+            body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, false);
+          }
+          body.setLinvel({ x: entry.vel.x, y: entry.vel.y, z: entry.vel.z }, false);
+          body.setAngvel({ x: entry.angVel.x, y: entry.angVel.y, z: entry.angVel.z }, false);
+          rec.lastSyncedVel.copy(entry.vel);
+          rec.lastSyncedAngVel.copy(entry.angVel);
           body.wakeUp();
           entry.resting = false;
+        } else if (!rec.settledNearPlayer && playerPos && body.isSleeping()) {
+          const p = body.translation();
+          const dx = p.x - playerPos.x;
+          const dz = p.z - playerPos.z;
+          if (dx * dx + dz * dz <= WAKE_NEAR_PLAYER_DIST_SQ) {
+            rec.settledNearPlayer = true;
+            rec.lowSpeedContactSec = 0;
+            body.wakeUp();
+            entry.resting = false;
+          }
         }
       }
 
@@ -273,6 +300,67 @@ export class DynamicPropBodies {
     }
   }
 
+  private hasSurfaceContact(rec: DynamicBodyRecord): boolean {
+    const { world } = this.deps;
+    for (let i = 0; i < rec.colliders.length; i++) {
+      let hit = false;
+      const col = rec.colliders[i];
+      world.contactPairsWith(col, (other) => {
+        if (hit) return;
+        world.contactPair(col, other, (manifold) => {
+          if (manifold.numContacts() > 0) hit = true;
+        });
+      });
+      if (hit) return true;
+    }
+    return false;
+  }
+
+  private applyContactDampingAndSettle(dt: number): void {
+    for (const rec of this.records.values()) {
+      const { entry, body } = rec;
+      if (!body.isEnabled() || body.isSleeping() || rec.inWater) {
+        rec.lowSpeedContactSec = 0;
+        continue;
+      }
+      if (!this.hasSurfaceContact(rec)) {
+        rec.lowSpeedContactSec = 0;
+        continue;
+      }
+
+      const spec = entry.rigidBodySpec;
+      const groundLinDamp = spec?.groundLinearDamping ?? 1.8;
+      const groundAngDamp = spec?.groundAngularDamping ?? 3.2;
+      const linFactor = Math.exp(-groundLinDamp * dt);
+      const angFactor = Math.exp(-groundAngDamp * dt);
+      const v = body.linvel();
+      const w = body.angvel();
+      const vx = v.x * linFactor;
+      const vy = v.y;
+      const vz = v.z * linFactor;
+      const wx = w.x * angFactor;
+      const wy = w.y * angFactor;
+      const wz = w.z * angFactor;
+      const linSpeedSq = vx * vx + vy * vy + vz * vz;
+      const angSpeedSq = wx * wx + wy * wy + wz * wz;
+
+      if (linSpeedSq < 0.025 && angSpeedSq < 0.14) {
+        rec.lowSpeedContactSec += dt;
+        if (rec.lowSpeedContactSec >= 0.22) {
+          body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+          body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+          body.sleep();
+          continue;
+        }
+      } else {
+        rec.lowSpeedContactSec = 0;
+      }
+
+      body.setLinvel({ x: vx, y: vy, z: vz }, false);
+      body.setAngvel({ x: wx, y: wy, z: wz }, false);
+    }
+  }
+
   private syncBodiesAfterStep(): void {
     const { updateInteractivePosition, invalidateLightShadows } = this.deps;
     for (const rec of this.records.values()) {
@@ -283,18 +371,24 @@ export class DynamicPropBodies {
 
       const t = body.translation();
       const q = body.rotation();
+      unfreezeObject(entry.mesh);
       entry.mesh.position.set(t.x, t.y, t.z);
       entry.mesh.quaternion.set(q.x, q.y, q.z, q.w);
+      entry.mesh.updateMatrixWorld(true);
 
       if (sleeping) {
         entry.vel.set(0, 0, 0);
         entry.angVel.set(0, 0, 0);
+        rec.lastSyncedVel.set(0, 0, 0);
+        rec.lastSyncedAngVel.set(0, 0, 0);
         entry.resting = true;
       } else {
         const v = body.linvel();
         const w = body.angvel();
         entry.vel.set(v.x, v.y, v.z);
         entry.angVel.set(w.x, w.y, w.z);
+        rec.lastSyncedVel.set(v.x, v.y, v.z);
+        rec.lastSyncedAngVel.set(w.x, w.y, w.z);
         entry.resting = false;
         invalidateLightShadows();
       }
