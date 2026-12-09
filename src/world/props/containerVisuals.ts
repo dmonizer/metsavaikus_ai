@@ -90,6 +90,16 @@ export function registerContainerCrate({
     carryable: true,
     kickable: true,
     breakable: true,
+    breakSpeedThreshold: 6.8,
+    onBreakImpact: () => {
+      if (entry.gathered) return false;
+      entry.gathered = true;
+      entry.resting = true;
+      entry.mesh.visible = false;
+      ctx.interactiveIndex.delete(entry);
+      ctx.markLightShadowsDirty();
+      return true;
+    },
     isDynamic: true,
     resting: true,
     materialType: 'wood',

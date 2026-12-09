@@ -303,8 +303,10 @@ export class DynamicPropBodies {
 
       const t = body.translation();
       const surface = this.deps.staticBridge.resolveSurfaceKind(t.x, t.y, t.z, entry.radius);
-      const linMult = surface === 'road_or_floor' ? 0.65 : surface === 'trail' ? 1.45 : 2.5;
-      const angMult = surface === 'road_or_floor' ? 0.65 : surface === 'trail' ? 1.6 : 3.0;
+      const linMult =
+        surface === 'road_or_floor' ? 0.65 : surface === 'trail' ? 1.45 : surface === 'mud' ? 3.4 : 2.5;
+      const angMult =
+        surface === 'road_or_floor' ? 0.65 : surface === 'trail' ? 1.6 : surface === 'mud' ? 3.8 : 3.0;
       const spec = entry.rigidBodySpec;
       const groundLinDamp = (spec?.groundLinearDamping ?? 1.8) * linMult;
       const groundAngDamp = (spec?.groundAngularDamping ?? 3.2) * angMult;
@@ -320,9 +322,9 @@ export class DynamicPropBodies {
       const wz = w.z * angFactor;
       const linSpeedSq = vx * vx + vy * vy + vz * vz;
       const angSpeedSq = wx * wx + wy * wy + wz * wz;
-      const linStopSq = surface === 'grass_or_forest' ? 0.08 : 0.025;
-      const angStopSq = surface === 'grass_or_forest' ? 0.35 : 0.14;
-      const settleDuration = surface === 'grass_or_forest' ? 0.14 : 0.24;
+      const linStopSq = surface === 'road_or_floor' ? 0.025 : surface === 'mud' ? 0.11 : 0.08;
+      const angStopSq = surface === 'road_or_floor' ? 0.14 : surface === 'mud' ? 0.42 : 0.35;
+      const settleDuration = surface === 'road_or_floor' ? 0.24 : surface === 'mud' ? 0.11 : 0.14;
 
       if (linSpeedSq < linStopSq && angSpeedSq < angStopSq) {
         rec.lowSpeedContactSec += dt;

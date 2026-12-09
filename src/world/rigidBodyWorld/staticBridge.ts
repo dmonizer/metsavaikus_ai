@@ -1,36 +1,43 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
+import type { SurfaceMaterial } from '../../soundscape/types';
 import { isPointOnBoardwalkZone, type BoardwalkZone, type CampfireEntry, type CircleCollider } from '../props/propTypes';
-import {
-  CAMPFIRE_RING_RADIUS_M,
-  CAMPFIRE_RING_STONE_RADIUS_M,
-  CAMPFIRE_RING_STONES,
-} from '../props/campfiresAndTents/campfireHeatIgnition';
 import type { Footprint, ShelterGeometry } from '../shelterGeometry';
 import type { BoxCollider } from '../spatialPhysics';
 import type { StreamBoulderInstanceSpec } from '../streamBoulderPromotion';
-import { distToRoadDetail, getTerrainHeight } from '../terrainMath';
+import { resolveSurfaceMaterial } from '../surfaceMaterial';
+import { distToRoadDetail, getActiveBlueprint, getSwampFactor, getTerrainHeight, isInBogBasin } from '../terrainMath';
+import { createCampfirePitColliders } from './campfirePitColliders';
 import { computeStreamBedFloorY } from '../waterInteraction';
 import type { RapierModule } from './rapierLoader';
 import type { VegetationColliderQuery } from './types';
 
 const TERRAIN_TILE_SIZE = 16;
 const TERRAIN_SUBDIVS = 8;
-const TERRAIN_GRID_VERTICES = TERRAIN_SUBDIVS + 1;
+const STREAM_TERRAIN_SUBDIVS = 24;
 const TERRAIN_TILE_TTL = 180;
 const DYNAMIC_STATIC_TTL = 90;
+
+function tileOverlapsStream(minX: number, maxX: number, minZ: number, maxZ: number): boolean {
+  const streams = getActiveBlueprint().streams;
+  for (let i = 0; i < streams.length; i++) {
+    const s = streams[i];
+    if (s.maxX >= minX - 2 && s.minX <= maxX + 2 && s.maxZ >= minZ - 2 && s.minZ <= maxZ + 2) {
+      return true;
+    }
+  }
+  return false;
+}
 
 const _basisX = new THREE.Vector3();
 const _basisY = new THREE.Vector3();
 const _basisZ = new THREE.Vector3();
 const _rotMat = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
-const _quatAlt = new THREE.Quaternion();
 const _yAxis = new THREE.Vector3(0, 1, 0);
-const _zAxis = new THREE.Vector3(0, 0, 1);
 
 export type StaticColliderMaterial = 'wood' | 'stone' | 'ground';
-export type RollingSurfaceKind = 'road_or_floor' | 'trail' | 'grass_or_forest';
+export type RollingSurfaceKind = 'road_or_floor' | 'trail' | 'mud' | 'grass_or_forest';
 
 export interface StaticBridgeDeps {
   rapier: RapierModule;
@@ -92,20 +99,41 @@ export class StaticColliderBridge {
     return this.colliderMaterials.get(handle);
   }
 
-  resolveSurfaceKind(x: number, y: number, z: number, radius: number): RollingSurfaceKind {
+  resolveSurfaceMaterialAt(x: number, y: number, z: number, radius: number): SurfaceMaterial {
     const { boardwalkZones, shelters } = this.deps;
+    let onBoardwalk = false;
     for (let i = 0; i < boardwalkZones.length; i++) {
       const zone = boardwalkZones[i];
       if (isPointOnBoardwalkZone(zone, x, z) && y - radius <= zone.y + 0.25) {
-        return 'road_or_floor';
+        onBoardwalk = true;
+        break;
       }
     }
     const floorY = shelters.floorHeight(x, z, -9999);
-    if (floorY > -9000 && y - radius <= floorY + 0.25) {
+    const onFloor = floorY > -9000 && y - radius <= floorY + 0.25;
+    const terrainY = getTerrainHeight(x, z);
+    const onGroundLevel = y - radius <= terrainY + 0.35;
+    const road = distToRoadDetail(x, z);
+    const swampWading = onGroundLevel && (isInBogBasin(x, z) || getSwampFactor(x, z) > 0.45);
+    return resolveSurfaceMaterial({
+      onBoardwalk,
+      inWater: false,
+      structure: onFloor || !onGroundLevel
+        ? { id: 'shelter', quality: 'intact', floorMaterial: 'wooden_floor' }
+        : null,
+      swampWading,
+      road,
+      biomeId: 'forest',
+    });
+  }
+
+  resolveSurfaceKind(x: number, y: number, z: number, radius: number): RollingSurfaceKind {
+    const material = this.resolveSurfaceMaterialAt(x, y, z, radius);
+    if (material === 'wooden_boardwalk' || material === 'wooden_floor' || material === 'gravel') {
       return 'road_or_floor';
     }
+    if (material === 'mud') return 'mud';
     const road = distToRoadDetail(x, z);
-    if (road.dist < 3.3 && !road.isTrail) return 'road_or_floor';
     if (road.dist < 3.3 && road.isTrail) return 'trail';
     return 'grass_or_forest';
   }
@@ -318,37 +346,9 @@ export class StaticColliderBridge {
     for (let i = 0; i < campfires.length; i++) {
       const cf = campfires[i];
       if (this.campfireMap.has(cf)) continue;
-      const colliders: RAPIER.Collider[] = [];
-      for (let s = 0; s < CAMPFIRE_RING_STONES; s++) {
-        const angle = (s / CAMPFIRE_RING_STONES) * Math.PI * 2;
-        const stoneDesc = rapier.ColliderDesc.ball(CAMPFIRE_RING_STONE_RADIUS_M)
-          .setTranslation(
-            cf.x + Math.cos(angle) * CAMPFIRE_RING_RADIUS_M,
-            cf.y + 0.12,
-            cf.z + Math.sin(angle) * CAMPFIRE_RING_RADIUS_M
-          )
-          .setFriction(0.78)
-          .setRestitution(0.28);
-        const col = world.createCollider(stoneDesc);
-        this.colliderMaterials.set(col.handle, 'stone');
-        colliders.push(col);
-      }
-
-      const baseLogAngles = [0.28, -0.85];
-      const baseLogHeights = [0.11, 0.16];
-      _quatAlt.setFromAxisAngle(_zAxis, Math.PI * 0.5);
-      for (let b = 0; b < baseLogAngles.length; b++) {
-        _quat.setFromAxisAngle(_yAxis, baseLogAngles[b]).multiply(_quatAlt);
-        const logDesc = rapier.ColliderDesc.capsule(0.36, 0.082)
-          .setTranslation(cf.x, cf.y + baseLogHeights[b], cf.z)
-          .setRotation({ x: _quat.x, y: _quat.y, z: _quat.z, w: _quat.w })
-          .setFriction(0.82)
-          .setRestitution(0.2);
-        const col = world.createCollider(logDesc);
-        this.colliderMaterials.set(col.handle, 'wood');
-        colliders.push(col);
-      }
-
+      const colliders = createCampfirePitColliders(rapier, world, cf, (handle, mat) => {
+        this.colliderMaterials.set(handle, mat);
+      });
       this.campfireMap.set(cf, colliders);
     }
   }
@@ -369,15 +369,24 @@ export class StaticColliderBridge {
         }
         const cx = (tx + 0.5) * TERRAIN_TILE_SIZE;
         const cz = (tz + 0.5) * TERRAIN_TILE_SIZE;
-        const step = TERRAIN_TILE_SIZE / TERRAIN_SUBDIVS;
         const startX = cx - TERRAIN_TILE_SIZE * 0.5;
         const startZ = cz - TERRAIN_TILE_SIZE * 0.5;
-        const heights = new Float32Array(TERRAIN_GRID_VERTICES * TERRAIN_GRID_VERTICES);
-        for (let col = 0; col <= TERRAIN_SUBDIVS; col++) {
+        const subdivs = tileOverlapsStream(
+          startX,
+          startX + TERRAIN_TILE_SIZE,
+          startZ,
+          startZ + TERRAIN_TILE_SIZE
+        )
+          ? STREAM_TERRAIN_SUBDIVS
+          : TERRAIN_SUBDIVS;
+        const gridVerts = subdivs + 1;
+        const step = TERRAIN_TILE_SIZE / subdivs;
+        const heights = new Float32Array(gridVerts * gridVerts);
+        for (let col = 0; col <= subdivs; col++) {
           const sx = startX + col * step;
-          for (let row = 0; row <= TERRAIN_SUBDIVS; row++) {
+          for (let row = 0; row <= subdivs; row++) {
             const sz = startZ + row * step;
-            heights[col * TERRAIN_GRID_VERTICES + row] = computeStreamBedFloorY(
+            heights[col * gridVerts + row] = computeStreamBedFloorY(
               sx,
               sz,
               getTerrainHeight(sx, sz)
@@ -385,8 +394,8 @@ export class StaticColliderBridge {
           }
         }
         const desc = this.deps.rapier.ColliderDesc.heightfield(
-          TERRAIN_SUBDIVS,
-          TERRAIN_SUBDIVS,
+          subdivs,
+          subdivs,
           heights,
           { x: TERRAIN_TILE_SIZE, y: 1, z: TERRAIN_TILE_SIZE }
         )

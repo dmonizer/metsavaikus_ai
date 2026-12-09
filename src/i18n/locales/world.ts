@@ -75,6 +75,9 @@ const en = {
   'prop.lanternDesc': 'Matte-black hurricane kerosene lantern glowing against the mist.',
   'prop.lanternLit': 'Lantern lit.',
   'prop.lanternDimmed': 'Lantern dimmed.',
+  'prop.lanternExtinguished': 'Water snuffs out the lantern flame.',
+  'prop.lanternShattered': 'CRASH! The glass lantern shatters.',
+  'prop.lanternShatteredDesc': 'Bent blackened lantern frame with shattered glass.',
   'prop.splitFirewoodName': 'Split Firewood (Küttepuu)',
   'prop.splitFirewoodDesc':
     'Dry split timber (+0.75 kg). Carry 3 pieces to build a campfire anywhere dry.',
@@ -125,6 +128,7 @@ const en = {
     'Shattered the fallen log into {count} pieces of Split Firewood! Press [E] on pieces to pack them.',
   'toast.deadfallInspect':
     'Fallen Log (Lamav palk): Weathered forest deadwood. Kick [F] twice to break it into firewood pieces.',
+  'toast.crateSmashed': 'SMASH! The wooden crate breaks apart.',
   'toast.gatherGently': 'Press [E] to gather mushrooms gently.',
   'toast.wontBudge': "You push against the {name}, but it won't budge.",
   'toast.wokeEarly': 'Woke early at {time} ({hours}h slept) — Energy {energy}%.',
@@ -229,6 +233,9 @@ const et: Record<keyof typeof en, string> = {
   'prop.lanternDesc': 'Mattmust petrooleumilatern, mis kumab udus.',
   'prop.lanternLit': 'Latern süüdatud.',
   'prop.lanternDimmed': 'Latern kustutatud.',
+  'prop.lanternExtinguished': 'Vesi kustutab laterna leegi.',
+  'prop.lanternShattered': 'KLIRR! Laterna klaas purunes kildudeks.',
+  'prop.lanternShatteredDesc': 'Kõver tahmunud laternaraam purunenud klaasiga.',
   'prop.splitFirewoodName': 'Küttepuu',
   'prop.splitFirewoodDesc':
     'Kuiv lõhutud puit (+0.75 kg). Kanna 3 halgu, et teha lõke ükskõik kuhu kuivale maale.',
@@ -278,6 +285,7 @@ const et: Record<keyof typeof en, string> = {
     'Purustasid lamava palgi {count} küttepuuks! Vajuta halgudel [E], et need kaasa võtta.',
   'toast.deadfallInspect':
     'Lamav palk: Kuivanud metsapuit. Löö [F] kaks korda, et murda see küttepuudeks.',
+  'toast.crateSmashed': 'PRAKS! Puukast purunes laiali.',
   'toast.gatherGently': 'Vajuta [E], et seeni ettevaatlikult korjata.',
   'toast.wontBudge': 'Lükkad objekti ({name}), kuid see ei liigu paigast.',
   'toast.wokeEarly': 'Ärkasid varem kell {time} (magatud {hours}h) — Energia {energy}%.',

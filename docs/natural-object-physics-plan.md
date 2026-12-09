@@ -174,7 +174,11 @@ For any awake rigid body overlapping water (`getWaterSurfaceAt` in `src/world/te
 - **Primary files:** `src/world/props/campfiresAndTents/campfireHeatIgnition.ts`, `src/world/props/campfiresAndTents/campfireSystem.ts`, `src/world/campfireFire.ts`, `src/world/rigidBodyWorld/staticBridge.ts`, `src/components/runtime/interactionController/interactionControllerPropPhysics.ts`.
 - **Exit criteria:** Repeatedly throwing logs into a campfire produces varied physical resting poses, occasional rebounds off stones, impulse-scaled sparks, and reliable ignition when resting in the coals.
 
-### Stage 4 — Water Buoyancy, Breakability & Contact Audio
-- **Scope:** Add Archimedes buoyancy, water drag, righting torque, and stream drift (`getWaterSurfaceAt`, `getStreamSampleAt`); wire surface-material friction/restitution (`surfaceMaterial.ts`); add impact-based crate smashing (spilling loot + wood debris) and glass lantern shattering / water extinguishing; drive contact-manifold impulse audio events.
-- **Primary files:** `src/world/rigidBodyWorld.ts`, `src/world/surfaceMaterial.ts`, `src/world/waterInteraction.ts`, `src/world/props/dynamicPropsBuilder/houseLanterns.ts`, `src/world/soundscapeAdapter.ts`, `src/components/runtime/interactionController/interactionControllerPropPhysics.ts`.
+### Stage 4 — Water Buoyancy, Breakability & Contact Audio *(Implemented)*
+- **Status:** `[x]` Complete on branch `natural-object-physics`.
+- **Completed:**
+  - [x] Implemented submerged-fraction Archimedes buoyancy, equilibrium bobbing, angular righting torque, and downstream drift along `getStreamSampleAt` inside `waterInteraction.ts` + `propEffects.ts` (wood logs and empty crates float and drift downstream; heavy full crates `>= 8 kg`, stones, barrels, and lanterns sink onto stream/lake beds).
+  - [x] Extinguished submerged lit lanterns via `onWaterSubmerge` and coupled `resolveSurfaceMaterial` (`wooden_boardwalk`, `wooden_floor`, `gravel`, `mud`, `forest_floor`) into static ground rolling damping & contact audio events (`staticBridge.ts`, `propBodies.ts`).
+  - [x] Added impact-threshold breakability (`propBreakage.ts`, `containerVisuals.ts`, `houseLanterns.ts`) spilling crate stacks/bottles as loose rigid bodies + wood splinters and shattering lantern globes while extinguishing their point lights and emitting `object.break` audio events.
+- **Primary files:** `src/world/rigidBodyWorld/propEffects.ts`, `src/world/rigidBodyWorld/staticBridge.ts`, `src/world/rigidBodyWorld/propBodies.ts`, `src/world/waterInteraction.ts`, `src/world/props/containerVisuals.ts`, `src/world/props/dynamicPropsBuilder/houseLanterns.ts`, `src/components/runtime/interactionController/propBreakage.ts`.
 - **Exit criteria:** Logs and empty crates float and drift down streams while stones, drums, and full crates sink; hard impacts break crates/lanterns and produce material- and impulse-appropriate audio; `perf:compare` shows no regression during idle exploration.

@@ -716,3 +716,111 @@ test('RigidBodyWorld simulates campfire stone ring collisions and heat-driven ig
     props.dispose();
   }
 });
+
+test('RigidBodyWorld floats empty crates/driftwood in streams, sinks loaded crates, extinguishes lanterns in water, and smashes breakables on high-speed impact', async () => {
+  await initRigidBodyPhysics();
+  const bp = getActiveBlueprint();
+  let streamPt: { x: number; waterY: number; z: number } | undefined;
+  for (let s = 0; s < bp.streams.length && !streamPt; s++) {
+    streamPt = bp.streams[s].points.find((p) => p.depth >= 0.22);
+  }
+  assert.ok(streamPt, 'expected stream point with >= 0.22m depth for buoyancy drift test');
+  const pt = streamPt;
+
+  const textures = {} as WorldTextures;
+  const scene = new THREE.Scene();
+  const sound = {
+    playImpact() {},
+    playGatherMushroom() {},
+    playFireSparkBurst() {},
+    playPhysicalImpactFallback() {},
+    getSoundscapeEngine() { return null; },
+  } as unknown as SoundEngine;
+  const props = buildArchitectureAndProps(scene, textures, sound, () => {}, false);
+  try {
+    const rbWorld = props.rigidBodyWorld!;
+    const floatingLog = props.spawnPickupItemAt(pt.x, pt.z, 'firewood', {
+      yOverride: pt.waterY + 0.02,
+      resting: false,
+    }).entry!;
+    floatingLog.resting = false;
+    floatingLog.vel.set(0, -0.3, 0);
+
+    const emptyCrate = props.spawnCrateAt(0, 0, { size: 0.68, yOverride: 0.2 });
+    emptyCrate.resting = false;
+    emptyCrate.vel.set(0, -0.5, 0);
+    const fullCrate = props.spawnCrateAt(1.8, 0, {
+      size: 0.68,
+      yOverride: 0.2,
+      items: [{ itemId: 'bottle_1l', qty: 6 }],
+    });
+    fullCrate.resting = false;
+    fullCrate.vel.set(0, -0.5, 0);
+
+    const playerPos = new THREE.Vector3(pt.x, pt.waterY + 1, pt.z);
+    for (let i = 0; i < 75; i++) {
+      rbWorld.step({ dt: 1 / 60, elapsed: i / 60, carriedEntry: null, playerPos });
+      rbWorld.step({
+        dt: 0,
+        elapsed: i / 60,
+        carriedEntry: null,
+        playerPos: new THREE.Vector3(0, 1, 0),
+      });
+    }
+    const downstreamDist = Math.hypot(
+      floatingLog.mesh.position.x - pt.x,
+      floatingLog.mesh.position.z - pt.z
+    );
+    assert.ok(downstreamDist > 0.2, `floating firewood log should drift downstream (dist=${downstreamDist.toFixed(3)}m)`);
+    assert.ok(
+      fullCrate.mesh.position.y < emptyCrate.mesh.position.y - 0.1,
+      `heavy full crate should ride/sink deeper than empty crate (fullY=${fullCrate.mesh.position.y.toFixed(2)}, emptyY=${emptyCrate.mesh.position.y.toFixed(2)})`
+    );
+
+    const lantern = props.dynamicObjects.find((d) => d.onWaterSubmerge && d.breakSpeedThreshold);
+    assert.ok(lantern, 'expected shatterable extinguishable lantern');
+    let submerged = false;
+    const origSubmerge = lantern.onWaterSubmerge!;
+    lantern.onWaterSubmerge = () => {
+      submerged = true;
+      origSubmerge();
+    };
+    lantern.mesh.position.set(pt.x, pt.waterY + 0.02, pt.z);
+    lantern.vel.set(0, -3.5, 0);
+    lantern.resting = false;
+    for (let i = 0; i < 15; i++) {
+      rbWorld.step({
+        dt: 1 / 60,
+        elapsed: 2 + i / 60,
+        carriedEntry: null,
+        playerPos: new THREE.Vector3(pt.x, pt.waterY + 1, pt.z),
+      });
+    }
+    assert.equal(submerged, true, 'expected lantern entering stream water to trigger water extinguish');
+
+    let breakSpeed = 0;
+    const smashCrate = props.spawnCrateAt(bp.spawnX, bp.spawnZ, {
+      size: 0.64,
+      items: [{ itemId: 'rye_bread', qty: 2 }],
+    });
+    smashCrate.mesh.position.y = getTerrainHeight(bp.spawnX, bp.spawnZ) + 0.5;
+    smashCrate.vel.set(0, -14, 0);
+    smashCrate.resting = false;
+    for (let i = 0; i < 30; i++) {
+      rbWorld.step({
+        dt: 1 / 60,
+        elapsed: 3 + i / 60,
+        carriedEntry: null,
+        playerPos: new THREE.Vector3(bp.spawnX, getTerrainHeight(bp.spawnX, bp.spawnZ), bp.spawnZ),
+        onContactImpact: (ev) => {
+          if (ev.entry === smashCrate && ev.impactSpeed > breakSpeed) {
+            breakSpeed = ev.impactSpeed;
+          }
+        },
+      });
+    }
+    assert.ok(breakSpeed >= (smashCrate.breakSpeedThreshold ?? 6.8), `high-speed crate drop should cross break threshold (got ${breakSpeed.toFixed(2)} m/s)`);
+  } finally {
+    props.dispose();
+  }
+});

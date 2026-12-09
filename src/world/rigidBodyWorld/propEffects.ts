@@ -1,18 +1,35 @@
+import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { SurfaceMaterial } from '../../soundscape/types';
 import type { InteractiveEntry } from '../props/propTypes';
 import type { StreamBoulderInstanceSpec } from '../streamBoulderPromotion';
 import { getWaterSurfaceAt } from '../terrainMath';
-import { computePropSplashImpulse, isHeavySinkingProp } from '../waterInteraction';
+import {
+  computePropSplashImpulse,
+  computeStreamDriftVelocity,
+  computeSubmergedFraction,
+  isHeavySinkingProp,
+} from '../waterInteraction';
 import type { StaticColliderBridge } from './staticBridge';
 import type { StepRigidBodyWorldParams } from './types';
 
 const CONTACT_COOLDOWN_SEC = 0.11;
+const _bodyQuat = new THREE.Quaternion();
+const _localUp = new THREE.Vector3();
+const _rightingTorque = new THREE.Vector3();
+const _worldUp = new THREE.Vector3(0, 1, 0);
 
 export interface PropEffectRecord {
   entry: InteractiveEntry;
   body: RAPIER.RigidBody;
+  colliders: RAPIER.Collider[];
   inWater: boolean;
+}
+
+function setRecordFriction(rec: PropEffectRecord, friction: number): void {
+  for (let i = 0; i < rec.colliders.length; i++) {
+    rec.colliders[i].setFriction(friction);
+  }
 }
 
 export function applyPropWaterInteraction(
@@ -29,15 +46,20 @@ export function applyPropWaterInteraction(
     t.y - entry.radius <= water.waterY + 0.03;
 
   if (!inWaterNow) {
-    rec.inWater = false;
+    if (rec.inWater) {
+      rec.inWater = false;
+      setRecordFriction(rec, entry.rigidBodySpec?.friction ?? 0.8);
+    }
     return;
   }
 
   const v = body.linvel();
-  const sinks = isHeavySinkingProp(entry.materialType, entry.mass);
+  const sinks = isHeavySinkingProp(entry.materialType, entry.mass, Boolean(entry.container));
 
   if (!rec.inWater) {
     rec.inWater = true;
+    setRecordFriction(rec, 0.08);
+    entry.onWaterSubmerge?.();
     const horizSpeed = Math.hypot(v.x, v.z);
     const splash = computePropSplashImpulse(
       entry.radius,
@@ -75,23 +97,56 @@ export function applyPropWaterInteraction(
 
   const lin = body.linvel();
   const ang = body.angvel();
+  const q = body.rotation();
+  const submergedFrac = computeSubmergedFraction(t.y, entry.radius, water.waterY);
+  const drift =
+    !sinks && water.kind === 'stream'
+      ? computeStreamDriftVelocity(t.x, t.z, submergedFrac)
+      : null;
+
+  _bodyQuat.set(q.x, q.y, q.z, q.w);
+  _localUp.set(0, 1, 0).applyQuaternion(_bodyQuat);
+  _rightingTorque.crossVectors(_localUp, _worldUp);
+  const rightingGain = (sinks ? 1.8 : 4.2) * submergedFrac * dt;
+
   if (sinks && t.y < water.waterY) {
-    const nextVy = Math.max(-2.4, lin.y + 7.4 * dt);
+    const buoyRatio = entry.container ? 0.72 : 0.45;
+    const nextVy = Math.max(-2.4, lin.y + 15.0 * buoyRatio * submergedFrac * dt);
     const damp = Math.pow(0.14, dt);
     const angDamp = Math.pow(0.16, dt);
     body.setLinvel({ x: lin.x * damp, y: nextVy, z: lin.z * damp }, true);
-    body.setAngvel({ x: ang.x * angDamp, y: ang.y * angDamp, z: ang.z * angDamp }, true);
-  } else if (!sinks) {
-    const targetY = water.waterY - Math.min(0.16, entry.radius * 0.45) + entry.onGroundYOffset;
-    const depth = targetY - t.y;
-    const accelY = depth > -0.05 ? Math.min(34, depth * 38 - lin.y * 8 + 15) : 0;
-    const damp = Math.pow(0.22, dt);
-    const angDamp = Math.pow(0.2, dt);
-    body.setLinvel(
-      { x: lin.x * damp, y: lin.y + accelY * dt, z: lin.z * damp },
+    body.setAngvel(
+      {
+        x: ang.x * angDamp + _rightingTorque.x * rightingGain,
+        y: ang.y * angDamp,
+        z: ang.z * angDamp + _rightingTorque.z * rightingGain,
+      },
       true
     );
-    body.setAngvel({ x: ang.x * angDamp, y: ang.y * angDamp, z: ang.z * angDamp }, true);
+  } else if (!sinks) {
+    const draftOffset = Math.min(0.18, entry.radius * 0.42);
+    const targetY = water.waterY - draftOffset + entry.onGroundYOffset;
+    const depth = targetY - t.y;
+    const buoyAccel = 15.0 * (0.4 + submergedFrac * 1.45) + depth * 28 - lin.y * 6.5;
+    const nextVy = lin.y + buoyAccel * dt;
+    const damp = Math.pow(0.24, dt);
+    const angDamp = Math.pow(0.18, dt);
+    let nextVx = lin.x * damp;
+    let nextVz = lin.z * damp;
+    if (drift) {
+      const flowBlend = 1 - Math.exp(-3.4 * dt);
+      nextVx += (drift.vx - nextVx) * flowBlend;
+      nextVz += (drift.vz - nextVz) * flowBlend;
+    }
+    body.setLinvel({ x: nextVx, y: nextVy, z: nextVz }, true);
+    body.setAngvel(
+      {
+        x: ang.x * angDamp + _rightingTorque.x * rightingGain,
+        y: ang.y * angDamp,
+        z: ang.z * angDamp + _rightingTorque.z * rightingGain,
+      },
+      true
+    );
   }
 }
 
@@ -138,6 +193,7 @@ export function drainPropContactEvents<T extends PropEffectRecord>(
     if (elapsed - lastAt < CONTACT_COOLDOWN_SEC) return;
     contactCooldowns.set(pairKey, elapsed);
 
+    const t = primary.body.translation();
     let material: SurfaceMaterial = primary.entry.materialType ?? 'wood';
     if (otherRec) {
       const mA = primary.entry.materialType ?? 'wood';
@@ -151,10 +207,12 @@ export function drainPropContactEvents<T extends PropEffectRecord>(
     } else if (staticHandle !== undefined) {
       const staticMat = staticBridge.getColliderMaterial(staticHandle);
       if (staticMat === 'stone') material = 'stone';
-      else if (staticMat === 'ground' && impactSpeed < 1.15) return;
+      else if (staticMat === 'ground') {
+        if (impactSpeed < 1.15 && !primary.entry.breakable) return;
+        material = staticBridge.resolveSurfaceMaterialAt(t.x, t.y, t.z, primary.entry.radius);
+      }
     }
 
-    const t = primary.body.translation();
     const intensity = Math.min(1.25, Math.max(0.25, impactSpeed / 7.2));
     onContactImpact({
       entry: primary.entry,
@@ -163,6 +221,7 @@ export function drainPropContactEvents<T extends PropEffectRecord>(
       y: t.y,
       z: t.z,
       intensity,
+      impactSpeed,
       material,
       breakable: Boolean(primary.entry.breakable || otherRec?.entry.breakable),
     });

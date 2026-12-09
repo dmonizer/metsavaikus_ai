@@ -42,6 +42,7 @@ export interface RigidBodyContactImpact {
   y: number;
   z: number;
   intensity: number;
+  impactSpeed: number;
   material: SurfaceMaterial;
   breakable: boolean;
 }

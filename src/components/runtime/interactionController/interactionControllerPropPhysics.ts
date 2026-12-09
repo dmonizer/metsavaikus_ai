@@ -18,6 +18,7 @@ import type {
   InteractionControllerDeps,
   PhysicalOutcomeEvent,
 } from './interactionControllerTypes';
+import { tryHandleBreakImpact } from './propBreakage';
 
 export interface DynamicPropPhysicsHost {
   readonly deps: InteractionControllerDeps;
@@ -71,19 +72,22 @@ export class InteractionPropPhysics {
           });
         },
         onContactImpact: (ev) => {
-          host.emitPhysicalOutcome({
-            type: 'object.impact',
-            origin: 'environment',
-            x: ev.x,
-            y: ev.y,
-            z: ev.z,
-            intensity: ev.intensity,
-            fallbackStrength: ev.intensity,
-            material: ev.material,
-            breakable: ev.breakable,
-            broken: false,
-            dedupeKey: `rb_impact_${ev.entry.name}_${Math.floor(elapsed * 9)}`,
-          });
+          const broken = tryHandleBreakImpact(propsCtx, host, ev, elapsed);
+          if (!broken) {
+            host.emitPhysicalOutcome({
+              type: 'object.impact',
+              origin: 'environment',
+              x: ev.x,
+              y: ev.y,
+              z: ev.z,
+              intensity: ev.intensity,
+              fallbackStrength: ev.intensity,
+              material: ev.material,
+              breakable: ev.breakable,
+              broken: false,
+              dedupeKey: `rb_impact_${ev.entry.name}_${Math.floor(elapsed * 9)}`,
+            });
+          }
           if (ev.entry.pickupItemId === 'firewood') {
             propsCtx.notifyCampfireImpact(ev.x, ev.y, ev.z, ev.intensity);
           }

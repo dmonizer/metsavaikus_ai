@@ -169,8 +169,10 @@ export function resolveWaterImpactEventType(
 
 export function isHeavySinkingProp(
   materialType: string | undefined,
-  mass: number
+  mass: number,
+  isContainer = false
 ): boolean {
+  if (isContainer && Number.isFinite(mass) && mass >= 8.0) return true;
   if (materialType === 'wood') return false;
   if (
     materialType === 'stone' ||
@@ -181,6 +183,31 @@ export function isHeavySinkingProp(
     return true;
   }
   return Number.isFinite(mass) && mass >= 2.0;
+}
+
+export function computeSubmergedFraction(
+  centerY: number,
+  radius: number,
+  waterY: number
+): number {
+  const r = Math.max(0.05, radius);
+  return clamp((waterY - (centerY - r)) / (2 * r), 0, 1);
+}
+
+export function computeStreamDriftVelocity(
+  x: number,
+  z: number,
+  submergedFraction: number,
+  bp: WorldBlueprint = getActiveBlueprint()
+): { vx: number; vz: number } | null {
+  if (submergedFraction <= 0.02) return null;
+  const st = getStreamSampleAt(x, z, bp);
+  if (!st || st.dist > st.halfWidth * 1.15) return null;
+  const flowSpeed = clamp(0.95 + st.slope * 7.2, 0.8, 3.6) * clamp(submergedFraction, 0.25, 1);
+  return {
+    vx: st.flowX * flowSpeed,
+    vz: st.flowZ * flowSpeed,
+  };
 }
 
 export function computePropSplashImpulse(

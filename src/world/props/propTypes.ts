@@ -79,6 +79,9 @@ export interface InteractiveEntry {
   carryable: boolean;
   kickable: boolean;
   breakable?: boolean;
+  breakSpeedThreshold?: number;
+  onWaterSubmerge?: () => void;
+  onBreakImpact?: (impactSpeed: number) => boolean;
   onKick?: () => void;
   onSecondaryAction?: () => void;
   onTouch?: () => void;
