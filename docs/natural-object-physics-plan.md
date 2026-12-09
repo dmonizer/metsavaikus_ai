@@ -83,7 +83,7 @@ Maintain a single authoritative source of geometry by mirroring existing world c
    - Replace the `crateMesh.scale.y = 0.72` looted visual hack with a lid/interior fill visual state so physical box bounds remain constant.
 2. **Container Pack/Store & Loot UI:**
    - Wire a container interaction flow (`onOpenContainer` in `WorldInteractionHandlers`, bridged through `WorldActions` / `App.tsx` / React `ContainerModal` without leaking physics imports into React) allowing one-click "Loot All", individual transfer from container → backpack, and packing items from backpack → container.
-   - Dropping an item from the backpack spawns it as a physical rigid body in front of the player (`spawnCatalogItemPickup`).
+   - **TODO — Drop from backpack into world:** Dropping an item from the backpack (UI/gamepad action) removes it from inventory and spawns it as an active physical rigid body right next to / slightly in front of the player (`spawnCatalogItemPickup` / `spawnFirewoodLog`, placed clear of walls/colliders so it settles cleanly on the ground and remains pickupable/kickable).
 3. **Biomechanical throw & aerodynamic drag:**
    - Replace the constant `throwImpulse = 11.5` in `releaseCarriedItem` (`src/components/runtime/playerController/carriedItem.ts`) and `interactionControllerSecondaryActions.ts` with an energy-and-hand-speed-capped launch:
      - `launchSpeed = min(vMaxHand, sqrt(2 * availableThrowEnergy / totalMass))`
@@ -150,15 +150,19 @@ For any awake rigid body overlapping water (`getWaterSurfaceAt` in `src/world/te
 
 ## 6. Phased Implementation Roadmap
 
-### Stage 1 — Physics Core & World Bridge
-- **Scope:** Install `@dimforge/rapier3d-compat` (WASM init + deterministic disposal), build `src/world/rigidBodyWorld.ts` (and modular helpers), bridge `boxColliders` (with live door/tent sync), `circleColliders`, local terrain heightfields, shelter floors, boardwalks, and nearby vegetation/stream-cobble colliders. Migrate existing `dynamicObjects` from `moveSphere` to rigid bodies with matched shapes, quaternion sync, and sleeping.
-- **Primary files:** `package.json`, `vite.config.ts`, `src/world/worldInit.ts`, `src/components/world/metsavaikusWorldInit.ts`, `src/components/world/metsavaikusWorldTeardown.ts`, `src/world/rigidBodyWorld.ts` (new), `src/world/architectureAndProps.ts`, `src/world/props/propTypes.ts`, `src/world/props/dynamicPropsBuilder/*.ts`, `src/world/streamBoulderPromotion.ts`, `src/components/runtime/interactionController/interactionControllerPropPhysics.ts`.
+### Stage 1 — Physics Core & World Bridge *(Implemented)*
+- **Status:** `[x]` Complete on branch `natural-object-physics`.
+- **Scope:** Install `@dimforge/rapier3d-compat` (WASM init + deterministic disposal), build `src/world/rigidBodyWorld.ts` (and modular helpers), bridge `boxColliders` (with live door/tent sync), `circleColliders`, local terrain heightfields, shelter floors, boardwalks, and nearby vegetation/stream-cobble colliders. Migrate existing `dynamicObjects` from `moveSphere` to rigid bodies with matched shapes, quaternion sync, surface-aware rolling resistance, and sleeping.
+- **Primary files:** `package.json`, `vite.config.ts`, `src/world/worldInit.ts`, `src/components/world/metsavaikusWorldInit.ts`, `src/components/world/metsavaikusWorldTeardown.ts`, `src/world/rigidBodyWorld.ts`, `src/world/rigidBodyWorld/*`, `src/world/architectureAndProps.ts`, `src/world/props/propTypes.ts`, `src/world/props/dynamicPropsBuilder/*.ts`, `src/world/streamBoulderPromotion.ts`, `src/components/runtime/interactionController/interactionControllerPropPhysics.ts`.
 - **Exit criteria:** Existing crates, barrels, stones, cobbles, lanterns, and logs tumble, collide with walls/roofs/doors/tents/trees/each other, settle flush on slopes, and go to sleep cleanly; `npm test`, `npm run lint`, and `npm run build` pass.
 
 ### Stage 2 — Variable Mass, Packable Containers & Throwing
-- **Scope:** Implement energy-limited throws, quadratic aerodynamic drag, carried-object mass/exertion and spring-damped holding, off-center raycast kicks, backpack drop-into-world, and world-space movable lootable/packable supply boxes (with React container modal + dynamic mass/inertia updates).
-- **Primary files:** `src/world/props/buildingsAndWells/logHouseBuilder.ts`, `src/world/pantry.ts`, `src/world/props/dynamicPropsBuilder/looseProps.ts`, `src/components/runtime/playerController/carriedItem.ts`, `src/components/runtime/interactionController/*.ts`, `src/components/runtime/worldActionsBuilder/*.ts`, `src/game/survivalEngine.ts`, React container modal under `src/components/`.
-- **Exit criteria:** Full vs. empty boxes visibly differ in throw speed, arc, distance, air deceleration, bounce, and carry feel; indoor supply boxes can be looted, packed with items, carried outside, and thrown.
+- **TODOs:**
+  - [ ] **Drop from pack into world:** Items dropped from the backpack appear next to the player as live rigid-body pickups (placed safely clear of walls/terrain, keeping container/item state intact).
+  - [ ] **Variable mass & throwing:** Energy-limited throws, quadratic aerodynamic drag, carried-object mass/exertion and spring-damped holding, off-center raycast kicks.
+  - [ ] **World-space packable containers:** Detach indoor pantry/supply boxes into world space with a React container modal (`ContainerModal`) and live mass/inertia updates when looting or storing items.
+- **Primary files:** `src/world/props/buildingsAndWells/logHouseBuilder.ts`, `src/world/pantry.ts`, `src/world/props/dynamicPropsBuilder/looseProps.ts`, `src/components/runtime/playerController/carriedItem.ts`, `src/components/runtime/interactionController/*.ts`, `src/components/runtime/worldActionsBuilder/*.ts`, `src/game/survivalEngine.ts`, React backpack/container modals under `src/components/`.
+- **Exit criteria:** Full vs. empty boxes visibly differ in throw speed, arc, distance, air deceleration, bounce, and carry feel; indoor supply boxes can be looted, packed with items, carried outside, and thrown; items dropped from the pack spawn physically beside the player.
 
 ### Stage 3 — Campfire Physical Landing & Heat Ignition
 - **Scope:** Add stone-ring and base hearth-log colliders to campfires; remove instant cylinder teleportation; keep quick-throw (`F`) with natural spread/spin alongside free throwing; allow thrown firewood to collide, bounce, stack, or roll out; trigger spark bursts from contact impulse and drive charring/flames from heat-zone proximity/settling.
