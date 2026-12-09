@@ -8,14 +8,19 @@ import { extractGeometryVertices } from '../../rigidBodyWorld/shapeFactory';
 import { canPlaceStoneAt, distToRoadDetail, getTerrainHeight } from '../../terrainMath';
 import type { WorldBlueprint } from '../../worldBlueprint/types';
 import { buildWoodenCrateVisual, registerContainerCrate } from '../containerVisuals';
-import type { InteractiveEntry, PropBuildContext, SpawnPickupOptions } from '../propTypes';
+import type {
+  InteractiveEntry,
+  PropBuildContext,
+  SpawnCrateOptions,
+  SpawnPickupOptions,
+} from '../propTypes';
 import type { PlacedPropRecord } from './spawnRecords';
 
 const BARREL_HEIGHT = 0.95;
 const AUTHORED_BARREL_SCALE = 1.12;
 
 export interface LooseProps {
-  spawnCrate: (x: number, z: number, size?: number) => void;
+  spawnCrate: (x: number, z: number, sizeOrOpts?: number | SpawnCrateOptions) => InteractiveEntry;
   spawnBarrel: (x: number, z: number) => void;
   spawnStone: (x: number, z: number) => void;
   spawnScatteredStones: (bp: WorldBlueprint) => void;
@@ -65,18 +70,26 @@ export function createLooseProps(
 
   let outdoorCrateCounter = 0;
 
-  function spawnCrate(x: number, z: number, size = 0.72): void {
-    const y = getTerrainHeight(x, z) + size / 2;
+  function spawnCrate(
+    x: number,
+    z: number,
+    sizeOrOpts?: number | SpawnCrateOptions
+  ): InteractiveEntry {
+    const opts = typeof sizeOrOpts === 'number' ? { size: sizeOrOpts } : (sizeOrOpts ?? {});
+    const size = opts.size ?? 0.72;
+    const baseY = opts.yOverride ?? getTerrainHeight(x, z);
+    const y = baseY + size / 2;
     const container = createPropContainerState(
       `outdoor_crate_${outdoorCrateCounter++}`,
       t('prop.woodenCrate'),
       1.8,
-      24
+      24,
+      opts.items
     );
     const visual = buildWoodenCrateVisual(ctx, size, size, size, crateMat);
     visual.group.position.set(x, y, z);
     ctx.resources.add(visual.group);
-    registerContainerCrate({
+    const entry = registerContainerCrate({
       ctx,
       visual,
       container,
@@ -86,6 +99,8 @@ export function createLooseProps(
       getName: () => t('prop.woodenCrate'),
       getDesc: () => t('prop.woodenCrateDesc'),
     });
+    ctx.markLightShadowsDirty();
+    return entry;
   }
 
   function spawnBarrel(x: number, z: number): void {

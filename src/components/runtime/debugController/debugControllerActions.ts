@@ -7,6 +7,7 @@ import type {
   SpawnCatalogEntry,
   WaterDebugMode,
 } from '../../../game/debugTypes';
+import { generateRandomCrateLoot } from '../../../game/containerState';
 import {
   addItemToInventory,
   hasFlashlight,
@@ -310,6 +311,14 @@ export function buildDebugActions(host: DebugActionsHost): DebugActions {
           host.deps.renderer.shadowMap.needsUpdate = true;
         } else if (entry.campfireLit !== undefined) {
           propsCtx.spawnCampfireAt(tx, tz, entry.campfireLit);
+          host.deps.renderer.shadowMap.needsUpdate = true;
+        } else if (entry.crateMode) {
+          const hit = target === 'picked' ? (host.pickedHit ?? host.centerHit) : null;
+          const yOverride = hit ? hit.point.y : player.getSurfaceHeightAt(tx, tz);
+          propsCtx.spawnCrateAt(tx, tz, {
+            yOverride,
+            items: entry.crateMode === 'random' ? generateRandomCrateLoot(24) : [],
+          });
           host.deps.renderer.shadowMap.needsUpdate = true;
         }
       } else if (entry.category === 'item' && entry.itemId && propsCtx) {

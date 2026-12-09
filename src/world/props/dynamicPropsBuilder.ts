@@ -9,7 +9,7 @@ import {
 import { createLooseProps } from './dynamicPropsBuilder/looseProps';
 import type { PlacedPropRecord } from './dynamicPropsBuilder/spawnRecords';
 import { createWoodProps } from './dynamicPropsBuilder/woodProps';
-import { InteractiveEntry, PropBuildContext, SpawnPickupOptions } from './propTypes';
+import { InteractiveEntry, PropBuildContext, SpawnCrateOptions, SpawnPickupOptions } from './propTypes';
 
 export { computeHouseLanternPlacement };
 export type { HouseLanternAnchor } from './dynamicPropsBuilder/houseLanterns';
@@ -27,6 +27,7 @@ export interface DynamicPropsSystem {
     itemId: ItemId,
     opts?: SpawnPickupOptions
   ) => { x: number; y: number; z: number; itemId: ItemId; entry?: InteractiveEntry };
+  spawnCrateAt: (x: number, z: number, opts?: SpawnCrateOptions) => InteractiveEntry;
 }
 
 export function createDynamicPropsSystem(
@@ -131,5 +132,6 @@ export function createDynamicPropsSystem(
       }
       return spawnCatalogItemPickup(x, z, itemId, opts);
     },
+    spawnCrateAt: (x, z, opts) => spawnCrate(x, z, opts),
   };
 }

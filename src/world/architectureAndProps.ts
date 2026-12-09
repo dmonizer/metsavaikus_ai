@@ -334,6 +334,7 @@ export function buildArchitectureAndProps(
     spawnCampfireAt: campfiresSys.spawnCampfireAt,
     buildSplitPoleFence: buildings.buildSplitPoleFence,
     spawnPickupItemAt: dynamicProps.spawnPickupItemAt,
+    spawnCrateAt: dynamicProps.spawnCrateAt,
     getContainerEntryById: (containerId: string) =>
       dynamicObjects.find((e) => !e.gathered && e.container?.id === containerId) ?? null,
     getInspectableMeshes: () => {

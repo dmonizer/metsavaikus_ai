@@ -8,6 +8,22 @@ import {
   type WaterBottleInstance,
 } from './itemCatalog';
 
+const RANDOM_CRATE_POOL: ReadonlyArray<ItemId> = [
+  'rye_bread',
+  'smoked_sausage',
+  'chocolate_bar',
+  'dried_berries',
+  'raw_steak',
+  'matches',
+  'lighter',
+  'extra_battery',
+  'firewood',
+  'bottle_05l',
+  'bottle_1l',
+  'mushroom_kukeseen',
+  'mushroom_kivipuravik',
+];
+
 export interface ContainerLootItem {
   itemId: ItemId;
   qty: number;
@@ -210,4 +226,31 @@ export function lootAllFromContainer(
     else taken.push({ itemId: b.itemId, qty: 1 });
   }
   return taken;
+}
+
+export function generateRandomCrateLoot(
+  capacityKg = 24,
+  rng: () => number = Math.random
+): ContainerLootItem[] {
+  const targetPicks = 3 + Math.floor(rng() * 4);
+  const picked = new Map<ItemId, number>();
+  let totalKg = 0;
+
+  for (let i = 0; i < targetPicks; i++) {
+    const itemId = RANDOM_CRATE_POOL[Math.floor(rng() * RANDOM_CRATE_POOL.length) % RANDOM_CRATE_POOL.length];
+    const def = ITEM_CATALOG[itemId];
+    if (!def) continue;
+    const unitKg = def.waterContainer
+      ? def.weightKg + def.waterContainer.capacityLiters
+      : def.weightKg;
+    const maxQty = def.waterContainer || def.fireStarter ? 1 : 2;
+    const desiredQty = maxQty > 1 && rng() < 0.45 ? 2 : 1;
+    for (let q = 0; q < desiredQty; q++) {
+      if (totalKg + unitKg > capacityKg + 1e-4) break;
+      totalKg += unitKg;
+      picked.set(itemId, (picked.get(itemId) ?? 0) + 1);
+    }
+  }
+
+  return Array.from(picked.entries()).map(([itemId, qty]) => ({ itemId, qty }));
 }

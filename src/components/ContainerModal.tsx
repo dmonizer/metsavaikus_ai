@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, Hand, Package, X } from 'lucide-react';
 import type { ContainerSnapshot } from '../game/containerState';
 import {
@@ -8,12 +8,16 @@ import {
   type ItemId,
 } from '../game/itemCatalog';
 import { getItemName, getWaterQualityShort, useLanguage } from '../i18n/i18n';
+import { HoldActionButton } from './HoldActionButton';
 import { ItemArtwork } from './ItemArtwork';
 import { LanguageSwitcher } from './LanguageSwitcher';
+
+const CONTAINER_TRANSFER_HOLD_MS = 850;
 
 interface ContainerModalProps {
   container: ContainerSnapshot;
   inventory: InventoryState;
+  controllerConnected: boolean;
   onTakeStack: (itemId: ItemId, qty: number) => void;
   onStoreStack: (itemId: ItemId, qty: number) => void;
   onTakeBottle: (uid: string) => void;
@@ -29,6 +33,7 @@ const rowBtnClass =
 export const ContainerModal: React.FC<ContainerModalProps> = ({
   container,
   inventory,
+  controllerConnected,
   onTakeStack,
   onStoreStack,
   onTakeBottle,
@@ -38,6 +43,7 @@ export const ContainerModal: React.FC<ContainerModalProps> = ({
   onClose,
 }) => {
   const { lang, t } = useLanguage();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const containerStacks = Object.entries(container.stacks).filter(
     (entry): entry is [ItemId, number] => Boolean(entry[1] && entry[1] > 0)
   );
@@ -46,8 +52,18 @@ export const ContainerModal: React.FC<ContainerModalProps> = ({
   );
   const remainingCap = Math.max(0, container.capacityKg - container.contentsMassKg);
 
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || dialog.contains(document.activeElement)) return;
+    const preferred =
+      dialog.querySelector<HTMLButtonElement>('[data-hold-action]:not(:disabled)') ??
+      dialog.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    preferred?.focus({ preventScroll: true });
+  }, [container, inventory]);
+
   return (
     <div
+      ref={dialogRef}
       data-testid="container-modal"
       role="dialog"
       aria-modal="true"
@@ -84,7 +100,7 @@ export const ContainerModal: React.FC<ContainerModalProps> = ({
         </header>
 
         <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-white/10">
-          <section className="p-4 flex flex-col gap-2">
+          <section data-gamepad-column="container" className="p-4 flex flex-col gap-2">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9db49d]">
               {t('container.contentsTitle')}
             </h3>
@@ -112,22 +128,21 @@ export const ContainerModal: React.FC<ContainerModalProps> = ({
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onTakeStack(itemId, 1)}
+                        <HoldActionButton
+                          holdMs={CONTAINER_TRANSFER_HOLD_MS}
+                          onAction={() => onTakeStack(itemId, 1)}
                           className={rowBtnClass}
                         >
                           <ArrowDownToLine className="w-3 h-3" />
                           {t('container.takeOne')}
-                        </button>
+                        </HoldActionButton>
                         {qty > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => onTakeStack(itemId, qty)}
+                          <HoldActionButton
+                            onAction={() => onTakeStack(itemId, qty)}
                             className={rowBtnClass}
                           >
                             {t('container.takeAllItem')}
-                          </button>
+                          </HoldActionButton>
                         )}
                       </div>
                     </li>
@@ -150,21 +165,21 @@ export const ContainerModal: React.FC<ContainerModalProps> = ({
                         </div>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onTakeBottle(b.uid)}
+                    <HoldActionButton
+                      holdMs={CONTAINER_TRANSFER_HOLD_MS}
+                      onAction={() => onTakeBottle(b.uid)}
                       className={rowBtnClass}
                     >
                       <ArrowDownToLine className="w-3 h-3" />
                       {t('container.takeOne')}
-                    </button>
+                    </HoldActionButton>
                   </li>
                 ))}
               </ul>
             )}
           </section>
 
-          <section className="p-4 flex flex-col gap-2">
+          <section data-gamepad-column="pack" className="p-4 flex flex-col gap-2">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9db49d]">
               {t('container.packTitle')}
             </h3>
@@ -192,15 +207,15 @@ export const ContainerModal: React.FC<ContainerModalProps> = ({
                           </div>
                         </div>
                       </div>
-                      <button
-                        type="button"
+                      <HoldActionButton
+                        holdMs={CONTAINER_TRANSFER_HOLD_MS}
                         disabled={!canFit}
-                        onClick={() => onStoreStack(itemId, 1)}
+                        onAction={() => onStoreStack(itemId, 1)}
                         className={rowBtnClass}
                       >
                         <ArrowUpFromLine className="w-3 h-3" />
                         {t('container.storeOne')}
-                      </button>
+                      </HoldActionButton>
                     </li>
                   );
                 })}
@@ -224,15 +239,15 @@ export const ContainerModal: React.FC<ContainerModalProps> = ({
                           </div>
                         </div>
                       </div>
-                      <button
-                        type="button"
+                      <HoldActionButton
+                        holdMs={CONTAINER_TRANSFER_HOLD_MS}
                         disabled={!canFit}
-                        onClick={() => onStoreBottle(b.uid)}
+                        onAction={() => onStoreBottle(b.uid)}
                         className={rowBtnClass}
                       >
                         <ArrowUpFromLine className="w-3 h-3" />
                         {t('container.storeOne')}
-                      </button>
+                      </HoldActionButton>
                     </li>
                   );
                 })}
@@ -242,24 +257,27 @@ export const ContainerModal: React.FC<ContainerModalProps> = ({
         </div>
 
         <footer className="px-5 py-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
+          <HoldActionButton
             data-testid="container-carry-btn"
-            onClick={onCarryCrate}
+            onAction={onCarryCrate}
             className="rounded border border-[#6c8f73] bg-[#2a4230] hover:bg-[#37563e] px-3.5 py-1.5 text-xs font-semibold text-[#eef5ec] flex items-center gap-1.5 cursor-pointer"
           >
             <Hand className="w-3.5 h-3.5" />
             {t('container.carryCrate')}
-          </button>
-          <button
-            type="button"
+          </HoldActionButton>
+          {controllerConnected && (
+            <span className="text-[11px] font-mono text-[#9db49d]">
+              {t('container.controllerHint')}
+            </span>
+          )}
+          <HoldActionButton
             data-testid="container-loot-all-btn"
             disabled={container.isEmpty}
-            onClick={onLootAll}
+            onAction={onLootAll}
             className="rounded border border-[#72997a] bg-[#3b5a42] hover:bg-[#4b7254] px-3.5 py-1.5 text-xs font-semibold text-[#f4f7f2] disabled:opacity-40 enabled:cursor-pointer"
           >
             {t('container.lootAll')}
-          </button>
+          </HoldActionButton>
         </footer>
       </div>
     </div>

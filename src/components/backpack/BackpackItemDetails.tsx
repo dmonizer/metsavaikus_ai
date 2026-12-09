@@ -26,6 +26,7 @@ import {
   getStayingPowerLabel,
   LanguageCode,
 } from '../../i18n/i18n';
+import { HoldActionButton } from '../HoldActionButton';
 import { ItemArtwork } from '../ItemArtwork';
 import type { TranslationFunction, WheelSlot } from './backpackWheelModel';
 
@@ -93,15 +94,15 @@ export const BackpackItemDetails: React.FC<BackpackItemDetailsProps> = ({
         </div>
         {onDropBallast && (
           <div className="mt-2.5 flex items-center gap-1.5">
-            <button
-              type="button"
+            <HoldActionButton
+              key="drop-ballast"
               data-testid="drop-btn-ballast"
-              onClick={onDropBallast}
+              onAction={onDropBallast}
               className="px-3 py-1.5 text-xs rounded bg-[#18221c] hover:bg-[#2a1c19] border border-white/10 text-[#b4c4b3] hover:text-[#ebb1a4] flex items-center gap-1 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Remove Ballast
-            </button>
+            </HoldActionButton>
           </div>
         )}
       </div>
@@ -152,26 +153,27 @@ export const BackpackItemDetails: React.FC<BackpackItemDetailsProps> = ({
         </div>
 
         <div className="mt-2.5 flex items-center gap-1.5">
-          <button
-            type="button"
+          <HoldActionButton
+            key={`drink-${b.uid}`}
             data-gamepad-primary={activeSlot.key}
             data-testid={`drink-btn-${b.uid}`}
             disabled={empty}
-            onClick={() => onDrinkBottle(b.uid)}
-            className="hold-feedback px-3 py-1.5 text-xs font-medium rounded bg-[#274857] hover:bg-[#325d70] disabled:opacity-35 text-[#edf6fa] border border-[#6ca6bf]/45 flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+            onAction={() => onDrinkBottle(b.uid)}
+            className="px-3 py-1.5 text-xs font-medium rounded bg-[#274857] hover:bg-[#325d70] disabled:opacity-35 text-[#edf6fa] border border-[#6ca6bf]/45 flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
           >
             <Droplets className="w-3.5 h-3.5" />
             {t('backpack.drinkSip')}
-          </button>
-          <button
-            type="button"
-            onClick={() => onDropBottle(b.uid)}
+          </HoldActionButton>
+          <HoldActionButton
+            key={`drop-bottle-${b.uid}`}
+            data-testid={`drop-btn-${b.uid}`}
+            onAction={() => onDropBottle(b.uid)}
             aria-label={t('backpack.dropAria', { name: itemName })}
             title={t('backpack.drop')}
             className="p-1.5 rounded bg-[#18221c] hover:bg-[#2a1c19] border border-white/10 text-[#98aa97] hover:text-[#ebb1a4] cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          </HoldActionButton>
         </div>
       </div>
     );
@@ -213,12 +215,12 @@ export const BackpackItemDetails: React.FC<BackpackItemDetailsProps> = ({
         )}
 
         <div className="mt-2.5 flex items-center gap-1.5">
-          <button
-            type="button"
+          <HoldActionButton
+            key={`eat-${activeSlot.key}`}
             data-gamepad-primary={activeSlot.key}
             data-testid={`eat-btn-${activeSlot.itemId}`}
-            onClick={() => onEatItem(activeSlot.itemId)}
-            className={`hold-feedback px-3.5 py-1.5 text-xs font-medium rounded border flex items-center gap-1.5 cursor-pointer ${
+            onAction={() => onEatItem(activeSlot.itemId)}
+            className={`px-3.5 py-1.5 text-xs font-medium rounded border flex items-center gap-1.5 cursor-pointer ${
               isPoison
                 ? 'bg-[#4f261f] hover:bg-[#663128] text-[#fdebe7] border-[#b86657]/55'
                 : 'bg-[#35523b] hover:bg-[#44684c] text-[#f2f7f1] border-[#6d9674]/55'
@@ -226,17 +228,17 @@ export const BackpackItemDetails: React.FC<BackpackItemDetailsProps> = ({
           >
             <Utensils className="w-3.5 h-3.5" />
             {t('backpack.eat')}
-          </button>
-          <button
-            type="button"
+          </HoldActionButton>
+          <HoldActionButton
+            key={`drop-${activeSlot.key}`}
             data-testid={`drop-btn-${activeSlot.itemId}`}
-            onClick={() => onDropItem(activeSlot.itemId)}
+            onAction={() => onDropItem(activeSlot.itemId)}
             aria-label={t('backpack.dropAria', { name: itemName })}
             title={t('backpack.drop')}
             className="p-1.5 rounded bg-[#18221c] hover:bg-[#2a1c19] border border-white/10 text-[#98aa97] hover:text-[#ebb1a4] cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          </HoldActionButton>
         </div>
       </div>
     );
@@ -274,49 +276,49 @@ export const BackpackItemDetails: React.FC<BackpackItemDetailsProps> = ({
 
       <div className="mt-2.5 flex items-center gap-1.5">
         {activeSlot.itemId === 'firewood' && (
-          <button
-            type="button"
+          <HoldActionButton
+            key={`primary-${activeSlot.key}`}
             data-gamepad-primary={activeSlot.key}
             data-testid="place-campfire-btn"
             disabled={activeSlot.qty < CAMPFIRE_WOOD_COST}
-            onClick={onPlaceCampfire}
-            className="hold-feedback px-3 py-1.5 text-xs font-medium rounded bg-[#5c3d22] hover:bg-[#734d2c] disabled:opacity-40 text-[#fcecd9] border border-[#b57d47]/55 flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+            onAction={onPlaceCampfire}
+            className="px-3 py-1.5 text-xs font-medium rounded bg-[#5c3d22] hover:bg-[#734d2c] disabled:opacity-40 text-[#fcecd9] border border-[#b57d47]/55 flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
           >
             <Flame className="w-3.5 h-3.5" />
             {t('backpack.placeCampfire', { cost: CAMPFIRE_WOOD_COST })}
-          </button>
+          </HoldActionButton>
         )}
         {activeSlot.itemId === 'tent' && (
-          <button
-            type="button"
+          <HoldActionButton
+            key={`primary-${activeSlot.key}`}
             data-gamepad-primary={activeSlot.key}
             data-testid="pitch-tent-btn"
-            onClick={onPitchTent}
-            className="hold-feedback px-3 py-1.5 text-xs font-medium rounded bg-[#2d4a34] hover:bg-[#3a6043] text-[#eef5ec] border border-[#729e7a]/55 flex items-center gap-1.5 cursor-pointer"
+            onAction={onPitchTent}
+            className="px-3 py-1.5 text-xs font-medium rounded bg-[#2d4a34] hover:bg-[#3a6043] text-[#eef5ec] border border-[#729e7a]/55 flex items-center gap-1.5 cursor-pointer"
           >
             <Tent className="w-3.5 h-3.5" />
             {t('backpack.pitchTent')}
-          </button>
+          </HoldActionButton>
         )}
         {activeSlot.itemId === 'sleeping_bag' && (
-          <button
-            type="button"
+          <HoldActionButton
+            key={`primary-${activeSlot.key}`}
             data-gamepad-primary={activeSlot.key}
             data-testid="sleep-in-bag-btn"
-            onClick={onSleepInBag}
-            className="hold-feedback px-3 py-1.5 text-xs font-medium rounded bg-[#522e26] hover:bg-[#693b31] text-[#f9ece7] border border-[#b86d5c]/55 flex items-center gap-1.5 cursor-pointer"
+            onAction={onSleepInBag}
+            className="px-3 py-1.5 text-xs font-medium rounded bg-[#522e26] hover:bg-[#693b31] text-[#f9ece7] border border-[#b86d5c]/55 flex items-center gap-1.5 cursor-pointer"
           >
             <Moon className="w-3.5 h-3.5" />
             {t('backpack.sleepInBag')}
-          </button>
+          </HoldActionButton>
         )}
         {def.clothing && (
-          <button
-            type="button"
+          <HoldActionButton
+            key={`primary-${activeSlot.key}`}
             data-gamepad-primary={activeSlot.key}
             data-testid="toggle-rain-jacket-btn"
-            onClick={() => onToggleWearItem(activeSlot.itemId)}
-            className={`hold-feedback px-3 py-1.5 text-xs font-medium rounded border flex items-center gap-1.5 cursor-pointer ${
+            onAction={() => onToggleWearItem(activeSlot.itemId)}
+            className={`px-3 py-1.5 text-xs font-medium rounded border flex items-center gap-1.5 cursor-pointer ${
               isWorn
                 ? 'bg-[#4f3d1d] hover:bg-[#664f25] text-[#f9eed6] border-[#d9aa4e]/60'
                 : 'bg-[#2a4a3a] hover:bg-[#365f4b] text-[#eef6f1] border-[#6ca889]/55'
@@ -324,42 +326,42 @@ export const BackpackItemDetails: React.FC<BackpackItemDetailsProps> = ({
           >
             <CloudRain className="w-3.5 h-3.5" />
             {isWorn ? t('backpack.takeOffItem') : t('backpack.wearItem')}
-          </button>
+          </HoldActionButton>
         )}
         {activeSlot.itemId === 'paper_map' && (
-          <button
-            type="button"
+          <HoldActionButton
+            key={`primary-${activeSlot.key}`}
             data-gamepad-primary={activeSlot.key}
             data-testid="open-full-map-from-pack-btn"
-            onClick={onOpenFullMap}
-            className="hold-feedback px-3 py-1.5 text-xs font-medium rounded bg-[#274031] hover:bg-[#335340] text-[#eef5ec] border border-[#729c7a]/55 flex items-center gap-1.5 cursor-pointer"
+            onAction={onOpenFullMap}
+            className="px-3 py-1.5 text-xs font-medium rounded bg-[#274031] hover:bg-[#335340] text-[#eef5ec] border border-[#729c7a]/55 flex items-center gap-1.5 cursor-pointer"
           >
             <MapIcon className="w-3.5 h-3.5" />
             {t('backpack.openFullMap')}
-          </button>
+          </HoldActionButton>
         )}
         {activeSlot.itemId === 'extra_battery' && (inventory.stacks.flashlight ?? 0) > 0 && (
-          <button
-            type="button"
+          <HoldActionButton
+            key={`primary-${activeSlot.key}`}
             data-gamepad-primary={activeSlot.key}
-            onClick={onLoadBattery}
-            className="hold-feedback px-3 py-1.5 text-xs font-medium rounded bg-[#364d3b] hover:bg-[#46634c] text-[#eef5ec] border border-[#6e9476]/50 flex items-center gap-1.5 cursor-pointer"
+            onAction={onLoadBattery}
+            className="px-3 py-1.5 text-xs font-medium rounded bg-[#364d3b] hover:bg-[#46634c] text-[#eef5ec] border border-[#6e9476]/50 flex items-center gap-1.5 cursor-pointer"
           >
             <BatteryCharging className="w-3.5 h-3.5" />
             {t('backpack.loadBattery')}
-          </button>
+          </HoldActionButton>
         )}
-        <button
-          type="button"
+        <HoldActionButton
+          key={`drop-${activeSlot.key}`}
           data-testid={`drop-btn-${activeSlot.itemId}`}
-          onClick={() => onDropItem(activeSlot.itemId)}
+          onAction={() => onDropItem(activeSlot.itemId)}
           aria-label={t('backpack.dropAria', { name: itemName })}
           title={t('backpack.drop')}
           className="px-2.5 py-1.5 text-xs rounded bg-[#18221c] hover:bg-[#2a1c19] border border-white/10 text-[#b4c4b3] hover:text-[#ebb1a4] flex items-center gap-1 cursor-pointer"
         >
           <Trash2 className="w-3.5 h-3.5" />
           {t('backpack.drop')}
-        </button>
+        </HoldActionButton>
       </div>
     </div>
   );

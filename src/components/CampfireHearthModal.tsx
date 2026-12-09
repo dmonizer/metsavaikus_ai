@@ -7,6 +7,7 @@ import type { CampfireInfo } from '../world/architectureAndProps';
 import { BackpackWheel } from './backpack/BackpackWheel';
 import { buildCampfireSlots } from './backpack/campfireWheelModel';
 import { useWheelSelection } from './backpack/useWheelSelection';
+import { HoldActionButton } from './HoldActionButton';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface CampfireHearthModalProps {
@@ -21,7 +22,7 @@ interface CampfireHearthModalProps {
   onClose: () => void;
 }
 
-const actionClass = 'hold-feedback rounded border border-[#72997a] bg-[#3b5a42] px-3 py-1.5 text-xs font-semibold text-[#f4f7f2] hover:bg-[#4b7254] disabled:opacity-40 enabled:cursor-pointer';
+const actionClass = 'rounded border border-[#72997a] bg-[#3b5a42] px-3 py-1.5 text-xs font-semibold text-[#f4f7f2] hover:bg-[#4b7254] disabled:opacity-40 enabled:cursor-pointer';
 const cookLabel = {
   seared_steak: 'hearth.searSteak',
   roasted_mushrooms: 'hearth.roastMushrooms',
@@ -59,10 +60,10 @@ export function CampfireHearthModal({
           <span className="text-[11px] text-[#96b9c8]">
             {getWaterQualityShort(waterQuality, lang)} · {Math.round(waterTempC)}°C
           </span>
-          <button type="button" className={actionClass} data-gamepad-primary={slot.key}
-            disabled={!campfire.lit} onClick={() => onBoilBottle(uid)}>
+          <HoldActionButton key={slot.key} className={actionClass} data-gamepad-primary={slot.key}
+            disabled={!campfire.lit} onAction={() => onBoilBottle(uid)}>
             {t(waterQuality === 'clean' ? 'hearth.warmWater' : 'hearth.boilPurify')}
-          </button>
+          </HoldActionButton>
         </>
       );
     } else if (recipe) {
@@ -73,9 +74,9 @@ export function CampfireHearthModal({
         <>
           <span>{getItemName(recipe, lang)}</span>
           {needsMushrooms && <span className="text-[11px] text-[#dfb46e]">{t('surv.needEdibleMushrooms')}</span>}
-          <button type="button" className={actionClass} data-gamepad-primary={slot.key}
+          <HoldActionButton key={`${slot.key}-${action}`} className={actionClass} data-gamepad-primary={slot.key}
             disabled={cooking && (!campfire.lit || needsMushrooms)}
-            onClick={() => {
+            onAction={() => {
               if (cooking) {
                 if (onCook(recipe)) selection.onSelectSlot(`stack:${recipe}`);
               } else {
@@ -83,7 +84,7 @@ export function CampfireHearthModal({
               }
             }}>
             {t(cooking ? cookLabel[recipe] : 'backpack.eat')}
-          </button>
+          </HoldActionButton>
         </>
       );
     }
@@ -115,12 +116,12 @@ export function CampfireHearthModal({
         </BackpackWheel>
 
         <footer className="flex items-center justify-between gap-3 border-t border-white/10 px-4 py-3">
-          <button type="button" className={actionClass} onClick={onOpenRest} disabled={!campfire.lit}>
+          <HoldActionButton className={actionClass} onAction={onOpenRest} disabled={!campfire.lit}>
             {t('hearth.restByFire')}
-          </button>
-          <button type="button" className={actionClass} disabled={!firewoodCount} onClick={onThrowLog}>
+          </HoldActionButton>
+          <HoldActionButton className={actionClass} disabled={!firewoodCount} onAction={onThrowLog}>
             {t('hearth.throwLog', { count: firewoodCount })}
-          </button>
+          </HoldActionButton>
         </footer>
       </div>
     </div>

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { MushroomSpecies } from '../../game/gameLogic';
-import type { PropContainerState } from '../../game/containerState';
+import type { ContainerLootItem, PropContainerState } from '../../game/containerState';
 import type { ItemId, WaterBottleInstance } from '../../game/itemCatalog';
 import type { ShelterQuality } from '../../game/survivalEngine';
 import type { CampfireFireVisual } from '../campfireFire';
@@ -105,6 +105,12 @@ export interface SpawnPickupOptions {
   vz?: number;
   resting?: boolean;
   bottle?: WaterBottleInstance;
+}
+
+export interface SpawnCrateOptions {
+  size?: number;
+  yOverride?: number;
+  items?: ReadonlyArray<ContainerLootItem>;
 }
 
 export interface SleepSpotInfo {
@@ -299,6 +305,7 @@ export interface WorldPropsContext {
     itemId: ItemId,
     opts?: SpawnPickupOptions
   ) => { x: number; y: number; z: number; itemId: ItemId; entry?: InteractiveEntry };
+  spawnCrateAt: (x: number, z: number, opts?: SpawnCrateOptions) => InteractiveEntry;
   getContainerEntryById: (containerId: string) => InteractiveEntry | null;
   getInspectableMeshes: () => THREE.Object3D[];
   rigidBodyWorld: RigidBodyWorld | null;

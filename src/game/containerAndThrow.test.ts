@@ -4,6 +4,7 @@ import {
   buildContainerSnapshot,
   computeContainerTotalMassKg,
   createPropContainerState,
+  generateRandomCrateLoot,
   isContainerEmpty,
   lootAllFromContainer,
   storeBottleInContainer,
@@ -100,4 +101,20 @@ test('biomechanical throw speed decreases with mass and fatigue while heavy obje
   assert.ok(computeThrowExertionCost(12, false) > computeThrowExertionCost(1.8, false));
   assert.ok(computeKickImpulseMagnitude(12) > computeKickImpulseMagnitude(1.0));
   assert.ok(computeCarryHoldLerpAlpha(1 / 60, 12) < computeCarryHoldLerpAlpha(1 / 60, 1.0));
+});
+
+test('generateRandomCrateLoot respects container capacity and returns valid entries', () => {
+  let seed = 0.17;
+  const rng = () => {
+    seed = (seed * 9301 + 49297) % 233280;
+    return seed / 233280;
+  };
+  const items = generateRandomCrateLoot(24, rng);
+  assert.ok(items.length >= 1);
+  const crate = createPropContainerState('rand_1', 'Random Crate', 1.8, 24, items);
+  assert.ok(computeContainerTotalMassKg(crate) <= 24 + 1.8 + 1e-4);
+
+  const tightItems = generateRandomCrateLoot(0.5, () => 0.1);
+  const tightCrate = createPropContainerState('rand_2', 'Tight Crate', 1.8, 0.5, tightItems);
+  assert.ok(computeContainerTotalMassKg(tightCrate) <= 0.5 + 1.8 + 1e-4);
 });

@@ -3,6 +3,11 @@ import {
   BACKPACK_ACTION_HOLD_MS, ButtonHold, GAMEPAD_BUTTONS, GamepadReader, getBackpackActionButton, getStandardGamepad,
   OPTIONS_HOLD_BUTTON, resolveGamepadBindings, TOUCHPAD_BUTTON, TOUCHPAD_HOLD_BUTTON, type GamepadBindings,
 } from '../game/gamepadInput';
+import {
+  findColumnSiblingIndex,
+  getGamepadHoldKey,
+  resolveGamepadHoldTarget,
+} from './gamepadMenuHelpers';
 import { showHoldFeedback } from './holdFeedback';
 
 const ACTION_FLASH_MS = 180;
@@ -38,6 +43,7 @@ export function useGamepadMenu(
     let lastFrameAt: number | null = null;
     let holdTarget: HTMLButtonElement | null = null;
     let heldItemKey: string | undefined;
+    let holdButton = 0;
     let flashUntil = 0;
     let wasCapturing = false;
 
@@ -134,24 +140,33 @@ export function useGamepadMenu(
       const navigating = next || previous || increase || decrease;
       const actionButton = getBackpackActionButton(activeBindings);
       const actionPressed = reader.wasPressed(actionButton);
-      const target = usesPrimary && !navigating && primary && !primary.disabled ? primary : null;
-      if (holdTarget && (target !== holdTarget || target.dataset.gamepadPrimary !== heldItemKey)) {
+      const confirmPressed = reader.wasPressed(0);
+      const target = resolveGamepadHoldTarget(scope, focused, usesPrimary, primary, navigating);
+      const targetKey = target ? getGamepadHoldKey(target) : undefined;
+      if (holdTarget && (target !== holdTarget || !holdTarget.isConnected || targetKey !== heldItemKey)) {
         clearAction();
       }
-      if (target && actionPressed) {
+      const focusedHold = !usesPrimary && target !== null;
+      const startedWithConfirm = focusedHold && confirmPressed;
+      const startedWithAction = (usesPrimary || focusedHold) && actionPressed;
+      if (target && (startedWithConfirm || startedWithAction)) {
         holdTarget = target;
-        heldItemKey = target.dataset.gamepadPrimary;
+        heldItemKey = targetKey;
+        holdButton = startedWithConfirm ? 0 : actionButton;
         flashUntil = 0;
       }
       if (holdTarget) {
-        const outcome = actionHold.update(reader.isHeld(actionButton), actionPressed, now, BACKPACK_ACTION_HOLD_MS);
-        if (outcome) flashUntil = now + ACTION_FLASH_MS;
+        const duration = Number(holdTarget.dataset.holdMs) || BACKPACK_ACTION_HOLD_MS;
+        const pressedNow = holdButton === 0 ? confirmPressed : actionPressed;
+        const heldNow = reader.isHeld(holdButton);
+        const outcome = actionHold.update(heldNow, pressedNow, now, duration);
+        if (outcome === 'complete') flashUntil = now + ACTION_FLASH_MS;
         showHoldFeedback(holdTarget, actionHold.progress, now < flashUntil);
         if (outcome === 'complete') holdTarget.click();
-        if (!reader.isHeld(actionButton) && now >= flashUntil) clearAction();
+        if (!heldNow && now >= flashUntil) clearAction();
       }
 
-      const confirm = reader.wasPressed(0) && !usesPrimary;
+      const confirm = confirmPressed && !usesPrimary && !focusedHold;
       if (!confirm && !navigating) return;
       const controls = Array.from(scope.querySelectorAll<HTMLElement>(
         'button:not(:disabled), a[href], select:not(:disabled), input:is([type="checkbox"], [type="range"]):not(:disabled)',
@@ -175,10 +190,18 @@ export function useGamepadMenu(
         active.dispatchEvent(new Event('change', { bubbles: true }));
       } else if (confirm && active) {
         active.click();
+      } else if (increase || decrease) {
+        const entries = controls.map((control) => ({
+          columnId: control.closest<HTMLElement>('[data-gamepad-column]')?.dataset.gamepadColumn ?? '',
+        }));
+        const columnTarget = index >= 0 ? findColumnSiblingIndex(entries, index, increase) : null;
+        const targetIndex = columnTarget ??
+          (index < 0 ? 0 : (index + (increase ? 1 : -1) + controls.length) % controls.length);
+        controls[targetIndex].focus({ focusVisible: true });
       } else if (index < 0 || next || previous) {
-        const target = index < 0 ? (previous ? controls.length - 1 : 0)
+        const targetIndex = index < 0 ? (previous ? controls.length - 1 : 0)
           : (index + (next ? 1 : -1) + controls.length) % controls.length;
-        controls[target].focus({ focusVisible: true });
+        controls[targetIndex].focus({ focusVisible: true });
       }
     };
 

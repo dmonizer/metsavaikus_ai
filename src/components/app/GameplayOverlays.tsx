@@ -240,6 +240,7 @@ export function GameplayOverlays({
           <LazyContainerModal.Component
             container={activeContainer}
             inventory={snapshot.inventory}
+            controllerConnected={controllerConnected}
             onTakeStack={(itemId, qty) => {
               const updated = actionsRef.current?.takeFromContainer(activeContainer.id, itemId, qty);
               if (updated) setActiveContainer(updated);
