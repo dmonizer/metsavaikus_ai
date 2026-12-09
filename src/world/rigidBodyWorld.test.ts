@@ -1,0 +1,337 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { buildArchitectureAndProps } from './architectureAndProps';
+import { createArchitectureColliderRegistrar } from './architectureAndProps/obbColliderHelpers';
+import type { WorldTextures } from './proceduralTextures';
+import type { BoardwalkZone, CircleCollider, InteractiveEntry } from './props/propTypes';
+import {
+  extractGeometryVertices,
+  initRigidBodyPhysics,
+  RigidBodyWorld,
+} from './rigidBodyWorld';
+import { ShelterGeometry } from './shelterGeometry';
+import type { SoundEngine } from './soundEngine';
+import type { BoxCollider } from './spatialPhysics';
+import { getActiveBlueprint, getTerrainHeight, setActiveWorldSeed } from './terrainMath';
+
+function makeEntry(
+  name: string,
+  pos: THREE.Vector3,
+  opts: Partial<InteractiveEntry> = {}
+): InteractiveEntry {
+  const mesh = new THREE.Object3D();
+  mesh.position.copy(pos);
+  return {
+    mesh,
+    name,
+    desc: name,
+    gatherable: false,
+    gathered: false,
+    carryable: true,
+    kickable: true,
+    radius: opts.radius ?? 0.35,
+    mass: opts.mass ?? 1.5,
+    vel: opts.vel ?? new THREE.Vector3(),
+    angVel: opts.angVel ?? new THREE.Vector3(),
+    isDynamic: true,
+    resting: opts.resting ?? false,
+    onGroundYOffset: opts.onGroundYOffset ?? 0.35,
+    materialType: opts.materialType ?? 'wood',
+    rigidBodySpec: opts.rigidBodySpec,
+  };
+}
+
+function createHarness(entries: InteractiveEntry[], boxColliders: BoxCollider[] = [], circleColliders: CircleCollider[] = []) {
+  const shelters = new ShelterGeometry();
+  const boardwalkZones: BoardwalkZone[] = [];
+  let shadowInvalidations = 0;
+  let positionUpdates = 0;
+
+  const rbWorld = new RigidBodyWorld({
+    boxColliders,
+    circleColliders,
+    boardwalkZones,
+    shelters,
+    dynamicObjects: entries,
+    updateInteractivePosition: () => {
+      positionUpdates++;
+    },
+    invalidateLightShadows: () => {
+      shadowInvalidations++;
+    },
+    queryNearbyStreamBoulders: () => 0,
+    promoteStreamBoulder: () => null,
+  });
+
+  return {
+    rbWorld,
+    shelters,
+    boardwalkZones,
+    getShadowInvalidations: () => shadowInvalidations,
+    getPositionUpdates: () => positionUpdates,
+    resetCounters: () => {
+      shadowInvalidations = 0;
+      positionUpdates = 0;
+    },
+  };
+}
+
+test('RigidBodyWorld drops a crate onto terrain, settles flush, sleeps cleanly, and disposes idempotently', async () => {
+  await initRigidBodyPhysics();
+  const bp = getActiveBlueprint();
+  const sx = bp.spawnX;
+  const sz = bp.spawnZ;
+  const groundY = getTerrainHeight(sx, sz);
+  const crate = makeEntry('crate', new THREE.Vector3(sx, groundY + 1.4, sz), {
+    mass: 1.8,
+    radius: 0.38,
+    rigidBodySpec: {
+      shape: { kind: 'cuboid', hx: 0.35, hy: 0.35, hz: 0.35 },
+      restitution: 0.15,
+      friction: 0.8,
+    },
+  });
+  const harness = createHarness([crate]);
+
+  for (let i = 0; i < 240; i++) {
+    harness.rbWorld.step({ dt: 1 / 60, elapsed: i / 60, carriedEntry: null });
+  }
+
+  assert.equal(crate.resting, true, 'crate should sleep after settling');
+  assert.ok(
+    Math.abs(crate.mesh.position.y - (groundY + 0.35)) < 0.25,
+    `crate expected near terrain (${groundY + 0.35}), got ${crate.mesh.position.y}`
+  );
+
+  harness.resetCounters();
+  harness.rbWorld.step({ dt: 1 / 60, elapsed: 4, carriedEntry: null });
+  assert.equal(harness.getShadowInvalidations(), 0, 'sleeping crate must not invalidate shadows');
+  assert.equal(harness.getPositionUpdates(), 0, 'sleeping crate must not update spatial index');
+
+  harness.rbWorld.dispose();
+  harness.rbWorld.dispose();
+});
+
+test('RigidBodyWorld respects dynamic door toggling and sloped OBB roofs', async () => {
+  await initRigidBodyPhysics();
+  const boxColliders: BoxCollider[] = [];
+  const { addBoxCollider, addLocalOrientedBoxCollider } =
+    createArchitectureColliderRegistrar(boxColliders);
+
+  const groundY = getTerrainHeight(20, 20);
+  const doorBox = addBoxCollider(20, 22, 1.4, 0.2, groundY, 2.2, false);
+  addLocalOrientedBoxCollider(20, groundY, 10, 0, 0, 2.0, 0, 4, 0.2, 4, 0.45, 0, 0, true);
+
+  const stoneGeo = new THREE.DodecahedronGeometry(0.2, 0);
+  const stone = makeEntry('stone', new THREE.Vector3(20, groundY + 1.1, 20.5), {
+    mass: 1.2,
+    radius: 0.2,
+    materialType: 'stone',
+    vel: new THREE.Vector3(0, 0, 8),
+    rigidBodySpec: {
+      shape: {
+        kind: 'convexHull',
+        vertices: extractGeometryVertices(stoneGeo),
+        fallbackRadius: 0.2,
+      },
+      ccdEnabled: true,
+      restitution: 0.3,
+    },
+  });
+  stoneGeo.dispose();
+
+  const logOnRoof = makeEntry('log', new THREE.Vector3(20, groundY + 2.6, 10), {
+    mass: 0.9,
+    radius: 0.12,
+    rigidBodySpec: {
+      shape: { kind: 'cylinder', halfHeight: 0.32, radius: 0.11, axis: 'x' },
+      friction: 0.6,
+      restitution: 0.15,
+    },
+  });
+
+  const entries: InteractiveEntry[] = [stone, logOnRoof];
+  const harness = createHarness(entries, boxColliders);
+  for (let i = 0; i < 40; i++) {
+    harness.rbWorld.step({ dt: 1 / 60, elapsed: i / 60, carriedEntry: null });
+  }
+  assert.ok(stone.mesh.position.z < 22.0, `closed door must block stone (z=${stone.mesh.position.z})`);
+  assert.ok(logOnRoof.mesh.position.z > 10.3, `log must roll down sloped OBB roof (z=${logOnRoof.mesh.position.z})`);
+
+  doorBox.active = false;
+  const stoneGeo2 = new THREE.DodecahedronGeometry(0.2, 0);
+  const stone2 = makeEntry('stone2', new THREE.Vector3(20, groundY + 1.1, 20.5), {
+    mass: 1.2,
+    radius: 0.2,
+    materialType: 'stone',
+    vel: new THREE.Vector3(0, 0, 8),
+    rigidBodySpec: {
+      shape: {
+        kind: 'convexHull',
+        vertices: extractGeometryVertices(stoneGeo2),
+        fallbackRadius: 0.2,
+      },
+      ccdEnabled: true,
+      restitution: 0.3,
+    },
+  });
+  stoneGeo2.dispose();
+  entries.push(stone2);
+
+  for (let i = 0; i < 40; i++) {
+    harness.rbWorld.step({ dt: 1 / 60, elapsed: (40 + i) / 60, carriedEntry: null });
+  }
+  assert.ok(stone2.mesh.position.z > 22.3, `open door must allow stone through (z=${stone2.mesh.position.z})`);
+  harness.rbWorld.dispose();
+});
+
+test('RigidBodyWorld resolves dynamic prop collisions, vegetation trunks, and wakes sleeping targets', async () => {
+  await initRigidBodyPhysics();
+  const baseY = getTerrainHeight(40, 40);
+  const crateA = makeEntry('crateA', new THREE.Vector3(40, baseY + 0.35, 40), {
+    mass: 2.0,
+    vel: new THREE.Vector3(9, 0, 0),
+    rigidBodySpec: {
+      shape: { kind: 'cuboid', hx: 0.35, hy: 0.35, hz: 0.35 },
+      restitution: 0.25,
+    },
+  });
+  const crateB = makeEntry('crateB', new THREE.Vector3(42.2, baseY + 0.35, 40), {
+    mass: 1.5,
+    resting: true,
+    rigidBodySpec: {
+      shape: { kind: 'cuboid', hx: 0.35, hy: 0.35, hz: 0.35 },
+      restitution: 0.25,
+    },
+  });
+
+  const impacts: string[] = [];
+  const harness = createHarness([crateA, crateB]);
+  const treeStub = {
+    queryNearbyColliders: (_x: number, _z: number, out: Array<{ x: number; z: number; r: number }>) => {
+      out.length = 0;
+      out.push({ x: 43.8, z: 40, r: 0.4 });
+    },
+  };
+
+  for (let i = 0; i < 60; i++) {
+    harness.rbWorld.step({
+      dt: 1 / 60,
+      elapsed: i / 60,
+      carriedEntry: null,
+      vegetation: treeStub,
+      onContactImpact: (ev) => impacts.push(`${ev.entry.name}:${ev.material}`),
+    });
+  }
+
+  assert.ok(crateB.mesh.position.x > 42.4, `crateB should be pushed by crateA (x=${crateB.mesh.position.x})`);
+  assert.ok(crateB.mesh.position.x < 43.75, `tree trunk should stop crateB from passing through (x=${crateB.mesh.position.x})`);
+  assert.ok(impacts.length > 0, 'expected contact impact events from collision');
+  harness.rbWorld.dispose();
+});
+
+test('RigidBodyWorld stabilizes weighted-base lanterns and handles carry disable/release', async () => {
+  await initRigidBodyPhysics();
+  const floorY = getTerrainHeight(-15, -15) + 0.4;
+  const lantern = makeEntry('lantern', new THREE.Vector3(-15, floorY + 0.22, -15), {
+    mass: 0.7,
+    radius: 0.22,
+    materialType: 'metal',
+    onGroundYOffset: 0.18,
+    rigidBodySpec: {
+      shape: {
+        kind: 'compound',
+        parts: [
+          { offset: [0, -0.125, 0], shape: { kind: 'cylinder', halfHeight: 0.055, radius: 0.125, axis: 'y' }, densityScale: 4.0 },
+          { offset: [0, 0.055, 0], shape: { kind: 'cylinder', halfHeight: 0.125, radius: 0.09, axis: 'y' }, densityScale: 0.5 },
+        ],
+      },
+      angularDamping: 0.25,
+    },
+  });
+  lantern.mesh.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.35);
+
+  const harness = createHarness([lantern]);
+  harness.shelters.add({
+    id: 'test_porch',
+    x: -15,
+    z: -15,
+    yaw: 0,
+    halfW: 2,
+    halfD: 2,
+    floorY,
+  });
+
+  for (let i = 0; i < 120; i++) {
+    harness.rbWorld.step({ dt: 1 / 60, elapsed: i / 60, carriedEntry: null });
+  }
+
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(lantern.mesh.quaternion);
+  assert.ok(up.y > 0.92, `weighted lantern should right itself on porch floor (up.y=${up.y})`);
+
+  lantern.mesh.position.set(-15, floorY + 2.5, -15);
+  harness.rbWorld.step({ dt: 1 / 60, elapsed: 2.1, carriedEntry: lantern });
+  assert.ok(Math.abs(lantern.mesh.position.y - (floorY + 2.5)) < 1e-4, 'carried lantern must not fall under gravity');
+
+  lantern.vel.set(2, 1, 0);
+  harness.rbWorld.step({ dt: 1 / 60, elapsed: 2.2, carriedEntry: null });
+  assert.ok(lantern.mesh.position.x > -15, 'released lantern must resume rigid-body simulation with throw velocity');
+  harness.rbWorld.dispose();
+});
+
+test('buildArchitectureAndProps attaches RigidBodyWorld, simulates real props and tent colliders, and disposes cleanly', async () => {
+  await initRigidBodyPhysics();
+  setActiveWorldSeed(2026);
+  const bp = getActiveBlueprint();
+  const scene = new THREE.Scene();
+  const texture = new THREE.Texture();
+  const textures = new Proxy({}, { get: () => texture }) as WorldTextures;
+  const sound = {
+    playImpact() {},
+    playGatherMushroom() {},
+    playFireSparkBurst() {},
+    playPhysicalImpactFallback() {},
+    getSoundscapeEngine() { return null; },
+  } as unknown as SoundEngine;
+
+  const props = buildArchitectureAndProps(scene, textures, sound, () => {}, false);
+  try {
+    assert.ok(props.rigidBodyWorld, 'expected RigidBodyWorld to be initialized');
+    const rbWorld = props.rigidBodyWorld;
+    const playerPos = new THREE.Vector3(bp.spawnX, getTerrainHeight(bp.spawnX, bp.spawnZ), bp.spawnZ);
+
+    const tentRes = props.placePlayerTent(bp.spawnX + 10, bp.spawnZ + 10, 0);
+    assert.equal(tentRes.ok, true);
+
+    for (let i = 0; i < 120; i++) {
+      rbWorld.step({ dt: 1 / 60, elapsed: i / 60, carriedEntry: null, playerPos });
+    }
+
+    assert.equal(props.packUpPlayerTent(tentRes.tent!.id), true);
+    rbWorld.step({ dt: 1 / 60, elapsed: 2.1, carriedEntry: null, playerPos });
+
+    const waterEntries: string[] = [];
+    const bogCrate = props.spawnPickupItemAt(0, 0, 'bottle_1l');
+    const bogItem = props.dynamicObjects.find(
+      (o) => Math.hypot(o.mesh.position.x - bogCrate.x, o.mesh.position.z - bogCrate.z) < 0.2
+    );
+    assert.ok(bogItem);
+    bogItem.mesh.position.y = -0.2;
+    bogItem.vel.set(0, -4, 0);
+    bogItem.resting = false;
+
+    for (let i = 0; i < 40; i++) {
+      rbWorld.step({
+        dt: 1 / 60,
+        elapsed: 2.2 + i / 60,
+        carriedEntry: null,
+        playerPos,
+        onWaterEntry: (ev) => waterEntries.push(ev.entry.name),
+      });
+    }
+    assert.ok(waterEntries.length > 0, 'expected water entry event when bottle falls into bog');
+  } finally {
+    props.dispose();
+  }
+});

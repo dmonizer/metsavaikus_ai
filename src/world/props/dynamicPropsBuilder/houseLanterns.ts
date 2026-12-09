@@ -165,6 +165,27 @@ export function createHouseLanternProps(ctx: PropBuildContext, model?: AuthoredM
       radius: 0.22,
       mass: 0.7,
       onGroundYOffset: 0.18,
+      materialType: 'metal',
+      rigidBodySpec: {
+        shape: {
+          kind: 'compound',
+          parts: [
+            {
+              offset: [0, -0.125, 0],
+              shape: { kind: 'cylinder', halfHeight: 0.055, radius: 0.125, axis: 'y' },
+              densityScale: 4.0,
+            },
+            {
+              offset: [0, 0.055, 0],
+              shape: { kind: 'cylinder', halfHeight: 0.125, radius: 0.09, axis: 'y' },
+              densityScale: 0.5,
+            },
+          ],
+        },
+        restitution: 0.18,
+        friction: 0.74,
+        angularDamping: 0.24,
+      },
       onTouch: () => {
         lit = !lit;
         flame.visible = lit;

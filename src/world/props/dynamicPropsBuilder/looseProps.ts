@@ -3,6 +3,7 @@ import type { AuthoredModel } from '../authoredModel';
 import { ItemId, ITEM_CATALOG } from '../../../game/itemCatalog';
 import { getItemName, t } from '../../../i18n/i18n';
 import { ROAD_STYLES } from '../../roadStyles';
+import { extractGeometryVertices } from '../../rigidBodyWorld/shapeFactory';
 import { canPlaceStoneAt, distToRoadDetail, getTerrainHeight } from '../../terrainMath';
 import type { WorldBlueprint } from '../../worldBlueprint/types';
 import type { PropBuildContext } from '../propTypes';
@@ -76,6 +77,11 @@ export function createLooseProps(
       radius: size * 0.55,
       mass: 1.8,
       onGroundYOffset: size * 0.5,
+      rigidBodySpec: {
+        shape: { kind: 'cuboid', hx: size * 0.5, hy: size * 0.5, hz: size * 0.5 },
+        restitution: 0.18,
+        friction: 0.78,
+      },
     });
   }
 
@@ -105,6 +111,13 @@ export function createLooseProps(
       radius: 0.42,
       mass: 2.5,
       onGroundYOffset: yOffset,
+      rigidBodySpec: {
+        shape: { kind: 'cylinder', halfHeight: BARREL_HEIGHT * 0.5, radius: 0.34, axis: 'y' },
+        restitution: 0.22,
+        friction: 0.62,
+        linearDamping: 0.12,
+        angularDamping: 0.2,
+      },
     });
   }
 
@@ -130,6 +143,16 @@ export function createLooseProps(
       radius: r,
       mass: 1.2,
       onGroundYOffset: r,
+      rigidBodySpec: {
+        shape: {
+          kind: 'convexHull',
+          vertices: extractGeometryVertices(stoneGeo),
+          fallbackRadius: r,
+        },
+        restitution: 0.34,
+        friction: 0.72,
+        ccdEnabled: true,
+      },
     });
   }
 
@@ -206,6 +229,17 @@ export function createLooseProps(
       radius: 0.2,
       mass: Math.max(0.3, def.weightKg),
       onGroundYOffset: 0.14,
+      rigidBodySpec: {
+        shape:
+          def.category === 'water'
+            ? { kind: 'cylinder', halfHeight: 0.14, radius: 0.085, axis: 'y' }
+            : def.category === 'camp'
+              ? { kind: 'cylinder', halfHeight: 0.21, radius: 0.14, axis: 'x' }
+              : { kind: 'cuboid', hx: 0.14, hy: 0.08, hz: 0.11 },
+        restitution: def.category === 'water' ? 0.26 : 0.18,
+        friction: 0.74,
+        ccdEnabled: true,
+      },
     });
     entry.resting = true;
     pickupItems.push({ x, z, entry });

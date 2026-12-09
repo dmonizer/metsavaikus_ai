@@ -10,6 +10,7 @@ import { createWaterSplashVfx } from '../../world/waterSplashVfx';
 import { TerrainChunkManager } from '../../world/terrainChunkManager';
 import { WorldVegetationSystem } from '../../world/foliageFactory';
 import { ComputeEngine } from '../../world/wasmCompute';
+import { initRigidBodyPhysics } from '../../world/rigidBodyWorld';
 import { startAsyncWorldInit } from '../../world/worldInit';
 import type { WeatherId } from '../../world/weatherAndSky';
 import type { WorldLoadingStage } from '../worldRuntimeContracts';
@@ -62,7 +63,10 @@ export function startWorldInitialization(
 
   runtime.callbacksRef.current.onWorldLoading('textures');
   runtime.asyncInitHandle = startAsyncWorldInit({
-    loadComputeEngine: () => ComputeEngine.create(),
+    loadComputeEngine: async () => {
+      const [engine] = await Promise.all([ComputeEngine.create(), initRigidBodyPhysics()]);
+      return engine;
+    },
     loadTextures: () =>
       createWorldTextures(Math.min(4, runtime.renderer.capabilities.getMaxAnisotropy())),
     buildWorld: async (engine, loadedTextures) => {

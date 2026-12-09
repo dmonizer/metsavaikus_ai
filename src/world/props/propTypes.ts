@@ -4,6 +4,7 @@ import type { ItemId } from '../../game/itemCatalog';
 import type { ShelterQuality } from '../../game/survivalEngine';
 import type { CampfireFireVisual } from '../campfireFire';
 import type { PointSpatialIndex } from '../pointSpatialIndex';
+import type { RigidBodyPropSpec, RigidBodyWorld } from '../rigidBodyWorld';
 import type { WorldTextures } from '../proceduralTextures';
 import type { HorizonFadeUniforms } from '../horizonClip';
 import type { ShelterGeometry } from '../shelterGeometry';
@@ -90,6 +91,7 @@ export interface InteractiveEntry {
   onGroundYOffset: number;
   materialType?: 'wood' | 'metal' | 'stone' | 'glass';
   ownCollider?: BoxCollider;
+  rigidBodySpec?: RigidBodyPropSpec;
 }
 
 export interface SleepSpotInfo {
@@ -283,6 +285,7 @@ export interface WorldPropsContext {
     itemId: ItemId
   ) => { x: number; y: number; z: number; itemId: ItemId };
   getInspectableMeshes: () => THREE.Object3D[];
+  rigidBodyWorld: RigidBodyWorld | null;
   dispose: () => void;
 }
 

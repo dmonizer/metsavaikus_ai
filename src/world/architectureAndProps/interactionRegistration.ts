@@ -67,6 +67,7 @@ export function createInteractiveRegistration(
       onGroundYOffset: opts.onGroundYOffset ?? (opts.radius ?? 0.35),
       materialType: opts.materialType,
       ownCollider: opts.ownCollider,
+      rigidBodySpec: opts.rigidBodySpec,
     };
     mesh.updateMatrixWorld(true);
     mesh.userData.interactive = entry;

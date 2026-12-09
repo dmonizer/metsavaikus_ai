@@ -107,6 +107,13 @@ export function createWoodProps(
       radius: 0.16,
       mass: 0.75,
       onGroundYOffset: 0.09,
+      materialType: 'wood',
+      rigidBodySpec: {
+        shape: { kind: 'cylinder', halfHeight: 0.28, radius: 0.075, axis: 'x' },
+        restitution: 0.18,
+        friction: 0.74,
+        ccdEnabled: true,
+      },
     });
     entry.vel.set(vx, vy, vz);
     entry.angVel.set((ctx.rand() - 0.5) * 6, (ctx.rand() - 0.5) * 6, (ctx.rand() - 0.5) * 6);
@@ -314,6 +321,13 @@ export function createWoodProps(
       radius: 0.2,
       mass: 0.9,
       onGroundYOffset: 0.12,
+      materialType: 'wood',
+      rigidBodySpec: {
+        shape: { kind: 'cylinder', halfHeight: 0.325, radius: 0.115, axis: 'x' },
+        restitution: 0.2,
+        friction: 0.72,
+        ccdEnabled: true,
+      },
     });
     pickupItems.push({ x, z, entry });
     return entry;
