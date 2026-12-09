@@ -1,4 +1,5 @@
 import { useLanguage } from '../i18n/i18n';
+import { HoldActionButton } from './HoldActionButton';
 
 export interface WorldErrorOverlayProps {
   message: string;
@@ -42,22 +43,22 @@ export function WorldErrorOverlay({ message, onRetry, onNewMap }: WorldErrorOver
           </p>
         </div>
         <div className="mt-5 flex flex-wrap gap-2.5">
-          <button
-            type="button"
+          <HoldActionButton
+            holdMs={0}
             data-testid="world-error-retry"
-            onClick={onRetry}
-            className="flex-1 min-w-[10rem] py-2.5 px-4 text-sm font-semibold rounded bg-[#3b5a42] hover:bg-[#4b7254] text-[#f4f7f2] border border-[#72997a] transition-colors cursor-pointer"
+            onAction={onRetry}
+            className="flex-1 min-w-[10rem] py-2.5 px-4 text-sm font-semibold rounded bg-[#3b5a42] hover:bg-[#4b7254] text-[#f4f7f2] border border-[#72997a] transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
             {t('worldError.retry')}
-          </button>
-          <button
-            type="button"
+          </HoldActionButton>
+          <HoldActionButton
+            holdMs={0}
             data-testid="world-error-new-map"
-            onClick={onNewMap}
-            className="py-2.5 px-4 text-sm font-medium rounded bg-[#18231c] hover:bg-[#223127] text-[#dce7da] border border-white/12 transition-colors cursor-pointer"
+            onAction={onNewMap}
+            className="py-2.5 px-4 text-sm font-medium rounded bg-[#18231c] hover:bg-[#223127] text-[#dce7da] border border-white/12 transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
             {t('worldError.newMap')}
-          </button>
+          </HoldActionButton>
         </div>
       </div>
     </div>

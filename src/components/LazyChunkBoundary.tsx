@@ -1,5 +1,6 @@
 import React from 'react';
 import { t } from '../i18n/i18n';
+import { HoldActionButton } from './HoldActionButton';
 
 export interface LazyLoaderHandle<TProps> {
   Component: React.FC<TProps>;
@@ -73,21 +74,21 @@ export class LazyChunkBoundary extends React.Component<
               {this.state.error.message}
             </p>
             <div className="mt-4 flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={needsReload ? () => window.location.reload() : this.handleRetry}
-                className="px-4 py-2 text-xs font-semibold rounded bg-[#3b5a42] hover:bg-[#4b7254] text-[#f4f7f2] border border-[#72997a] cursor-pointer"
+              <HoldActionButton
+                holdMs={0}
+                onAction={needsReload ? () => window.location.reload() : this.handleRetry}
+                className="px-4 py-2 text-xs font-semibold rounded bg-[#3b5a42] hover:bg-[#4b7254] text-[#f4f7f2] border border-[#72997a] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 {t(needsReload ? 'lazy.reloadGame' : 'lazy.retry')}
-              </button>
+              </HoldActionButton>
               {this.props.onClose && (
-                <button
-                  type="button"
-                  onClick={this.props.onClose}
-                  className="px-4 py-2 text-xs font-medium rounded bg-[#18231c] hover:bg-[#223127] text-[#dce7da] border border-white/12 cursor-pointer"
+                <HoldActionButton
+                  holdMs={0}
+                  onAction={this.props.onClose}
+                  className="px-4 py-2 text-xs font-medium rounded bg-[#18231c] hover:bg-[#223127] text-[#dce7da] border border-white/12 inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {t('lazy.close')}
-                </button>
+                </HoldActionButton>
               )}
             </div>
           </div>

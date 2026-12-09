@@ -1,6 +1,7 @@
 import type { QualityMode, QualityTierName } from '../game/qualityGovernor';
 import { useLanguage } from '../i18n/i18n';
 import { QualityModeControl, ResolutionScaleControl } from './DisplaySettingsControls';
+import { HoldActionButton } from './HoldActionButton';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
 export interface PauseModalProps {
@@ -102,38 +103,43 @@ export function PauseModal({
         </div>
 
         <div className="mt-5 flex flex-col gap-2.5">
-          <button
-            type="button"
-            onClick={onResume}
-            className="w-full py-2.5 px-4 text-sm font-medium rounded bg-[#3b5a42] hover:bg-[#4b7254] text-[#f4f7f2] border border-[#6e9476] transition-colors cursor-pointer"
+          <HoldActionButton
+            holdMs={0}
+            onAction={onResume}
+            kbShortcut="Esc"
+            gamepadAction="menuBack"
+            className="w-full py-2.5 px-4 text-sm font-medium rounded bg-[#3b5a42] hover:bg-[#4b7254] text-[#f4f7f2] border border-[#6e9476] transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
             {t('pause.resume')}
-          </button>
-          <button type="button" onClick={onOpenControls}
-            className="w-full py-2.5 px-4 text-sm font-medium rounded bg-[#18231c] hover:bg-[#223127] text-[#dce7da] border border-white/12">
+          </HoldActionButton>
+          <HoldActionButton
+            holdMs={0}
+            onAction={onOpenControls}
+            className="w-full py-2.5 px-4 text-sm font-medium rounded bg-[#18231c] hover:bg-[#223127] text-[#dce7da] border border-white/12 flex items-center justify-center gap-2 cursor-pointer"
+          >
             {t('gamepad.settings')}
-          </button>
-          <button
-            type="button"
-            onClick={onNewMap}
-            className="w-full py-2.5 px-4 text-sm font-medium rounded bg-[#18231c] hover:bg-[#223127] text-[#dce7da] border border-white/12 transition-colors cursor-pointer"
+          </HoldActionButton>
+          <HoldActionButton
+            holdMs={0}
+            onAction={onNewMap}
+            className="w-full py-2.5 px-4 text-sm font-medium rounded bg-[#18231c] hover:bg-[#223127] text-[#dce7da] border border-white/12 transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
             {t('pause.newMap')}
-          </button>
-          <button
-            type="button"
-            onClick={onRestart}
-            className="w-full py-2.5 px-4 text-sm font-medium rounded bg-[#18231c] hover:bg-[#223127] text-[#dce7da] border border-white/12 transition-colors cursor-pointer"
+          </HoldActionButton>
+          <HoldActionButton
+            holdMs={0}
+            onAction={onRestart}
+            className="w-full py-2.5 px-4 text-sm font-medium rounded bg-[#18231c] hover:bg-[#223127] text-[#dce7da] border border-white/12 transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
             {t('pause.restartSameSeed')}
-          </button>
-          <button
-            type="button"
-            onClick={onReturnToTitle}
-            className="w-full py-2.5 px-4 text-sm font-medium rounded bg-transparent hover:bg-white/5 text-[#a9baa8] border border-white/10 transition-colors cursor-pointer"
+          </HoldActionButton>
+          <HoldActionButton
+            holdMs={0}
+            onAction={onReturnToTitle}
+            className="w-full py-2.5 px-4 text-sm font-medium rounded bg-transparent hover:bg-white/5 text-[#a9baa8] border border-white/10 transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
             {t('pause.titleScreen')}
-          </button>
+          </HoldActionButton>
         </div>
       </div>
     </div>

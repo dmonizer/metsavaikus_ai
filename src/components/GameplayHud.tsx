@@ -3,6 +3,7 @@ import type { MouseEvent } from 'react';
 import { GAMEPAD_BUTTONS, type GamepadAction, type GamepadSettings } from '../game/gamepadInput';
 import type { InteractionPromptData, MushroomBasket } from '../game/gameLogic';
 import { useLanguage } from '../i18n/i18n';
+import { HoldActionButton } from './HoldActionButton';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import type { WorldHudRefs, WorldSurvivalSnapshot } from './worldRuntimeContracts';
 
@@ -24,9 +25,9 @@ export interface GameplayHudProps {
   toastVisible: boolean;
   toastMsg: string;
   onToggleFullMap: (e?: MouseEvent<HTMLElement>) => void;
-  onToggleBackpack: (e: MouseEvent<HTMLButtonElement>) => void;
-  onToggleMute: (e: MouseEvent<HTMLButtonElement>) => void;
-  onPause: (e: MouseEvent<HTMLButtonElement>) => void;
+  onToggleBackpack: (e?: MouseEvent<HTMLButtonElement>) => void;
+  onToggleMute: (e?: MouseEvent<HTMLButtonElement>) => void;
+  onPause: (e?: MouseEvent<HTMLButtonElement>) => void;
   onOpenSleepForSeatedTent: () => void;
   onStandUpFromTent: () => void;
 }
@@ -164,11 +165,14 @@ export function GameplayHud({
 
         <div className="flex items-center gap-1.5 pointer-events-auto">
           <LanguageSwitcher compact />
-          <button
-            type="button"
+          <HoldActionButton
+            holdMs={0}
             tabIndex={-1}
+            blurOnAction
             data-testid="open-full-map-btn"
-            onClick={onToggleFullMap}
+            onAction={() => onToggleFullMap()}
+            kbShortcut="M"
+            gamepadAction="map"
             aria-label={t('hud.openMapAria')}
             title={t('hud.mapTooltip')}
             className={`h-9 px-2.5 flex items-center gap-1.5 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
@@ -181,13 +185,16 @@ export function GameplayHud({
             <span className="font-mono tabular-nums text-[11px]">
               {snapshot?.discoveredPercent ?? 0}%
             </span>
-          </button>
-          <button
-            type="button"
+          </HoldActionButton>
+          <HoldActionButton
+            holdMs={0}
             tabIndex={-1}
+            blurOnAction
             data-testid="open-backpack-btn"
             aria-disabled={snapshot?.isSwimming ? 'true' : undefined}
-            onClick={onToggleBackpack}
+            onAction={() => onToggleBackpack()}
+            kbShortcut="Tab"
+            gamepadAction="backpack"
             aria-label={t('hud.openBackpackAria')}
             title={
               snapshot?.isSwimming
@@ -206,25 +213,29 @@ export function GameplayHud({
             <span className="font-mono tabular-nums text-[11px]">
               {packWeightKg.toFixed(1)}kg
             </span>
-          </button>
-          <button
-            type="button"
+          </HoldActionButton>
+          <HoldActionButton
+            holdMs={0}
             tabIndex={-1}
-            onClick={onToggleMute}
+            blurOnAction
+            onAction={() => onToggleMute()}
             aria-label={muted ? t('hud.unmuteAria') : t('hud.muteAria')}
             className="w-9 h-9 flex items-center justify-center rounded-md bg-[#0c120e]/82 border border-white/10 text-[#cdd9cc] hover:bg-[#1a261e] hover:text-white transition-colors cursor-pointer"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-          <button
-            type="button"
+          </HoldActionButton>
+          <HoldActionButton
+            holdMs={0}
             tabIndex={-1}
-            onClick={onPause}
+            blurOnAction
+            onAction={() => onPause()}
+            kbShortcut="P"
+            gamepadAction="pause"
             aria-label={t('hud.pauseAria')}
-            className="w-9 h-9 flex items-center justify-center rounded-md bg-[#0c120e]/82 border border-white/10 text-[#cdd9cc] hover:bg-[#1a261e] hover:text-white transition-colors cursor-pointer"
+            className="h-9 px-2.5 flex items-center justify-center gap-1.5 rounded-md bg-[#0c120e]/82 border border-white/10 text-[#cdd9cc] hover:bg-[#1a261e] hover:text-white transition-colors cursor-pointer"
           >
             <Pause className="w-4 h-4" />
-          </button>
+          </HoldActionButton>
         </div>
       </div>
 
@@ -259,23 +270,27 @@ export function GameplayHud({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <HoldActionButton
+              holdMs={0}
               data-testid="seated-sleep-btn"
-              onClick={onOpenSleepForSeatedTent}
+              onAction={onOpenSleepForSeatedTent}
+              kbShortcut="E"
+              gamepadAction="interact"
               className="px-3 py-1.5 text-xs font-semibold rounded bg-[#2d4a34] hover:bg-[#3a6043] text-[#eef5ec] border border-[#729e7a]/55 flex items-center gap-1.5 cursor-pointer"
             >
               <Moon className="w-3.5 h-3.5" />
               {t('tentSeated.sleepBtn')}
-            </button>
-            <button
-              type="button"
+            </HoldActionButton>
+            <HoldActionButton
+              holdMs={0}
               data-testid="seated-stand-btn"
-              onClick={onStandUpFromTent}
-              className="px-3 py-1.5 text-xs font-medium rounded bg-[#18241d] hover:bg-[#23342a] text-[#dce8da] border border-white/14 cursor-pointer"
+              onAction={onStandUpFromTent}
+              kbShortcut="Space"
+              gamepadAction="jump"
+              className="px-3 py-1.5 text-xs font-medium rounded bg-[#18241d] hover:bg-[#23342a] text-[#dce8da] border border-white/14 flex items-center gap-1.5 cursor-pointer"
             >
               {t('tentSeated.standUpBtn')}
-            </button>
+            </HoldActionButton>
           </div>
         </div>
       )}

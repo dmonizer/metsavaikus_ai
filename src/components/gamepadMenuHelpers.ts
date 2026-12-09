@@ -1,3 +1,40 @@
+import {
+  GAMEPAD_BUTTONS,
+  getBackpackActionButton,
+  type GamepadAction,
+  type GamepadSettings,
+} from '../game/gamepadInput';
+
+export type GamepadButtonTarget = GamepadAction | 'wheelPrimary' | 'menuBack' | 'menuConfirm';
+
+export interface ButtonShortcutOptions {
+  controllerConnected: boolean;
+  controller: GamepadSettings | null;
+  actionButtonLabel: string | null;
+  kbShortcut?: string | null;
+  gamepadShortcut?: string | null;
+  gamepadAction?: GamepadButtonTarget;
+}
+
+export function resolveButtonShortcut({
+  controllerConnected,
+  controller,
+  actionButtonLabel,
+  kbShortcut,
+  gamepadShortcut,
+  gamepadAction,
+}: ButtonShortcutOptions): string | null {
+  if (!controllerConnected) return kbShortcut ?? null;
+  if (gamepadShortcut) return gamepadShortcut;
+  if (!gamepadAction) return null;
+  if (gamepadAction === 'wheelPrimary') return actionButtonLabel;
+  if (gamepadAction === 'menuBack') return GAMEPAD_BUTTONS[1];
+  if (gamepadAction === 'menuConfirm') return GAMEPAD_BUTTONS[0];
+  if (!controller) return null;
+  const buttonIndex = controller.bindings[gamepadAction];
+  return GAMEPAD_BUTTONS[buttonIndex] ?? null;
+}
+
 export function shouldIgnoreHoldButtonClick(
   detail: number,
   pointerGuardActive: boolean,

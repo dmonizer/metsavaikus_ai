@@ -22,7 +22,7 @@ interface CampfireHearthModalProps {
   onClose: () => void;
 }
 
-const actionClass = 'rounded border border-[#72997a] bg-[#3b5a42] px-3 py-1.5 text-xs font-semibold text-[#f4f7f2] hover:bg-[#4b7254] disabled:opacity-40 enabled:cursor-pointer';
+const actionClass = 'inline-flex items-center justify-center gap-1.5 rounded border border-[#72997a] bg-[#3b5a42] px-3 py-1.5 text-xs font-semibold text-[#f4f7f2] hover:bg-[#4b7254] disabled:opacity-40 enabled:cursor-pointer';
 const cookLabel = {
   seared_steak: 'hearth.searSteak',
   roasted_mushrooms: 'hearth.roastMushrooms',
@@ -61,7 +61,7 @@ export function CampfireHearthModal({
             {getWaterQualityShort(waterQuality, lang)} · {Math.round(waterTempC)}°C
           </span>
           <HoldActionButton key={slot.key} className={actionClass} data-gamepad-primary={slot.key}
-            disabled={!campfire.lit} onAction={() => onBoilBottle(uid)}>
+            gamepadAction="wheelPrimary" disabled={!campfire.lit} onAction={() => onBoilBottle(uid)}>
             {t(waterQuality === 'clean' ? 'hearth.warmWater' : 'hearth.boilPurify')}
           </HoldActionButton>
         </>
@@ -75,7 +75,7 @@ export function CampfireHearthModal({
           <span>{getItemName(recipe, lang)}</span>
           {needsMushrooms && <span className="text-[11px] text-[#dfb46e]">{t('surv.needEdibleMushrooms')}</span>}
           <HoldActionButton key={`${slot.key}-${action}`} className={actionClass} data-gamepad-primary={slot.key}
-            disabled={cooking && (!campfire.lit || needsMushrooms)}
+            gamepadAction="wheelPrimary" disabled={cooking && (!campfire.lit || needsMushrooms)}
             onAction={() => {
               if (cooking) {
                 if (onCook(recipe)) selection.onSelectSlot(`stack:${recipe}`);
@@ -102,10 +102,11 @@ export function CampfireHearthModal({
           </h2>
           <div className="flex items-center gap-2">
             <LanguageSwitcher compact />
-            <button type="button" onClick={onClose} aria-label={t('hearth.closeAria')}
-              className="flex h-8 w-8 items-center justify-center rounded border border-white/10 bg-[#17221b] text-[#c9d7c8] hover:bg-[#223127] cursor-pointer">
+            <HoldActionButton holdMs={0} onAction={onClose} kbShortcut="Esc" gamepadAction="menuBack"
+              aria-label={t('hearth.closeAria')}
+              className="flex h-8 px-2 items-center justify-center gap-1.5 rounded border border-white/10 bg-[#17221b] text-[#c9d7c8] hover:bg-[#223127] cursor-pointer">
               <X className="h-4 w-4" />
-            </button>
+            </HoldActionButton>
           </div>
         </header>
 

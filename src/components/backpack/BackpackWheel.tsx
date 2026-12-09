@@ -1,6 +1,7 @@
 import React from 'react';
 import { Scale } from 'lucide-react';
 import { getItemName, LanguageCode } from '../../i18n/i18n';
+import { HoldActionButton } from '../HoldActionButton';
 import { ItemArtwork } from '../ItemArtwork';
 import {
   describeSectorPath,
@@ -162,16 +163,16 @@ export const BackpackWheel: React.FC<BackpackWheelProps> = ({
           const itemName = getSlotItemName(slot, lang);
 
           return (
-            <button
+            <HoldActionButton
               key={slot.key}
-              type="button"
+              holdMs={0}
               data-testid={getSlotTestId(slot)}
               aria-label={itemName}
               data-gamepad-wheel-slot
               aria-pressed={isSelected}
               title={itemName}
               onMouseEnter={() => onSelectSlot(slot.key)}
-              onClick={() => onSelectSlot(slot.key)}
+              onAction={() => onSelectSlot(slot.key)}
               style={{
                 left: `${(x / WHEEL_SIZE) * 100}%`,
                 top: `${(y / WHEEL_SIZE) * 100}%`,
@@ -197,7 +198,7 @@ export const BackpackWheel: React.FC<BackpackWheelProps> = ({
               <span className="absolute -bottom-1.5 right-0 px-1.5 py-0.25 rounded bg-[#090f0b] border border-white/15 font-mono tabular-nums text-[9.5px] font-semibold text-[#e6efe4] leading-tight">
                 {slot.badge}
               </span>
-            </button>
+            </HoldActionButton>
           );
         })}
 

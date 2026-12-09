@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { DEFAULT_GAMEPAD_SETTINGS, GAMEPAD_BUTTONS, TENT_SIT_BUTTON } from '../game/gamepadInput';
 import {
   findColumnSiblingIndex,
+  resolveButtonShortcut,
   resolveGamepadHoldTarget,
   shouldIgnoreHoldButtonClick,
 } from './gamepadMenuHelpers';
@@ -56,4 +58,77 @@ test('findColumnSiblingIndex hops horizontally between two columns preserving cl
   assert.equal(findColumnSiblingIndex(entries, 5, false), 2);
   assert.equal(findColumnSiblingIndex(entries, 0, true), null);
   assert.equal(findColumnSiblingIndex(entries, 6, false), null);
+});
+
+test('resolveButtonShortcut displays only keyboard shortcuts when no gamepad is connected', () => {
+  assert.equal(
+    resolveButtonShortcut({
+      controllerConnected: false,
+      controller: null,
+      actionButtonLabel: null,
+      kbShortcut: 'M',
+      gamepadAction: 'map',
+      gamepadShortcut: GAMEPAD_BUTTONS[TENT_SIT_BUTTON],
+    }),
+    'M',
+  );
+  assert.equal(
+    resolveButtonShortcut({
+      controllerConnected: false,
+      controller: null,
+      actionButtonLabel: null,
+      gamepadAction: 'wheelPrimary',
+    }),
+    null,
+  );
+});
+
+test('resolveButtonShortcut displays only gamepad shortcuts when driven by a gamepad', () => {
+  const customController = {
+    ...DEFAULT_GAMEPAD_SETTINGS,
+    bindings: {
+      ...DEFAULT_GAMEPAD_SETTINGS.bindings,
+      backpack: 5,
+    },
+  };
+
+  assert.equal(
+    resolveButtonShortcut({
+      controllerConnected: true,
+      controller: customController,
+      actionButtonLabel: '✕ / A',
+      kbShortcut: 'Tab',
+      gamepadAction: 'backpack',
+    }),
+    'R1 / RB',
+  );
+  assert.equal(
+    resolveButtonShortcut({
+      controllerConnected: true,
+      controller: customController,
+      actionButtonLabel: '□ / X',
+      kbShortcut: 'H',
+      gamepadAction: 'wheelPrimary',
+    }),
+    '□ / X',
+  );
+  assert.equal(
+    resolveButtonShortcut({
+      controllerConnected: true,
+      controller: customController,
+      actionButtonLabel: '✕ / A',
+      kbShortcut: 'Esc',
+      gamepadAction: 'menuBack',
+    }),
+    '○ / B',
+  );
+  assert.equal(
+    resolveButtonShortcut({
+      controllerConnected: true,
+      controller: customController,
+      actionButtonLabel: '✕ / A',
+      kbShortcut: 'G',
+    }),
+    null,
+  );
 });

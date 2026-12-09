@@ -10,6 +10,7 @@ import {
   type GamepadSettings,
 } from '../game/gamepadInput';
 import { useLanguage } from '../i18n/i18n';
+import { HoldActionButton } from './HoldActionButton';
 
 interface Props {
   settings: GamepadSettings;
@@ -50,7 +51,16 @@ export function GamepadSettingsDialog({
     >
       <div className="flex items-center justify-between gap-4">
         <h2 id="gamepad-settings-title" className="font-display text-xl">{t('gamepad.title')}</h2>
-        <button type="button" autoFocus className={controlStyle} onClick={onClose}>{t('gamepad.back')}</button>
+        <HoldActionButton
+          holdMs={0}
+          autoFocus
+          kbShortcut="Esc"
+          gamepadAction="menuBack"
+          className={`inline-flex items-center gap-1.5 cursor-pointer ${controlStyle}`}
+          onAction={onClose}
+        >
+          {t('gamepad.back')}
+        </HoldActionButton>
       </div>
       <p role="status" className="mt-2 text-sm text-[#a5b9a4]">
         {t(connected ? 'gamepad.connected' : 'gamepad.disconnected')}
@@ -60,9 +70,13 @@ export function GamepadSettingsDialog({
           <p role="status">
             {t('gamepad.captureWaiting', { action: t(`gamepad.action.${captureAction}`) })}
           </p>
-          <button type="button" className={controlStyle} onClick={() => onCaptureActionChange(null)}>
+          <HoldActionButton
+            holdMs={0}
+            className={`inline-flex items-center gap-1.5 cursor-pointer ${controlStyle}`}
+            onAction={() => onCaptureActionChange(null)}
+          >
             {t('gamepad.captureCancel')}
-          </button>
+          </HoldActionButton>
         </div>
       )}
       <div className="mt-4 grid gap-2 text-sm">
@@ -115,12 +129,16 @@ export function GamepadSettingsDialog({
         ))}
       </div>
       <p className="mt-3 text-xs text-[#a5b9a4]">{t('gamepad.swapHint')}</p>
-      <button type="button" className={`mt-4 ${controlStyle}`} onClick={() => {
-        onCaptureActionChange(null);
-        onChange(DEFAULT_GAMEPAD_SETTINGS);
-      }}>
+      <HoldActionButton
+        holdMs={0}
+        className={`mt-4 inline-flex items-center gap-1.5 cursor-pointer ${controlStyle}`}
+        onAction={() => {
+          onCaptureActionChange(null);
+          onChange(DEFAULT_GAMEPAD_SETTINGS);
+        }}
+      >
         {t('gamepad.reset')}
-      </button>
+      </HoldActionButton>
     </dialog>
   );
 }

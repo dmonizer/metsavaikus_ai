@@ -26,6 +26,7 @@ import type {
   WorldSurvivalSnapshot,
 } from './components/worldRuntimeContracts';
 import { GameplayHud } from './components/GameplayHud';
+import { InputModeProvider } from './components/InputModeContext';
 import { LazyChunkBoundary, makeLazyComponent } from './components/LazyChunkBoundary';
 import { WorldErrorOverlay } from './components/WorldErrorOverlay';
 import { useGamepadMenu, type MapStickInput } from './components/useGamepadMenu';
@@ -236,16 +237,16 @@ export default function App() {
     modals,
   });
 
-  const handleToggleMute = useCallback((e: MouseEvent<HTMLButtonElement>) => {
-    e.currentTarget.blur();
+  const handleToggleMute = useCallback((e?: MouseEvent<HTMLButtonElement>) => {
+    e?.currentTarget.blur();
     if (actionsRef.current) {
       setMuted(actionsRef.current.toggleMute());
     }
   }, []);
 
   const handleToggleBackpackBtn = useCallback(
-    (e: MouseEvent<HTMLButtonElement>) => {
-      e.currentTarget.blur();
+    (e?: MouseEvent<HTMLButtonElement>) => {
+      e?.currentTarget.blur();
       if (snapshot?.isSwimming) {
         showToast(translate('toast.cannotUsePackSwimming'));
         return;
@@ -284,8 +285,8 @@ export default function App() {
     setFullMapOpen((prev) => !prev);
   }, [setBackpackOpen, setFullMapOpen, setActiveSleepSpot, setActiveCampfire, setActiveContainer]);
 
-  const handlePauseBtn = useCallback((e: MouseEvent<HTMLButtonElement>) => {
-    e.currentTarget.blur();
+  const handlePauseBtn = useCallback((e?: MouseEvent<HTMLButtonElement>) => {
+    e?.currentTarget.blur();
     if (document.pointerLockElement) {
       document.exitPointerLock?.();
     }
@@ -333,7 +334,8 @@ export default function App() {
   const packWeightKg = snapshot ? computeInventoryWeightKg(snapshot.inventory) : 0;
 
   return (
-    <div ref={appRef} className="relative w-screen h-screen overflow-hidden bg-[#0b100d] text-[#eef3ec]">
+    <InputModeProvider controller={activeController} controllerConnected={gamepadButtonCount > 0}>
+      <div ref={appRef} className="relative w-screen h-screen overflow-hidden bg-[#0b100d] text-[#eef3ec]">
       <LazyChunkBoundary
         fallback={<div data-testid="world-loading-fallback" className="fixed inset-0 bg-[#0b100d]" />}
         onRetry={() => {
@@ -466,6 +468,7 @@ export default function App() {
           onNewMap={handleNewProceduralMap}
         />
       )}
-    </div>
+      </div>
+    </InputModeProvider>
   );
 }

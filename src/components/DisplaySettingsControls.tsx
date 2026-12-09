@@ -5,6 +5,7 @@ import {
 } from '../game/gameLogic';
 import type { QualityMode, QualityTierName } from '../game/qualityGovernor';
 import { TranslationKey, useLanguage } from '../i18n/i18n';
+import { HoldActionButton } from './HoldActionButton';
 
 interface ResolutionScaleControlProps {
   sliderId: string;
@@ -55,13 +56,13 @@ export function ResolutionScaleControl({
             {resolutionSummary}
           </span>
           {isManualScale && (
-            <button
-              type="button"
-              onClick={onResolutionAutoReset}
+            <HoldActionButton
+              holdMs={0}
+              onAction={onResolutionAutoReset}
               className="text-[11px] text-[#98c29b] hover:text-[#cce6ce] underline underline-offset-2 cursor-pointer"
             >
               {t('title.auto')}
-            </button>
+            </HoldActionButton>
           )}
         </div>
       </div>

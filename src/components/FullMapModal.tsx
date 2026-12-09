@@ -5,6 +5,7 @@ import { formatCompassLabel } from '../world/minimapMath';
 import { FULL_MAP_MAX_ZOOM } from '../world/minimapMath/fullMapView';
 import { WORLD_HALF, WORLD_SIZE } from '../world/terrainMath';
 import { getNavigationModeLabel, useLanguage } from '../i18n/i18n';
+import { HoldActionButton } from './HoldActionButton';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import type { MapStickInput } from './useGamepadMenu';
 
@@ -212,68 +213,70 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
+            <HoldActionButton
+              holdMs={0}
               data-testid="full-map-zoom-out"
-              onClick={() => applyZoom(zoom / ZOOM_BUTTON_FACTOR)}
+              onAction={() => applyZoom(zoom / ZOOM_BUTTON_FACTOR)}
               disabled={zoom <= MIN_ZOOM + 0.01}
               aria-label={t('fullMap.zoomOutAria')}
               className="w-8 h-8 flex items-center justify-center rounded-md bg-[#16201a] hover:bg-[#223027] disabled:opacity-40 border border-white/10 text-[#d4e0d3] cursor-pointer disabled:cursor-not-allowed"
             >
               <Minus className="w-3.5 h-3.5" />
-            </button>
+            </HoldActionButton>
             <span
               data-testid="full-map-zoom-readout"
               className="w-11 text-center font-mono tabular-nums text-xs text-[#dce7da]"
             >
               {zoom.toFixed(1)}×
             </span>
-            <button
-              type="button"
+            <HoldActionButton
+              holdMs={0}
               data-testid="full-map-zoom-in"
-              onClick={() => applyZoom(zoom * ZOOM_BUTTON_FACTOR)}
+              onAction={() => applyZoom(zoom * ZOOM_BUTTON_FACTOR)}
               disabled={zoom >= FULL_MAP_MAX_ZOOM - 0.01}
               aria-label={t('fullMap.zoomInAria')}
               className="w-8 h-8 flex items-center justify-center rounded-md bg-[#16201a] hover:bg-[#223027] disabled:opacity-40 border border-white/10 text-[#d4e0d3] cursor-pointer disabled:cursor-not-allowed"
             >
               <Plus className="w-3.5 h-3.5" />
-            </button>
+            </HoldActionButton>
 
             {hasLivePos && (
-              <button
-                type="button"
+              <HoldActionButton
+                holdMs={0}
                 data-testid="full-map-recenter-btn"
-                onClick={handleRecenter}
+                onAction={handleRecenter}
                 aria-label={t('fullMap.recenterAria')}
                 className="h-8 px-2.5 flex items-center gap-1.5 rounded-md bg-[#1a2820] hover:bg-[#263a2e] border border-[#6c9273]/40 text-xs font-medium text-[#e3eee2] whitespace-nowrap cursor-pointer"
               >
                 <Crosshair className="w-3.5 h-3.5 text-[#a9d0ad]" />
                 {t('fullMap.recenter')}
-              </button>
+              </HoldActionButton>
             )}
 
-            <button
-              type="button"
+            <HoldActionButton
+              holdMs={0}
               data-testid="full-map-reset-btn"
-              onClick={handleResetView}
+              onAction={handleResetView}
               aria-label={t('fullMap.resetViewAria')}
               className="h-8 px-2.5 flex items-center gap-1.5 rounded-md bg-[#16201a] hover:bg-[#223027] border border-white/10 text-xs text-[#c7d6c6] whitespace-nowrap cursor-pointer"
             >
               <Maximize2 className="w-3.5 h-3.5" />
               {t('fullMap.resetView')}
-            </button>
+            </HoldActionButton>
 
             <LanguageSwitcher compact />
 
-            <button
-              type="button"
+            <HoldActionButton
+              holdMs={0}
               data-testid="full-map-close-btn"
-              onClick={onClose}
+              onAction={onClose}
+              kbShortcut="M / Esc"
+              gamepadAction="menuBack"
               aria-label={t('fullMap.closeAria')}
-              className="w-8 h-8 flex items-center justify-center rounded-md bg-[#18221c] hover:bg-[#243229] border border-white/10 text-[#cdd9cc] hover:text-white cursor-pointer"
+              className="h-8 px-2 flex items-center justify-center gap-1.5 rounded-md bg-[#18221c] hover:bg-[#243229] border border-white/10 text-[#cdd9cc] hover:text-white cursor-pointer"
             >
               <X className="w-4 h-4" />
-            </button>
+            </HoldActionButton>
           </div>
         </div>
 

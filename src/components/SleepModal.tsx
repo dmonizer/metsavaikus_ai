@@ -9,6 +9,7 @@ import {
 } from '../game/survivalEngine';
 import type { SleepSpotInfo } from '../world/architectureAndProps';
 import { useLanguage } from '../i18n/i18n';
+import { HoldActionButton } from './HoldActionButton';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface SleepModalProps {
@@ -82,14 +83,16 @@ export const SleepModal: React.FC<SleepModalProps> = ({
           </div>
           <div className="flex items-center gap-2">
             <LanguageSwitcher compact />
-            <button
-              type="button"
-              onClick={onClose}
+            <HoldActionButton
+              holdMs={0}
+              onAction={onClose}
+              kbShortcut="Esc"
+              gamepadAction="menuBack"
               aria-label={t('sleepModal.closeAria')}
-              className="w-8 h-8 flex items-center justify-center rounded bg-[#17221b] hover:bg-[#223127] border border-white/10 text-[#c9d7c8] cursor-pointer"
+              className="h-8 px-2 flex items-center justify-center gap-1.5 rounded bg-[#17221b] hover:bg-[#223127] border border-white/10 text-[#c9d7c8] cursor-pointer"
             >
               <X className="w-4 h-4" />
-            </button>
+            </HoldActionButton>
           </div>
         </div>
 
@@ -195,36 +198,38 @@ export const SleepModal: React.FC<SleepModalProps> = ({
         )}
 
         <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 text-xs font-medium uppercase tracking-wider rounded bg-transparent hover:bg-white/5 text-[#a9baa8] border border-white/12 cursor-pointer"
+          <HoldActionButton
+            holdMs={0}
+            onAction={onClose}
+            kbShortcut="Esc"
+            gamepadAction="menuBack"
+            className="px-4 py-2 text-xs font-medium uppercase tracking-wider rounded bg-transparent hover:bg-white/5 text-[#a9baa8] border border-white/12 inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             {t('sleepModal.cancel')}
-          </button>
+          </HoldActionButton>
           {isTent && onSitInTent && (
-            <button
-              type="button"
+            <HoldActionButton
+              holdMs={0}
               data-testid="sit-in-tent-btn"
               data-gamepad-shortcut={TENT_SIT_BUTTON}
-              onClick={() => onSitInTent(spot)}
+              gamepadShortcut={GAMEPAD_BUTTONS[TENT_SIT_BUTTON]}
+              onAction={() => onSitInTent(spot)}
               className="px-4 py-2 text-xs font-semibold uppercase tracking-wider rounded bg-[#233a40] hover:bg-[#2d4c54] text-[#e8f5f7] border border-[#6ca3b0]/55 flex items-center gap-1.5 cursor-pointer"
             >
               <Tent className="w-3.5 h-3.5" />
               {t('sleepModal.sitInsideBtn')}
-              {controllerConnected && <kbd>{GAMEPAD_BUTTONS[TENT_SIT_BUTTON]}</kbd>}
-            </button>
+            </HoldActionButton>
           )}
-          <button
-            type="button"
+          <HoldActionButton
+            holdMs={0}
             data-testid="confirm-sleep-btn"
             data-gamepad-shortcut={isTent ? TENT_SLEEP_BUTTON : undefined}
-            onClick={() => onConfirmSleep(hours)}
-            className="px-5 py-2 text-xs font-semibold uppercase tracking-wider rounded bg-[#3b5a42] hover:bg-[#4b7254] text-[#f4f7f2] border border-[#72997a] cursor-pointer"
+            gamepadShortcut={isTent ? GAMEPAD_BUTTONS[TENT_SLEEP_BUTTON] : undefined}
+            onAction={() => onConfirmSleep(hours)}
+            className="px-5 py-2 text-xs font-semibold uppercase tracking-wider rounded bg-[#3b5a42] hover:bg-[#4b7254] text-[#f4f7f2] border border-[#72997a] inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             {t('sleepModal.sleepBtn', { hours })}
-            {isTent && controllerConnected && <kbd className="ml-1.5">{GAMEPAD_BUTTONS[TENT_SLEEP_BUTTON]}</kbd>}
-          </button>
+          </HoldActionButton>
         </div>
       </div>
     </div>

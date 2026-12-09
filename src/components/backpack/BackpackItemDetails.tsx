@@ -158,6 +158,7 @@ export const BackpackItemDetails: React.FC<BackpackItemDetailsProps> = ({
             data-gamepad-primary={activeSlot.key}
             data-testid={`drink-btn-${b.uid}`}
             disabled={empty}
+            gamepadAction="wheelPrimary"
             onAction={() => onDrinkBottle(b.uid)}
             className="px-3 py-1.5 text-xs font-medium rounded bg-[#274857] hover:bg-[#325d70] disabled:opacity-35 text-[#edf6fa] border border-[#6ca6bf]/45 flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
           >
@@ -219,6 +220,7 @@ export const BackpackItemDetails: React.FC<BackpackItemDetailsProps> = ({
             key={`eat-${activeSlot.key}`}
             data-gamepad-primary={activeSlot.key}
             data-testid={`eat-btn-${activeSlot.itemId}`}
+            gamepadAction="wheelPrimary"
             onAction={() => onEatItem(activeSlot.itemId)}
             className={`px-3.5 py-1.5 text-xs font-medium rounded border flex items-center gap-1.5 cursor-pointer ${
               isPoison
@@ -281,6 +283,8 @@ export const BackpackItemDetails: React.FC<BackpackItemDetailsProps> = ({
             data-gamepad-primary={activeSlot.key}
             data-testid="place-campfire-btn"
             disabled={activeSlot.qty < CAMPFIRE_WOOD_COST}
+            kbShortcut="G"
+            gamepadAction="wheelPrimary"
             onAction={onPlaceCampfire}
             className="px-3 py-1.5 text-xs font-medium rounded bg-[#5c3d22] hover:bg-[#734d2c] disabled:opacity-40 text-[#fcecd9] border border-[#b57d47]/55 flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
           >
@@ -293,6 +297,8 @@ export const BackpackItemDetails: React.FC<BackpackItemDetailsProps> = ({
             key={`primary-${activeSlot.key}`}
             data-gamepad-primary={activeSlot.key}
             data-testid="pitch-tent-btn"
+            kbShortcut="H"
+            gamepadAction="wheelPrimary"
             onAction={onPitchTent}
             className="px-3 py-1.5 text-xs font-medium rounded bg-[#2d4a34] hover:bg-[#3a6043] text-[#eef5ec] border border-[#729e7a]/55 flex items-center gap-1.5 cursor-pointer"
           >
@@ -305,6 +311,7 @@ export const BackpackItemDetails: React.FC<BackpackItemDetailsProps> = ({
             key={`primary-${activeSlot.key}`}
             data-gamepad-primary={activeSlot.key}
             data-testid="sleep-in-bag-btn"
+            gamepadAction="wheelPrimary"
             onAction={onSleepInBag}
             className="px-3 py-1.5 text-xs font-medium rounded bg-[#522e26] hover:bg-[#693b31] text-[#f9ece7] border border-[#b86d5c]/55 flex items-center gap-1.5 cursor-pointer"
           >
@@ -317,6 +324,8 @@ export const BackpackItemDetails: React.FC<BackpackItemDetailsProps> = ({
             key={`primary-${activeSlot.key}`}
             data-gamepad-primary={activeSlot.key}
             data-testid="toggle-rain-jacket-btn"
+            kbShortcut="J"
+            gamepadAction="wheelPrimary"
             onAction={() => onToggleWearItem(activeSlot.itemId)}
             className={`px-3 py-1.5 text-xs font-medium rounded border flex items-center gap-1.5 cursor-pointer ${
               isWorn
@@ -333,6 +342,8 @@ export const BackpackItemDetails: React.FC<BackpackItemDetailsProps> = ({
             key={`primary-${activeSlot.key}`}
             data-gamepad-primary={activeSlot.key}
             data-testid="open-full-map-from-pack-btn"
+            kbShortcut="M"
+            gamepadAction="wheelPrimary"
             onAction={onOpenFullMap}
             className="px-3 py-1.5 text-xs font-medium rounded bg-[#274031] hover:bg-[#335340] text-[#eef5ec] border border-[#729c7a]/55 flex items-center gap-1.5 cursor-pointer"
           >
@@ -344,6 +355,7 @@ export const BackpackItemDetails: React.FC<BackpackItemDetailsProps> = ({
           <HoldActionButton
             key={`primary-${activeSlot.key}`}
             data-gamepad-primary={activeSlot.key}
+            gamepadAction="wheelPrimary"
             onAction={onLoadBattery}
             className="px-3 py-1.5 text-xs font-medium rounded bg-[#364d3b] hover:bg-[#46634c] text-[#eef5ec] border border-[#6e9476]/50 flex items-center gap-1.5 cursor-pointer"
           >

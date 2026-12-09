@@ -1,6 +1,7 @@
 import { Moon } from 'lucide-react';
 import { formatGameHour, type PlayerSurvivalState } from '../game/survivalEngine';
 import { useLanguage } from '../i18n/i18n';
+import { HoldActionButton } from './HoldActionButton';
 import type { WorldSurvivalSnapshot } from './worldRuntimeContracts';
 
 export interface SleepingOverlayProps {
@@ -70,14 +71,14 @@ export function SleepingOverlay({
               food: Math.round(survival.stomachFullness),
             })}
           </span>
-          <button
-            type="button"
+          <HoldActionButton
+            holdMs={0}
             data-testid="wake-early-btn"
-            onClick={onWakeEarly}
-            className="px-3 py-1 rounded bg-[#1c2a21] hover:bg-[#283b2e] border border-white/14 text-[#e7f0e5] cursor-pointer"
+            onAction={onWakeEarly}
+            className="px-3 py-1 rounded bg-[#1c2a21] hover:bg-[#283b2e] border border-white/14 text-[#e7f0e5] inline-flex items-center gap-1.5 cursor-pointer"
           >
             {t('sleepOverlay.wakeEarly')}
-          </button>
+          </HoldActionButton>
         </div>
       </div>
     </div>

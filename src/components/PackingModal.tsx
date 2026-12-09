@@ -20,6 +20,7 @@ import {
   TranslationKey,
   useLanguage,
 } from '../i18n/i18n';
+import { HoldActionButton } from './HoldActionButton';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { ItemArtwork } from './ItemArtwork';
 
@@ -161,35 +162,35 @@ export const PackingModal: React.FC<PackingModalProps> = ({
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() => applyPreset('light')}
+            <HoldActionButton
+              holdMs={0}
+              onAction={() => applyPreset('light')}
               className="px-2.5 py-1.5 rounded bg-[#16211a] hover:bg-[#1f2e24] border border-white/10 text-[#c9d7c8] transition-colors cursor-pointer"
             >
               {t('packing.preset.light')}
-            </button>
-            <button
-              type="button"
-              onClick={() => applyPreset('balanced')}
+            </HoldActionButton>
+            <HoldActionButton
+              holdMs={0}
+              onAction={() => applyPreset('balanced')}
               className="px-2.5 py-1.5 rounded bg-[#16211a] hover:bg-[#1f2e24] border border-white/10 text-[#c9d7c8] transition-colors cursor-pointer"
             >
               {t('packing.preset.balanced')}
-            </button>
-            <button
-              type="button"
-              onClick={() => applyPreset('expedition')}
+            </HoldActionButton>
+            <HoldActionButton
+              holdMs={0}
+              onAction={() => applyPreset('expedition')}
               className="px-2.5 py-1.5 rounded bg-[#16211a] hover:bg-[#1f2e24] border border-white/10 text-[#c9d7c8] transition-colors cursor-pointer"
             >
               {t('packing.preset.expedition')}
-            </button>
-            <button
-              type="button"
-              onClick={() => onChange(createDefaultPackingSelection())}
+            </HoldActionButton>
+            <HoldActionButton
+              holdMs={0}
+              onAction={() => onChange(createDefaultPackingSelection())}
               title={t('packing.resetTitle')}
               className="p-1.5 rounded bg-[#16211a] hover:bg-[#1f2e24] border border-white/10 text-[#a8bba7] hover:text-white transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-            </button>
+            </HoldActionButton>
             <LanguageSwitcher compact />
           </div>
         </div>
@@ -292,32 +293,32 @@ export const PackingModal: React.FC<PackingModalProps> = ({
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
+                          <HoldActionButton
+                            holdMs={0}
                             data-testid={`pack-dec-${item.id}`}
                             disabled={qty <= 0}
-                            onClick={() => adjustQty(item, -1)}
+                            onAction={() => adjustQty(item, -1)}
                             aria-label={t('packing.removeItem', { name: itemName })}
                             className="w-7 h-7 flex items-center justify-center rounded bg-[#1b271f] hover:bg-[#26382c] disabled:opacity-35 border border-white/10 text-[#dce8da] cursor-pointer disabled:cursor-not-allowed"
                           >
                             <Minus className="w-3.5 h-3.5" />
-                          </button>
+                          </HoldActionButton>
                           <span
                             data-testid={`pack-qty-${item.id}`}
                             className="w-6 text-center font-mono tabular-nums text-sm font-semibold text-[#f1f6ef]"
                           >
                             {qty}
                           </span>
-                          <button
-                            type="button"
+                          <HoldActionButton
+                            holdMs={0}
                             data-testid={`pack-inc-${item.id}`}
                             disabled={qty >= item.maxPackQty}
-                            onClick={() => adjustQty(item, 1)}
+                            onAction={() => adjustQty(item, 1)}
                             aria-label={t('packing.addItem', { name: itemName })}
                             className="w-7 h-7 flex items-center justify-center rounded bg-[#1b271f] hover:bg-[#26382c] disabled:opacity-35 border border-white/10 text-[#dce8da] cursor-pointer disabled:cursor-not-allowed"
                           >
                             <Plus className="w-3.5 h-3.5" />
-                          </button>
+                          </HoldActionButton>
                         </div>
                       </div>
                     );
@@ -362,21 +363,22 @@ export const PackingModal: React.FC<PackingModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onBack}
-              className="px-4 py-2.5 text-xs font-medium uppercase tracking-wider rounded bg-transparent hover:bg-white/5 text-[#a9baa8] border border-white/12 transition-colors cursor-pointer"
+            <HoldActionButton
+              holdMs={0}
+              onAction={onBack}
+              gamepadAction="menuBack"
+              className="px-4 py-2.5 text-xs font-medium uppercase tracking-wider rounded bg-transparent hover:bg-white/5 text-[#a9baa8] border border-white/12 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
             >
               {t('packing.back')}
-            </button>
-            <button
-              type="button"
+            </HoldActionButton>
+            <HoldActionButton
+              holdMs={0}
               data-testid="packing-begin-btn"
-              onClick={onBegin}
-              className="px-6 py-2.5 text-xs font-semibold uppercase tracking-wider rounded bg-[#3b5a42] hover:bg-[#4b7254] text-[#f4f7f2] border border-[#72997a] transition-colors cursor-pointer"
+              onAction={onBegin}
+              className="px-6 py-2.5 text-xs font-semibold uppercase tracking-wider rounded bg-[#3b5a42] hover:bg-[#4b7254] text-[#f4f7f2] border border-[#72997a] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
             >
               {t('packing.begin')}
-            </button>
+            </HoldActionButton>
           </div>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Globe } from 'lucide-react';
 import { LanguageCode, SUPPORTED_LANGUAGES, useLanguage } from '../i18n/i18n';
+import { HoldActionButton } from './HoldActionButton';
 
 interface LanguageSwitcherProps {
   compact?: boolean;
@@ -60,17 +61,15 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({
       {SUPPORTED_LANGUAGES.map((meta) => {
         const active = meta.code === lang;
         return (
-          <button
+          <HoldActionButton
             key={meta.code}
-            type="button"
+            holdMs={0}
             tabIndex={-1}
+            blurOnAction
             data-testid={`lang-switch-${meta.code}`}
             aria-pressed={active}
             title={meta.nativeName}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setLang(meta.code);
-            }}
+            onAction={() => setLang(meta.code)}
             className={`px-2 py-1 text-[11px] font-mono font-semibold tracking-wider uppercase rounded-[4px] transition-colors cursor-pointer ${
               active
                 ? 'bg-[#35523b] text-[#f4f7f2]'
@@ -78,7 +77,7 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({
             }`}
           >
             {meta.shortLabel}
-          </button>
+          </HoldActionButton>
         );
       })}
     </div>

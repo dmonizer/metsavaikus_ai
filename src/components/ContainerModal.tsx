@@ -88,14 +88,16 @@ export const ContainerModal: React.FC<ContainerModalProps> = ({
           </div>
           <div className="flex items-center gap-2">
             <LanguageSwitcher compact />
-            <button
-              type="button"
-              onClick={onClose}
+            <HoldActionButton
+              holdMs={0}
+              onAction={onClose}
+              kbShortcut="Esc"
+              gamepadAction="menuBack"
               aria-label={t('container.closeAria')}
-              className="w-8 h-8 flex items-center justify-center rounded bg-[#16211a] hover:bg-[#223227] border border-white/10 text-[#d0ddd0] cursor-pointer"
+              className="h-8 px-2 flex items-center justify-center gap-1.5 rounded bg-[#16211a] hover:bg-[#223227] border border-white/10 text-[#d0ddd0] cursor-pointer"
             >
               <X className="w-4 h-4" />
-            </button>
+            </HoldActionButton>
           </div>
         </header>
 

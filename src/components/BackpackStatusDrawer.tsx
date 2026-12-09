@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { InventoryState, ItemId } from '../game/itemCatalog';
 import { PlayerSurvivalState } from '../game/survivalEngine';
 import { getLoadTierLabel, useLanguage } from '../i18n/i18n';
+import { HoldActionButton } from './HoldActionButton';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { BackpackItemDetails } from './backpack/BackpackItemDetails';
 import { BackpackVitals } from './backpack/BackpackVitals';
@@ -82,15 +83,17 @@ export const BackpackStatusDrawer: React.FC<BackpackStatusDrawerProps> = ({
           </div>
           <div className="flex items-center gap-2">
             <LanguageSwitcher compact />
-            <button
-              type="button"
+            <HoldActionButton
+              holdMs={0}
               data-testid="backpack-close-btn"
-              onClick={onClose}
+              onAction={onClose}
+              kbShortcut="Esc"
+              gamepadAction="menuBack"
               aria-label={t('backpack.closeAria')}
-              className="w-8 h-8 flex items-center justify-center rounded bg-[#16211a] hover:bg-[#223227] border border-white/10 text-[#d0ddd0] cursor-pointer"
+              className="h-8 px-2 flex items-center justify-center gap-1.5 rounded bg-[#16211a] hover:bg-[#223227] border border-white/10 text-[#d0ddd0] cursor-pointer"
             >
               <X className="w-4 h-4" />
-            </button>
+            </HoldActionButton>
           </div>
         </div>
 
