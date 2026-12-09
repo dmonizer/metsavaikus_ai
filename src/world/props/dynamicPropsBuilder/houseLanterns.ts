@@ -143,6 +143,7 @@ export function createHouseLanternProps(ctx: PropBuildContext, model?: AuthoredM
     ctx.resources.add(group);
 
     let lit = initiallyLit;
+    let shattered = false;
     ctx.virtualPointLights.push({
       anchor: group,
       yOffset: 0.04,
@@ -154,18 +155,67 @@ export function createHouseLanternProps(ctx: PropBuildContext, model?: AuthoredM
       isLit: () => lit,
     });
 
-    ctx.registerInteractive(group, {
+    const entry = ctx.registerInteractive(group, {
       name: t('prop.lanternName'),
       desc: t('prop.lanternDesc'),
       getName: () => t('prop.lanternName'),
-      getDesc: () => t('prop.lanternDesc'),
+      getDesc: () => (shattered ? t('prop.lanternShatteredDesc') : t('prop.lanternDesc')),
       carryable: true,
       kickable: true,
+      breakable: true,
+      breakSpeedThreshold: 4.8,
       isDynamic: true,
+      resting: true,
       radius: 0.22,
       mass: 0.7,
       onGroundYOffset: 0.18,
+      materialType: 'metal',
+      onWaterSubmerge: () => {
+        if (!lit) return;
+        lit = false;
+        flame.visible = false;
+        ctx.markLightShadowsDirty();
+        ctx.showToast(t('prop.lanternExtinguished'));
+      },
+      onBreakImpact: () => {
+        if (shattered) return false;
+        shattered = true;
+        lit = false;
+        flame.visible = false;
+        globe.visible = false;
+        entry.breakable = false;
+        ctx.markLightShadowsDirty();
+        ctx.showToast(t('prop.lanternShattered'));
+        return true;
+      },
+      rigidBodySpec: {
+        shape: {
+          kind: 'compound',
+          parts: [
+            {
+              offset: [0, -0.125, 0],
+              shape: { kind: 'cylinder', halfHeight: 0.055, radius: 0.125, axis: 'y' },
+              densityScale: 4.0,
+            },
+            {
+              offset: [0, 0.055, 0],
+              shape: { kind: 'cylinder', halfHeight: 0.125, radius: 0.09, axis: 'y' },
+              densityScale: 0.5,
+            },
+          ],
+        },
+        restitution: 0.14,
+        friction: 0.78,
+        linearDamping: 0.12,
+        angularDamping: 0.35,
+        groundLinearDamping: 2.0,
+        groundAngularDamping: 3.5,
+      },
       onTouch: () => {
+        if (shattered) {
+          ctx.showToast(t('prop.lanternShatteredDesc'));
+          return;
+        }
         lit = !lit;
         flame.visible = lit;
         ctx.showToast(lit ? t('prop.lanternLit') : t('prop.lanternDimmed'));

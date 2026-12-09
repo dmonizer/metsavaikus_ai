@@ -1,4 +1,5 @@
 import type { WorldActions } from '../worldRuntimeContracts';
+import { buildWorldContainerActions } from './worldActionsBuilder/worldActionsBuilderContainerActions';
 import { buildWorldInteractionHandlers } from './worldActionsBuilder/worldActionsBuilderInteractionHandlers';
 import { buildWorldItemActions } from './worldActionsBuilder/worldActionsBuilderItemActions';
 import { buildWorldSessionActions } from './worldActionsBuilder/worldActionsBuilderSessionActions';
@@ -15,6 +16,7 @@ export function buildWorldActions(deps: WorldActionsBuilderDeps): WorldActions {
   const session = buildWorldSessionActions(deps);
   const worldState = buildWorldStateActions(deps);
   const items = buildWorldItemActions(deps);
+  const containers = buildWorldContainerActions(deps);
   return {
     startPlaying: session.startPlaying,
     resumePlaying: session.resumePlaying,
@@ -48,6 +50,12 @@ export function buildWorldActions(deps: WorldActionsBuilderDeps): WorldActions {
     dropItem: items.dropItem,
     dropBottleByUid: items.dropBottleByUid,
     dropBallast: items.dropBallast,
+    takeFromContainer: containers.takeFromContainer,
+    storeInContainer: containers.storeInContainer,
+    takeBottleFromContainer: containers.takeBottleFromContainer,
+    storeBottleInContainer: containers.storeBottleInContainer,
+    lootAllContainer: containers.lootAllContainer,
+    carryContainer: containers.carryContainer,
     igniteCampfire: items.igniteCampfire,
     bankCampfire: items.bankCampfire,
     throwFirewoodIntoCampfire: items.throwFirewoodIntoCampfire,

@@ -100,10 +100,15 @@ export function computeWeightBurden(
 export function refreshInventoryBurden(
   state: PlayerSurvivalState,
   inventory: InventoryState,
-  thresholds?: Partial<WeightTierThresholds>
+  thresholds?: Partial<WeightTierThresholds>,
+  carriedWeightKg = 0
 ): void {
   state.backpackWeightKg = computeInventoryWeightKg(inventory);
-  const burden = computeWeightBurden(state.backpackWeightKg, state.waterStomachLoadL, thresholds);
+  const burden = computeWeightBurden(
+    state.backpackWeightKg + Math.max(0, carriedWeightKg),
+    state.waterStomachLoadL,
+    thresholds
+  );
   state.totalEffectiveWeightKg = burden.effectiveWeightKg;
   state.loadTier = burden.loadTier;
   state.tiringMultiplier = burden.tiringMultiplier;
@@ -320,7 +325,7 @@ export function stepSurvivalTick(
 
   // 1. Pack weight & ingested water absorption
   state.waterStomachLoadL = Math.max(0, state.waterStomachLoadL - dtMin * 0.28);
-  refreshInventoryBurden(state, inv, env.weightThresholds);
+  refreshInventoryBurden(state, inv, env.weightThresholds, env.carriedWeightKg);
 
   // 2. Flashlight battery drain while ON
   if (env.flashlightActive && inv.flashlightBattery > 0) {

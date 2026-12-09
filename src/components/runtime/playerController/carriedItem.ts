@@ -1,4 +1,10 @@
 import * as THREE from 'three';
+import {
+  computeCarryHoldLerpAlpha,
+  computeThrowExertionCost,
+  computeThrowLaunchSpeed,
+} from '../../../game/throwPhysics';
+import type { PlayerSurvivalState } from '../../../game/survivalEngine';
 import type { InteractiveEntry, WorldPropsContext } from '../../../world/architectureAndProps';
 import { moveSphere } from '../../../world/spatialPhysics';
 import { unfreezeObject } from '../../../world/staticTransforms';
@@ -17,7 +23,8 @@ export function releaseCarriedItem(
   velocity: THREE.Vector3,
   getPropsCtx: () => WorldPropsContext | null,
   throwImpulse: number,
-  onCarryChange: (label: string) => void
+  onCarryChange: (label: string) => void,
+  survival?: PlayerSurvivalState | null
 ): void {
   item.resting = false;
   unfreezeObject(item.mesh);
@@ -29,8 +36,38 @@ export function releaseCarriedItem(
   if (propsCtx) {
     moveSphere(item.mesh.position, releaseOffset, 1, item.radius, propsCtx.boxColliders, 0);
   }
-  item.vel.copy(velocity).addScaledVector(_lookDir, throwImpulse);
-  item.vel.y += throwImpulse * 0.25;
+  if (throwImpulse <= 0) {
+    item.vel.copy(velocity);
+    item.angVel.set(0, 0, 0);
+  } else {
+    const isGentleDrop = throwImpulse < 4.0;
+    const launchSpeed = computeThrowLaunchSpeed({
+      massKg: item.mass,
+      physicalTiredness: survival?.physicalTiredness ?? 0,
+      energy: survival?.energy ?? 100,
+      isGentleDrop,
+    });
+    if (survival) {
+      survival.physicalTiredness = Math.min(
+        100,
+        survival.physicalTiredness + computeThrowExertionCost(item.mass, isGentleDrop)
+      );
+    }
+    item.vel.copy(velocity).addScaledVector(_lookDir, launchSpeed);
+    item.vel.y += launchSpeed * (isGentleDrop ? 0.2 : 0.25);
+    if (!isGentleDrop) {
+      const spinAmp = Math.min(4.2, 3.6 / Math.sqrt(Math.max(0.5, item.mass)));
+      item.angVel.set(
+        (Math.random() - 0.5) * spinAmp,
+        (Math.random() - 0.5) * spinAmp,
+        (Math.random() - 0.5) * spinAmp
+      );
+    } else {
+      item.angVel.set(0, 0, 0);
+    }
+  }
+  item.mesh.updateMatrix();
+  item.mesh.updateMatrixWorld(true);
   onCarryChange('');
 }
 
@@ -41,7 +78,8 @@ export function applyCarriedItemHold(
   pitch: number,
   yaw: number,
   isInWater: boolean,
-  activeWaterY: number
+  activeWaterY: number,
+  dt = 0
 ): void {
   carried.resting = false;
   unfreezeObject(carried.mesh);
@@ -65,10 +103,16 @@ export function applyCarriedItemHold(
   const holdOffset = _holdPos.clone().sub(camera.position);
   const safeHold = camera.position.clone();
   if (propsCtx) moveSphere(safeHold, holdOffset, 1, carried.radius, propsCtx.boxColliders, 0);
-  if (carried.mesh.position.distanceToSquared(safeHold) > 0.000001) {
+  const distSq = carried.mesh.position.distanceToSquared(safeHold);
+  if (distSq > 0.000001) {
     propsCtx?.invalidateLightShadows();
   }
-  carried.mesh.position.copy(safeHold);
+  if (dt > 0 && distSq < 2.25) {
+    const alpha = computeCarryHoldLerpAlpha(dt, carried.mass);
+    carried.mesh.position.lerp(safeHold, alpha);
+  } else {
+    carried.mesh.position.copy(safeHold);
+  }
   carried.mesh.updateMatrixWorld();
   propsCtx?.updateInteractivePosition(carried);
 }

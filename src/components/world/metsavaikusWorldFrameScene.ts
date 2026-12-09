@@ -43,6 +43,7 @@ export function stepWorldFrameScene(
         flashlightActive: runtime.flashlightOn,
         seatedInTent: runtime.player.seatedTent !== null,
         godMode: runtime.debugCtrl.godMode,
+        carriedWeightKg: runtime.player.carrying?.mass ?? 0,
         weightThresholds: runtime.debugCtrl.weightThresholds,
       },
       frame.dt,

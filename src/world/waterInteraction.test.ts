@@ -4,6 +4,8 @@ import { getActiveBlueprint, getTerrainHeight, setActiveWorldSeed } from './terr
 import {
   computePropSplashImpulse,
   computeStreamBedFloorY,
+  computeStreamDriftVelocity,
+  computeSubmergedFraction,
   computeSwimIdleSway,
   emitPlayerPlungeDisturbance,
   isHeavySinkingProp,
@@ -307,4 +309,22 @@ test('idle swimming produces smooth up-down and left-right sway plus small alter
   assert.ok(impulses.length >= 2, `expected small idle treading ripples, got ${impulses.length}`);
   assert.ok(impulses[0].x > 0.3 && impulses[1].x < -0.3);
   assert.ok(impulses[0].strength < -0.5);
+});
+
+test('Archimedes buoyancy differentiates empty vs loaded crates, computes submerged fraction, and drifts along streams', () => {
+  assert.equal(isHeavySinkingProp('wood', 1.8, true), false);
+  assert.equal(isHeavySinkingProp('wood', 12.0, true), true);
+  assert.equal(isHeavySinkingProp('metal', 0.7, false), true);
+
+  assert.equal(computeSubmergedFraction(1.5, 0.25, 1.0), 0);
+  assert.equal(computeSubmergedFraction(1.0, 0.25, 1.0), 0.5);
+  assert.equal(computeSubmergedFraction(0.5, 0.25, 1.0), 1);
+
+  setActiveWorldSeed(42424);
+  const bp = getActiveBlueprint();
+  const pt = bp.streams[0]?.points[Math.min(4, (bp.streams[0]?.points.length ?? 1) - 1)];
+  assert.ok(pt, 'expected seeded stream point');
+  const drift = computeStreamDriftVelocity(pt.x, pt.z, 0.65, bp);
+  assert.ok(drift !== null);
+  assert.ok(Math.hypot(drift.vx, drift.vz) > 0.5, 'expected downstream drift velocity inside stream');
 });

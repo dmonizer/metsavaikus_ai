@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type { MushroomSpecies } from '../../game/gameLogic';
-import type { ItemId } from '../../game/itemCatalog';
+import type { ContainerLootItem, PropContainerState } from '../../game/containerState';
+import type { ItemId, WaterBottleInstance } from '../../game/itemCatalog';
 import type { ShelterQuality } from '../../game/survivalEngine';
 import type { CampfireFireVisual } from '../campfireFire';
 import type { PointSpatialIndex } from '../pointSpatialIndex';
+import type { RigidBodyPropSpec, RigidBodyWorld } from '../rigidBodyWorld';
 import type { WorldTextures } from '../proceduralTextures';
 import type { HorizonFadeUniforms } from '../horizonClip';
 import type { ShelterGeometry } from '../shelterGeometry';
@@ -77,6 +79,9 @@ export interface InteractiveEntry {
   carryable: boolean;
   kickable: boolean;
   breakable?: boolean;
+  breakSpeedThreshold?: number;
+  onWaterSubmerge?: () => void;
+  onBreakImpact?: (impactSpeed: number) => boolean;
   onKick?: () => void;
   onSecondaryAction?: () => void;
   onTouch?: () => void;
@@ -90,6 +95,25 @@ export interface InteractiveEntry {
   onGroundYOffset: number;
   materialType?: 'wood' | 'metal' | 'stone' | 'glass';
   ownCollider?: BoxCollider;
+  rigidBodySpec?: RigidBodyPropSpec;
+  container?: PropContainerState;
+  onContainerChanged?: () => void;
+  droppedBottle?: WaterBottleInstance;
+}
+
+export interface SpawnPickupOptions {
+  yOverride?: number;
+  vx?: number;
+  vy?: number;
+  vz?: number;
+  resting?: boolean;
+  bottle?: WaterBottleInstance;
+}
+
+export interface SpawnCrateOptions {
+  size?: number;
+  yOverride?: number;
+  items?: ReadonlyArray<ContainerLootItem>;
 }
 
 export interface SleepSpotInfo {
@@ -131,6 +155,7 @@ export interface WorldInteractionHandlers {
     label: string,
     loot: Array<{ itemId: ItemId; qty: number }>
   ) => void;
+  onOpenContainer?: (entry: InteractiveEntry) => void;
   onDoorToggle?: (info: {
     doorId: string;
     buildingId: string;
@@ -227,13 +252,17 @@ export interface WorldPropsContext {
     startZ: number
   ) => { ok: boolean; campfire?: CampfireInfo };
   feedCampfireWithLog: (campfireId: string) => { ok: boolean; lit: boolean; campfire?: CampfireInfo };
-  feedDynamicFirewoodIntoCampfires: () => Array<{
+  feedDynamicFirewoodIntoCampfires: (
+    dt?: number,
+    carriedEntry?: InteractiveEntry | null
+  ) => Array<{
     campfire: CampfireInfo;
     lit: boolean;
     x: number;
     y: number;
     z: number;
   }>;
+  notifyCampfireImpact: (x: number, y: number, z: number, intensity: number) => void;
   isWaterVisible: () => boolean;
   isMistVisible: () => boolean;
   getBogShoreDepthInfo: (x: number, z: number) => {
@@ -280,9 +309,13 @@ export interface WorldPropsContext {
   spawnPickupItemAt: (
     x: number,
     z: number,
-    itemId: ItemId
-  ) => { x: number; y: number; z: number; itemId: ItemId };
+    itemId: ItemId,
+    opts?: SpawnPickupOptions
+  ) => { x: number; y: number; z: number; itemId: ItemId; entry?: InteractiveEntry };
+  spawnCrateAt: (x: number, z: number, opts?: SpawnCrateOptions) => InteractiveEntry;
+  getContainerEntryById: (containerId: string) => InteractiveEntry | null;
   getInspectableMeshes: () => THREE.Object3D[];
+  rigidBodyWorld: RigidBodyWorld | null;
   dispose: () => void;
 }
 

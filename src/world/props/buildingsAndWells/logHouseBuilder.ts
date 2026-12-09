@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createPropContainerState } from '../../../game/containerState';
 import { ItemId } from '../../../game/itemCatalog';
 import { ShelterQuality } from '../../../game/survivalEngine';
 import { t } from '../../../i18n/i18n';
@@ -6,6 +7,7 @@ import { buildPantry } from '../../pantry';
 import { BoxCollider } from '../../spatialPhysics';
 import { getTerrainHeight } from '../../terrainMath';
 import { HutDecayState } from '../../worldBlueprint';
+import { buildWoodenCrateVisual, registerContainerCrate } from '../containerVisuals';
 import { PropSharedAssets } from '../propMaterials';
 import { PropBuildContext } from '../propTypes';
 import { addLogHouseColliders, buildLogHouseShell, type LogHouseSpec } from './houseShell';
@@ -226,7 +228,7 @@ export function createLogHouseBuilder(
     }
 
     if (opts.pantry && !abandoned && decay === 'intact') {
-      buildPantry(group, w, d, ctx.registerInteractive, ctx.resources);
+      buildPantry(group, w, d, ctx.registerInteractive, ctx.resources, { x, y, z, rotY });
     }
 
     if (decay === 'intact' || decay === 'sagging') {
@@ -282,11 +284,11 @@ export function createLogHouseBuilder(
         const crateId = `crate_${crateCounter++}`;
         const crateLx = w * 0.27;
         const crateLz = -d * 0.24;
-        const crateGeo = new THREE.BoxGeometry(0.74, 0.56, 0.54);
-        ctx.resources.own(crateGeo);
-        const crateMesh = new THREE.Mesh(crateGeo, assets.crateWoodMat);
-        crateMesh.position.set(crateLx, 0.43 + 0.28, crateLz);
-        group.add(crateMesh);
+        const cosR = Math.cos(rotY);
+        const sinR = Math.sin(rotY);
+        const crateWx = x + crateLx * cosR + crateLz * sinR;
+        const crateWz = z - crateLx * sinR + crateLz * cosR;
+        const crateWy = y + 0.43 + 0.28;
 
         const lootPool: Array<Array<{ itemId: ItemId; qty: number }>> = [
           [
@@ -310,30 +312,22 @@ export function createLogHouseBuilder(
           ],
         ];
         const crateLoot = lootPool[crateCounter % lootPool.length];
-        let looted = false;
+        const getLabel = () => (abandoned ? t('prop.oldSupplyBox') : t('prop.pantryCrate', { name }));
+        const container = createPropContainerState(crateId, getLabel(), 2.4, 24, crateLoot);
+        const visual = buildWoodenCrateVisual(ctx, 0.74, 0.56, 0.54, assets.crateWoodMat);
+        visual.group.position.set(crateWx, crateWy, crateWz);
+        visual.group.rotation.y = rotY;
+        ctx.resources.add(visual.group);
 
-        ctx.registerInteractive(crateMesh, {
-          name: abandoned ? t('prop.oldSupplyBox') : t('prop.pantryCrate', { name }),
-          desc: t('prop.crateDesc'),
-          getName: () => (abandoned ? t('prop.oldSupplyBox') : t('prop.pantryCrate', { name })),
+        registerContainerCrate({
+          ctx,
+          visual,
+          container,
+          width: 0.74,
+          height: 0.56,
+          depth: 0.54,
+          getName: getLabel,
           getDesc: () => t('prop.crateDesc'),
-          onUse: () => {
-            if (looted) {
-              ctx.showToast(t('prop.crateEmpty'));
-              return;
-            }
-            looted = true;
-            crateMesh.scale.y = 0.72;
-            crateMesh.position.y = 0.43 + 0.2;
-            ctx.sound.playImpact(0.5);
-            ctx.handlers?.onLootCrate?.(
-              crateId,
-              abandoned ? t('prop.oldSupplyBox') : t('prop.pantryCrate', { name }),
-              crateLoot
-            );
-          },
-          onTouch: () =>
-            ctx.showToast(looted ? t('prop.crateTouchEmpty') : t('prop.crateTouchFull')),
         });
       }
     }

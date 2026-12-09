@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { WorldResources } from './worldResources';
 import type { InteractiveEntry } from './architectureAndProps';
-import type { ItemId } from '../game/itemCatalog';
+import { ITEM_CATALOG, type ItemId } from '../game/itemCatalog';
 import { getItemName, t } from '../i18n/i18n';
 
 type RegisterInteractive = (
@@ -9,17 +9,27 @@ type RegisterInteractive = (
   options: Partial<InteractiveEntry> & { name: string; desc: string }
 ) => InteractiveEntry;
 
-/** A small finite stock, individually collected through the standard inventory pickup path. */
+export interface PantryWorldTransform {
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+}
+
 export function buildPantry(
   parent: THREE.Group,
   width: number,
   depth: number,
   register: RegisterInteractive,
-  resources: Pick<WorldResources, 'own'>
+  resources: Pick<WorldResources, 'own' | 'add'>,
+  worldTransform?: PantryWorldTransform
 ): void {
   const pantry = new THREE.Group();
   pantry.name = 'pantry';
-  pantry.position.set(width * 0.27, 0.43, -depth / 2 + 0.55);
+  const pantryLx = width * 0.27;
+  const pantryLy = 0.43;
+  const pantryLz = -depth / 2 + 0.55;
+  pantry.position.set(pantryLx, pantryLy, pantryLz);
   parent.add(pantry);
   const wood = new THREE.MeshStandardMaterial({ color: 0x795737, roughness: 0.9 });
   const shelfGeo = new THREE.BoxGeometry(1.55, 0.08, 0.55);
@@ -48,6 +58,8 @@ export function buildPantry(
     { id: 'smoked_sausage', color: 0x8e3d2f, x: 0.34, y: 0.84, shape: 'sausage' },
     { id: 'dried_berries', color: 0x633348, x: -0.15, y: 1.49, shape: 'jar' },
   ];
+  const cosR = worldTransform ? Math.cos(worldTransform.rotY) : 1;
+  const sinR = worldTransform ? Math.sin(worldTransform.rotY) : 0;
   for (const provision of provisions) {
     const geometry =
       provision.shape === 'loaf'
@@ -60,9 +72,23 @@ export function buildPantry(
     const material = new THREE.MeshStandardMaterial({ color: provision.color, roughness: 0.8 });
     resources.own(geometry, material);
     const food = new THREE.Mesh(geometry, material);
-    food.position.set(provision.x, provision.y, 0.04);
     food.castShadow = food.receiveShadow = true;
-    pantry.add(food);
+    food.userData.pantry = pantry;
+    if (worldTransform) {
+      const flx = pantryLx + provision.x;
+      const fly = pantryLy + provision.y;
+      const flz = pantryLz + 0.04;
+      food.position.set(
+        worldTransform.x + flx * cosR + flz * sinR,
+        worldTransform.y + fly,
+        worldTransform.z - flx * sinR + flz * cosR
+      );
+      food.rotation.y = worldTransform.rotY;
+      resources.add(food);
+    } else {
+      food.position.set(provision.x, provision.y, 0.04);
+      pantry.add(food);
+    }
     register(food, {
       name: getItemName(provision.id),
       getName: () => getItemName(provision.id),
@@ -70,7 +96,24 @@ export function buildPantry(
       getDesc: () => t('prop.pantryFoodDesc'),
       pickupItemId: provision.id,
       getPickupLabel: () => t('prop.pantryTake'),
+      kickable: true,
+      isDynamic: true,
+      resting: true,
+      mass: Math.max(0.25, ITEM_CATALOG[provision.id].weightKg),
       radius: 0.2,
+      onGroundYOffset: provision.shape === 'jar' ? 0.14 : 0.1,
+      rigidBodySpec: {
+        shape:
+          provision.shape === 'loaf'
+            ? { kind: 'cuboid', hx: 0.22, hy: 0.11, hz: 0.14 }
+            : provision.shape === 'sausage'
+              ? { kind: 'cylinder', halfHeight: 0.2, radius: 0.065, axis: 'x' }
+              : { kind: 'cylinder', halfHeight: 0.14, radius: 0.115, axis: 'y' },
+        restitution: 0.14,
+        friction: 0.82,
+        groundLinearDamping: 2.2,
+        groundAngularDamping: 4.0,
+      },
     });
   }
 }

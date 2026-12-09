@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { t } from '../../../i18n/i18n';
 import { ROAD_STYLES } from '../../roadStyles';
+import { extractGeometryVertices } from '../../rigidBodyWorld/shapeFactory';
 import { freezeStaticObject } from '../../staticTransforms';
 import { prepNonIndexed } from '../propMaterials';
 import {
@@ -11,11 +12,16 @@ import {
   getTerrainHeight,
 } from '../../terrainMath';
 import type { WorldBlueprint } from '../../worldBlueprint/types';
-import type { InteractiveEntry, PropBuildContext } from '../propTypes';
+import type { InteractiveEntry, PropBuildContext, SpawnPickupOptions } from '../propTypes';
 import type { PlacedPropRecord } from './spawnRecords';
 
 export interface WoodProps {
-  spawnFirewoodLog: (x: number, z: number, yOverride?: number) => InteractiveEntry;
+  spawnFirewoodLog: (
+    x: number,
+    z: number,
+    yOverride?: number,
+    opts?: SpawnPickupOptions
+  ) => InteractiveEntry;
   shatterWoodAt: (x: number, y: number, z: number, yaw: number, pieceCount?: number) => number;
   spawnLyingStump: (x: number, z: number) => void;
   spawnScatteredStumps: (bp: WorldBlueprint) => void;
@@ -107,6 +113,21 @@ export function createWoodProps(
       radius: 0.16,
       mass: 0.75,
       onGroundYOffset: 0.09,
+      materialType: 'wood',
+      rigidBodySpec: {
+        shape: {
+          kind: 'convexHull',
+          vertices: extractGeometryVertices(splitPieceGeo, 1, 1, 1, 'x'),
+          fallbackRadius: 0.12,
+        },
+        restitution: 0.1,
+        friction: 0.88,
+        linearDamping: 0.12,
+        angularDamping: 0.5,
+        groundLinearDamping: 2.6,
+        groundAngularDamping: 5.5,
+        ccdEnabled: true,
+      },
     });
     entry.vel.set(vx, vy, vz);
     entry.angVel.set((ctx.rand() - 0.5) * 6, (ctx.rand() - 0.5) * 6, (ctx.rand() - 0.5) * 6);
@@ -287,8 +308,13 @@ export function createWoodProps(
     breakableStumps.push({ x, z, entry: stumpEntry });
   }
 
-  function spawnFirewoodLog(x: number, z: number, yOverride?: number): InteractiveEntry {
-    const y = yOverride ?? getTerrainHeight(x, z) + 0.12;
+  function spawnFirewoodLog(
+    x: number,
+    z: number,
+    yOverride?: number,
+    opts?: SpawnPickupOptions
+  ): InteractiveEntry {
+    const y = opts?.yOverride ?? yOverride ?? getTerrainHeight(x, z) + 0.12;
     const logGroup = new THREE.Group();
     logGroup.position.set(x, y, z);
     logGroup.rotation.y = ctx.rand() * Math.PI;
@@ -311,10 +337,30 @@ export function createWoodProps(
       carryable: false,
       kickable: true,
       isDynamic: true,
+      resting: opts?.resting ?? yOverride === undefined,
       radius: 0.2,
       mass: 0.9,
       onGroundYOffset: 0.12,
+      materialType: 'wood',
+      rigidBodySpec: {
+        shape: {
+          kind: 'convexHull',
+          vertices: extractGeometryVertices(logGeo, 1, 1, 1, 'x'),
+          fallbackRadius: 0.16,
+        },
+        restitution: 0.12,
+        friction: 0.85,
+        linearDamping: 0.12,
+        angularDamping: 0.45,
+        groundLinearDamping: 2.2,
+        groundAngularDamping: 5.0,
+        ccdEnabled: true,
+      },
     });
+    if (opts && (opts.vx !== undefined || opts.vy !== undefined || opts.vz !== undefined)) {
+      entry.vel.set(opts.vx ?? 0, opts.vy ?? 0, opts.vz ?? 0);
+      entry.resting = false;
+    }
     pickupItems.push({ x, z, entry });
     return entry;
   }

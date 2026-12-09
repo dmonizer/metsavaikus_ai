@@ -105,6 +105,7 @@ export interface SpawnCatalogEntry {
   floraKind?: DynamicFloraKind;
   hutDecay?: HutDecayState;
   campfireLit?: boolean;
+  crateMode?: 'empty' | 'random';
   itemId?: ItemId;
 }
 
@@ -170,6 +171,20 @@ export function buildSpawnCatalog(): SpawnCatalogEntry[] {
     label: 'Campfire (Unlit)',
     sublabel: 'Cold campfire pit',
     campfireLit: false,
+  });
+  entries.push({
+    id: 'structure:crate_empty',
+    category: 'structure',
+    label: 'Wooden Crate (Empty)',
+    sublabel: 'Portable empty supply & physics crate',
+    crateMode: 'empty',
+  });
+  entries.push({
+    id: 'structure:crate_random',
+    category: 'structure',
+    label: 'Wooden Crate (Random Fill)',
+    sublabel: 'Portable crate stocked with random provisions',
+    crateMode: 'random',
   });
 
   for (const def of Object.values(ITEM_CATALOG)) {

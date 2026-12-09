@@ -45,7 +45,7 @@ export const DebugConsoleSpawnTab: React.FC<DebugConsoleSpawnTabProps> = ({
             type="text"
             value={spawnFilter}
             onChange={(e) => onSpawnFilterChange(e.target.value)}
-            placeholder="Search shrooms, trees, huts, gear..."
+            placeholder="Search shrooms, trees, huts, crates, gear..."
             className="flex-1 min-w-[160px] px-2.5 py-1 rounded bg-black/45 border border-white/14 text-xs"
           />
           <div className="flex items-center gap-1">

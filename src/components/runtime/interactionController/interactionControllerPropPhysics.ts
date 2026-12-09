@@ -18,6 +18,7 @@ import type {
   InteractionControllerDeps,
   PhysicalOutcomeEvent,
 } from './interactionControllerTypes';
+import { tryHandleBreakImpact } from './propBreakage';
 
 export interface DynamicPropPhysicsHost {
   readonly deps: InteractionControllerDeps;
@@ -34,6 +35,67 @@ export class InteractionPropPhysics {
     if (!propsCtx) return;
     const { player } = host.deps;
     const elapsed = host.deps.getElapsed();
+
+    if (propsCtx.rigidBodyWorld) {
+      propsCtx.rigidBodyWorld.step({
+        dt,
+        elapsed,
+        carriedEntry: player.carrying,
+        playerPos: player.pos,
+        vegetation: host.deps.getVegetation(),
+        waterDisturbances: host.deps.waterDisturbances,
+        onWaterImpulse: host.deps.onWaterImpulse,
+        onWaterEntry: (ev) => {
+          const objMaterial = ev.entry.materialType ?? 'wood';
+          const waterImpactEvent = resolveWaterImpactEventType(objMaterial);
+          host.deps.soundscape.engine.emitEvent({
+            type: waterImpactEvent,
+            origin: 'environment',
+            simulationTimestamp: host.deps.getSimClockMs(),
+            position: {
+              x: ev.splashImpulse.x,
+              y: ev.waterY,
+              z: ev.splashImpulse.z,
+            },
+            intensity: 0.35 + ev.splashEnergy * 0.9,
+            dedupeKey: `${waterImpactEvent}_${ev.entry.name}_${Math.floor(elapsed * 6)}`,
+            dedupeWindowMs: 140,
+            payload: {
+              material: objMaterial,
+              surface: 'water',
+              waterKind: ev.waterKind,
+              massKg: Math.round(ev.entry.mass * 100) / 100,
+              radiusM: Math.round(ev.entry.radius * 100) / 100,
+              impactSpeed: Math.round(ev.impactSpeed * 100) / 100,
+              energy: Math.round(ev.splashEnergy * 100) / 100,
+            },
+          });
+        },
+        onContactImpact: (ev) => {
+          const broken = tryHandleBreakImpact(propsCtx, host, ev, elapsed);
+          if (!broken) {
+            host.emitPhysicalOutcome({
+              type: 'object.impact',
+              origin: 'environment',
+              x: ev.x,
+              y: ev.y,
+              z: ev.z,
+              intensity: ev.intensity,
+              fallbackStrength: ev.intensity,
+              material: ev.material,
+              breakable: ev.breakable,
+              broken: false,
+              dedupeKey: `rb_impact_${ev.entry.name}_${Math.floor(elapsed * 9)}`,
+            });
+          }
+          if (ev.entry.pickupItemId === 'firewood') {
+            propsCtx.notifyCampfireImpact(ev.x, ev.y, ev.z, ev.intensity);
+          }
+        },
+      });
+      propsCtx.feedDynamicFirewoodIntoCampfires(dt, player.carrying);
+      return;
+    }
 
     for (let i = 0; i < propsCtx.dynamicObjects.length; i++) {
       const obj = propsCtx.dynamicObjects[i];
@@ -342,6 +404,6 @@ export class InteractionPropPhysics {
       }
       propsCtx.updateInteractivePosition(obj);
     }
-    propsCtx.feedDynamicFirewoodIntoCampfires();
+    propsCtx.feedDynamicFirewoodIntoCampfires(dt, player.carrying);
   }
 }

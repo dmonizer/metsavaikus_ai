@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import type { InteractiveEntry } from '../../world/architectureAndProps';
 import type { DeadfallLogTarget } from '../../world/foliageFactory';
 import type { StreamBoulderHoverTarget } from '../../world/streamBoulderPromotion';
@@ -25,6 +26,7 @@ export type { InteractionControllerDeps };
 
 export class InteractionController implements InteractionActionHost {
   hoveredObj: InteractiveEntry | null = null;
+  hoveredHitPoint: THREE.Vector3 | null = null;
   hoveredStreamBoulder: StreamBoulderHoverTarget | null = null;
   hoveredDeadfall: DeadfallLogTarget | null = null;
   canRefillBogWater = false;
@@ -45,6 +47,7 @@ export class InteractionController implements InteractionActionHost {
       this.lastPromptKey !== ''
     ) {
       this.hoveredObj = null;
+      this.hoveredHitPoint = null;
       this.hoveredStreamBoulder = null;
       this.hoveredDeadfall = null;
       this.lastPromptKey = '';
@@ -91,6 +94,7 @@ export class InteractionController implements InteractionActionHost {
       hasBottles: inventory.bottles.length > 0,
     });
     this.hoveredObj = targets.hoveredObj;
+    this.hoveredHitPoint = targets.hoveredHitPoint;
     this.hoveredStreamBoulder = targets.hoveredStreamBoulder;
     this.hoveredDeadfall = targets.hoveredDeadfall;
     this.canRefillBogWater = targets.canRefillBogWater;

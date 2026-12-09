@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { computeKickImpulseMagnitude } from '../../../game/throwPhysics';
 import { t } from '../../../i18n/i18n';
 import { getEntryDesc, getEntryName } from './interactionControllerLabels';
 import type { InteractionActionHost } from './interactionControllerTypes';
 
 const _lookDir = new THREE.Vector3();
+const _kickImpulse = new THREE.Vector3();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 export const handleInteractionSecondaryAction = (host: InteractionActionHost): void => {
@@ -122,16 +124,28 @@ export const handleInteractionSecondaryAction = (host: InteractionActionHost): v
   if (host.hoveredObj.kickable) {
     _euler.set(player.pitch, player.yaw, 0, 'YXZ');
     _lookDir.set(0, 0, -1).applyEuler(_euler);
-    _lookDir.y = 0.28;
+    _lookDir.y = 0.24;
     _lookDir.normalize();
-    const force = 9.5 / Math.sqrt(host.hoveredObj.mass);
-    host.hoveredObj.vel.addScaledVector(_lookDir, force);
-    host.hoveredObj.angVel.set(
-      (Math.random() - 0.5) * 9,
-      (Math.random() - 0.5) * 9,
-      (Math.random() - 0.5) * 9
-    );
-    host.hoveredObj.resting = false;
+    const impulseMag = computeKickImpulseMagnitude(host.hoveredObj.mass);
+    _kickImpulse.copy(_lookDir).multiplyScalar(impulseMag);
+    const appliedPoint =
+      propsCtx?.rigidBodyWorld && host.hoveredHitPoint
+        ? propsCtx.rigidBodyWorld.applyImpulseAtPoint(
+            host.hoveredObj,
+            _kickImpulse,
+            host.hoveredHitPoint
+          )
+        : false;
+    if (!appliedPoint) {
+      const speedDelta = impulseMag / Math.max(0.4, host.hoveredObj.mass);
+      host.hoveredObj.vel.addScaledVector(_lookDir, speedDelta);
+      host.hoveredObj.angVel.set(
+        (Math.random() - 0.5) * 6,
+        (Math.random() - 0.5) * 6,
+        (Math.random() - 0.5) * 6
+      );
+      host.hoveredObj.resting = false;
+    }
     host.emitPhysicalOutcome({
       type: 'object.impact',
       origin: 'player',

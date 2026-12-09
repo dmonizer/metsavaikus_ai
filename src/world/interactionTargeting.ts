@@ -7,11 +7,11 @@ import { isSegmentObstructed } from './spatialPhysics';
  * Selects the nearest non-gathered visible interactive entry hit along a ray
  * that is NOT blocked by a nearer active solid wall, closed door, or roof collider.
  */
-export function selectUnobstructedInteractiveHit(
+export function selectUnobstructedInteractiveHitDetail(
   rayOrigin: THREE.Vector3,
   hits: readonly THREE.Intersection[],
   boxes: readonly BoxCollider[]
-): InteractiveEntry | null {
+): { entry: InteractiveEntry; point: THREE.Vector3 } | null {
   for (let i = 0; i < hits.length; i++) {
     const hit = hits[i];
     if (!hit.object.visible) continue;
@@ -20,9 +20,17 @@ export function selectUnobstructedInteractiveHit(
     if (isSegmentObstructed(rayOrigin, hit.point, boxes, candidate.ownCollider)) {
       return null;
     }
-    return candidate;
+    return { entry: candidate, point: hit.point };
   }
   return null;
+}
+
+export function selectUnobstructedInteractiveHit(
+  rayOrigin: THREE.Vector3,
+  hits: readonly THREE.Intersection[],
+  boxes: readonly BoxCollider[]
+): InteractiveEntry | null {
+  return selectUnobstructedInteractiveHitDetail(rayOrigin, hits, boxes)?.entry ?? null;
 }
 
 /**

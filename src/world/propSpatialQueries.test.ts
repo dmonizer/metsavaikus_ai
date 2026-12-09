@@ -34,6 +34,7 @@ test('real prop candidates match a full scan after spawning, moving, opening, co
       verify(x, z);
     }
     const dynamic = props.dynamicObjects[0];
+    dynamic.mesh.visible = true;
     dynamic.mesh.position.set(-100, 2, -100);
     props.updateInteractivePosition(dynamic);
     verify(-100, -100); assert.ok(found.includes(dynamic));
@@ -138,9 +139,18 @@ test('campfire [F] secondary action invokes throw firewood handler instead of fa
     assert.equal(thrownWood.pickupItemId, 'firewood');
     assert.equal(thrownWood.resting, false);
 
-    // Move thrown log to pit center as ballistic arc completes and absorb it
+    // Fast-moving thrown log must not be teleport-captured immediately on first tick
     thrownWood.mesh.position.set(primary.x, primary.y + 0.18, primary.z);
-    const hits = props.feedDynamicFirewoodIntoCampfires();
+    thrownWood.vel.set(4.5, -1.0, 0);
+    const fastPass = props.feedDynamicFirewoodIntoCampfires(0.05);
+    assert.equal(fastPass.length, 0);
+    assert.equal(thrownWood.gathered, false);
+
+    // Settled in embers: accumulates heat over brief hold window before lighting & handoff
+    thrownWood.vel.set(0, 0, 0);
+    const earlyHeat = props.feedDynamicFirewoodIntoCampfires(0.15);
+    assert.equal(earlyHeat.length, 0);
+    const hits = props.feedDynamicFirewoodIntoCampfires(0.35);
     assert.equal(hits.length, 1);
     assert.equal(hits[0].lit, true);
     assert.equal(sparkBursts, 1);

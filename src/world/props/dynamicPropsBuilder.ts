@@ -9,7 +9,7 @@ import {
 import { createLooseProps } from './dynamicPropsBuilder/looseProps';
 import type { PlacedPropRecord } from './dynamicPropsBuilder/spawnRecords';
 import { createWoodProps } from './dynamicPropsBuilder/woodProps';
-import { InteractiveEntry, PropBuildContext } from './propTypes';
+import { InteractiveEntry, PropBuildContext, SpawnCrateOptions, SpawnPickupOptions } from './propTypes';
 
 export { computeHouseLanternPlacement };
 export type { HouseLanternAnchor } from './dynamicPropsBuilder/houseLanterns';
@@ -24,8 +24,10 @@ export interface DynamicPropsSystem {
   spawnPickupItemAt: (
     x: number,
     z: number,
-    itemId: ItemId
-  ) => { x: number; y: number; z: number; itemId: ItemId };
+    itemId: ItemId,
+    opts?: SpawnPickupOptions
+  ) => { x: number; y: number; z: number; itemId: ItemId; entry?: InteractiveEntry };
+  spawnCrateAt: (x: number, z: number, opts?: SpawnCrateOptions) => InteractiveEntry;
 }
 
 export function createDynamicPropsSystem(
@@ -115,18 +117,21 @@ export function createDynamicPropsSystem(
       pickupItems
         .filter((p) => !p.entry.gathered)
         .map((p) => ({ x: p.entry.mesh.position.x, z: p.entry.mesh.position.z, entry: p.entry })),
-    spawnPickupItemAt: (x, z, itemId) => {
-      for (const [sp, mItemId] of Object.entries(MUSHROOM_TO_ITEM_ID) as Array<[MushroomSpecies, ItemId]>) {
-        if (mItemId === itemId) {
-          spawnMushroom(x, z, sp);
-          return { x, y: getTerrainHeight(x, z), z, itemId };
+    spawnPickupItemAt: (x, z, itemId, opts) => {
+      if (!opts) {
+        for (const [sp, mItemId] of Object.entries(MUSHROOM_TO_ITEM_ID) as Array<[MushroomSpecies, ItemId]>) {
+          if (mItemId === itemId) {
+            spawnMushroom(x, z, sp);
+            return { x, y: getTerrainHeight(x, z), z, itemId };
+          }
         }
       }
       if (itemId === 'firewood') {
-        spawnFirewoodLog(x, z);
-        return { x, y: getTerrainHeight(x, z) + 0.12, z, itemId };
+        const log = spawnFirewoodLog(x, z, opts?.yOverride, opts);
+        return { x, y: log.mesh.position.y, z, itemId, entry: log };
       }
-      return spawnCatalogItemPickup(x, z, itemId);
+      return spawnCatalogItemPickup(x, z, itemId, opts);
     },
+    spawnCrateAt: (x, z, opts) => spawnCrate(x, z, opts),
   };
 }

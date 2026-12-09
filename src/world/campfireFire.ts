@@ -41,7 +41,8 @@ export interface CampfireFireVisual {
     localX: number,
     localY: number,
     localZ: number,
-    rotY?: number
+    rotY?: number,
+    poseQuaternion?: THREE.Quaternion
   ) => { willCatchFire: boolean };
   getIntensityBoost: () => number;
   getActiveFuelLogCount: () => number;
@@ -175,7 +176,8 @@ export function createCampfireFireVisual(
     localX: number,
     localY: number,
     localZ: number,
-    rotY = rng() * Math.PI
+    rotY = rng() * Math.PI,
+    poseQuaternion?: THREE.Quaternion
   ): { willCatchFire: boolean } {
     if (fuelLogSlots.length >= MAX_ADDED_LOGS) {
       const oldest = fuelLogSlots.shift()!;
@@ -187,13 +189,17 @@ export function createCampfireFireVisual(
     const slotSeed = rng();
     const wrapper = new THREE.Group();
     wrapper.position.set(
-      THREE.MathUtils.clamp(localX, -0.42, 0.42),
-      THREE.MathUtils.clamp(localY, 0.1, 0.28),
-      THREE.MathUtils.clamp(localZ, -0.42, 0.42)
+      THREE.MathUtils.clamp(localX, -0.56, 0.56),
+      THREE.MathUtils.clamp(localY, 0.08, 0.38),
+      THREE.MathUtils.clamp(localZ, -0.56, 0.56)
     );
-    wrapper.rotation.y = rotY;
-    wrapper.rotation.x = (rng() - 0.5) * 0.24;
-    wrapper.rotation.z = (rng() - 0.5) * 0.18;
+    if (poseQuaternion) {
+      wrapper.quaternion.copy(poseQuaternion);
+    } else {
+      wrapper.rotation.y = rotY;
+      wrapper.rotation.x = (rng() - 0.5) * 0.24;
+      wrapper.rotation.z = (rng() - 0.5) * 0.18;
+    }
 
     const logMat = createBurningLogMaterial(seedPhase + slotSeed * 10);
     const logMesh = new THREE.Mesh(addedLogGeo, logMat);
@@ -205,6 +211,7 @@ export function createCampfireFireVisual(
     const flameMat = createFlameMaterial(seedPhase + slotSeed * 17.3);
     flameMat.uniforms.uIntensityScale.value = 0.0;
     const logFlameMesh = new THREE.Mesh(addedLogFlameGeo, flameMat);
+    logFlameMesh.quaternion.copy(wrapper.quaternion).invert();
     logFlameMesh.renderOrder = 3;
     logFlameMesh.frustumCulled = false;
     logFlameMesh.visible = false;

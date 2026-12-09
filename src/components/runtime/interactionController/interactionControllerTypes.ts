@@ -54,6 +54,7 @@ export interface PhysicalOutcomeEvent {
 export interface InteractionActionHost {
   readonly deps: InteractionControllerDeps;
   hoveredObj: InteractiveEntry | null;
+  hoveredHitPoint: THREE.Vector3 | null;
   hoveredStreamBoulder: StreamBoulderHoverTarget | null;
   hoveredDeadfall: DeadfallLogTarget | null;
   canRefillBogWater: boolean;

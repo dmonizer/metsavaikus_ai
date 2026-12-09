@@ -31,6 +31,7 @@ import {
   WorldPropsContext,
 } from './props/propTypes';
 import { createSeededRandom } from './seededRandom';
+import { createRigidBodyWorldIfReady } from './rigidBodyWorld';
 import { ShelterGeometry } from './shelterGeometry';
 import { SoundEngine } from './soundEngine';
 import { BoxCollider } from './spatialPhysics';
@@ -189,6 +190,21 @@ export function buildArchitectureAndProps(
   });
 
   const reflectionHiddenProps: THREE.Object3D[] = [];
+  const rigidBodyWorld = createRigidBodyWorldIfReady({
+    boxColliders,
+    circleColliders,
+    boardwalkZones,
+    shelters,
+    campfires: campfiresSys.campfires,
+    dynamicObjects,
+    updateInteractivePosition,
+    invalidateLightShadows: () => {
+      lightShadowState.dirty = true;
+    },
+    queryNearbyStreamBoulders: (x, z, searchRadius, out) =>
+      streamBoulderPromoter.queryNearbyUnpromoted(x, z, searchRadius, out),
+    promoteStreamBoulder: (instanceIndex) => streamBoulderPromoter.promote(instanceIndex),
+  });
 
   return {
     shelters,
@@ -241,6 +257,7 @@ export function buildArchitectureAndProps(
       ),
     feedCampfireWithLog: campfiresSys.feedCampfireWithLog,
     feedDynamicFirewoodIntoCampfires: campfiresSys.feedDynamicFirewoodIntoCampfires,
+    notifyCampfireImpact: campfiresSys.notifyCampfireImpact,
     isWaterVisible: () => bogWaters.some((water) => water.mesh.visible),
     isMistVisible: () => mistInst.visible,
     getBogShoreDepthInfo: (x, z) => {
@@ -319,6 +336,9 @@ export function buildArchitectureAndProps(
     spawnCampfireAt: campfiresSys.spawnCampfireAt,
     buildSplitPoleFence: buildings.buildSplitPoleFence,
     spawnPickupItemAt: dynamicProps.spawnPickupItemAt,
+    spawnCrateAt: dynamicProps.spawnCrateAt,
+    getContainerEntryById: (containerId: string) =>
+      dynamicObjects.find((e) => !e.gathered && e.container?.id === containerId) ?? null,
     getInspectableMeshes: () => {
       const out: THREE.Object3D[] = [...bogWaters.map((water) => water.mesh), ...freshwaterSystem.meshes];
       const seen = new Set<THREE.Object3D>(out);
@@ -339,7 +359,9 @@ export function buildArchitectureAndProps(
       }
       return out;
     },
+    rigidBodyWorld,
     dispose: () => {
+      rigidBodyWorld?.dispose();
       interactiveIndex.clear();
       mushroomSystem.clear();
       resources.dispose();

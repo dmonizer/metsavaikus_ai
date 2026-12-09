@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { t } from '../i18n/i18n';
 import type { InteractiveEntry, RegisterInteractiveFn } from './props/propTypes';
+import { extractGeometryVertices } from './rigidBodyWorld/shapeFactory';
 import { getWaterSurfaceAt, WORLD_HALF, WORLD_SIZE } from './terrainMath';
 import type { StreamObstacleRegistry } from './waterFlow';
 import type { WaterObstacle } from './waterSimulationMath';
@@ -248,6 +249,20 @@ export class StreamBoulderPromoter {
       onGroundYOffset: spec.sy * 0.48,
       isDynamic: true,
       materialType: 'stone',
+      rigidBodySpec: {
+        shape: {
+          kind: 'convexHull',
+          vertices: extractGeometryVertices(boulderGeometry, spec.sx, spec.sy, spec.sz),
+          fallbackRadius: spec.radius,
+        },
+        restitution: 0.22,
+        friction: 0.8,
+        linearDamping: 0.08,
+        angularDamping: 0.28,
+        groundLinearDamping: 1.8,
+        groundAngularDamping: 3.8,
+        ccdEnabled: isCarryable,
+      },
     });
 
     this.promoted.set(instanceIndex, entry);
