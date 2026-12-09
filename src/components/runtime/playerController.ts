@@ -179,7 +179,7 @@ export class PlayerController {
   }
 
   resolvePlayerCollisions(pos: THREE.Vector3): void {
-    resolveWorldCollisions(pos, this.deps, this.currentEye);
+    resolveWorldCollisions(pos, this.deps, this.currentEye, this.carrying);
   }
 
   dropCarried(throwImpulse: number): void {
