@@ -643,3 +643,76 @@ test('RigidBodyWorld applyImpulseAtPoint tips a standing crate when kicked near 
 
   harness.rbWorld.dispose();
 });
+
+test('RigidBodyWorld simulates campfire stone ring collisions and heat-driven ignition handoff', async () => {
+  await initRigidBodyPhysics();
+  const textures = {} as WorldTextures;
+  const scene = new THREE.Scene();
+  let sparkBursts = 0;
+  const sound = {
+    playImpact() {},
+    playGatherMushroom() {},
+    playFireSparkBurst() { sparkBursts++; },
+    playPhysicalImpactFallback() {},
+    getSoundscapeEngine() { return null; },
+  } as unknown as SoundEngine;
+
+  const props = buildArchitectureAndProps(scene, textures, sound, () => {}, false);
+  try {
+    const rbWorld = props.rigidBodyWorld!;
+    const primary = props.getCampfires().find((c) => c.lit)!;
+    assert.ok(primary);
+
+    props.spawnPickupItemAt(primary.x + 1.4, primary.z, 'firewood');
+    const rimHitLog = props.dynamicObjects.at(-1)!;
+    rimHitLog.mesh.position.set(primary.x + 0.72, primary.y + 0.12, primary.z);
+    rimHitLog.vel.set(-3.2, -0.5, 0);
+    rimHitLog.resting = false;
+
+    const ringMaterials: string[] = [];
+    for (let i = 0; i < 30; i++) {
+      rbWorld.step({
+        dt: 1 / 60,
+        elapsed: i / 60,
+        carriedEntry: null,
+        onContactImpact: (ev) => {
+          if (ev.entry === rimHitLog) ringMaterials.push(ev.material);
+        },
+      });
+    }
+    assert.ok(ringMaterials.includes('stone'), `expected campfire stone-ring contact, got [${ringMaterials.join(', ')}]`);
+
+    const tossed = props.throwFirewoodAtCampfire(
+      primary.id,
+      primary.x + 1.8,
+      primary.y + 1.2,
+      primary.z + 0.1
+    );
+    assert.equal(tossed.ok, true);
+    const fuelLog = props.dynamicObjects.at(-1)!;
+    assert.equal(fuelLog.gathered, false);
+
+    let absorbed = false;
+    for (let i = 0; i < 180; i++) {
+      rbWorld.step({
+        dt: 1 / 60,
+        elapsed: 1 + i / 60,
+        carriedEntry: null,
+        onContactImpact: (ev) => {
+          if (ev.entry.pickupItemId === 'firewood') {
+            props.notifyCampfireImpact(ev.x, ev.y, ev.z, ev.intensity);
+          }
+        },
+      });
+      const hits = props.feedDynamicFirewoodIntoCampfires(1 / 60, null);
+      if (hits.some((h) => h.campfire.id === primary.id)) {
+        absorbed = true;
+        break;
+      }
+    }
+    assert.equal(absorbed, true, 'expected thrown firewood to land in campfire, heat up, and ignite');
+    assert.ok(sparkBursts >= 1, 'expected ember spark bursts on landing/ignition');
+  } finally {
+    props.dispose();
+  }
+});

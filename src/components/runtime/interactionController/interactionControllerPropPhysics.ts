@@ -84,9 +84,12 @@ export class InteractionPropPhysics {
             broken: false,
             dedupeKey: `rb_impact_${ev.entry.name}_${Math.floor(elapsed * 9)}`,
           });
+          if (ev.entry.pickupItemId === 'firewood') {
+            propsCtx.notifyCampfireImpact(ev.x, ev.y, ev.z, ev.intensity);
+          }
         },
       });
-      propsCtx.feedDynamicFirewoodIntoCampfires();
+      propsCtx.feedDynamicFirewoodIntoCampfires(dt, player.carrying);
       return;
     }
 
@@ -397,6 +400,6 @@ export class InteractionPropPhysics {
       }
       propsCtx.updateInteractivePosition(obj);
     }
-    propsCtx.feedDynamicFirewoodIntoCampfires();
+    propsCtx.feedDynamicFirewoodIntoCampfires(dt, player.carrying);
   }
 }

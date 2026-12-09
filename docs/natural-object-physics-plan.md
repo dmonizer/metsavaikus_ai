@@ -165,9 +165,13 @@ For any awake rigid body overlapping water (`getWaterSurfaceAt` in `src/world/te
 - **Primary files:** `src/game/containerState.ts`, `src/game/throwPhysics.ts`, `src/world/props/containerVisuals.ts`, `src/world/props/buildingsAndWells/logHouseBuilder.ts`, `src/world/pantry.ts`, `src/world/props/dynamicPropsBuilder/looseProps.ts`, `src/components/ContainerModal.tsx`, `src/components/runtime/playerController/carriedItem.ts`, `src/components/runtime/interactionController/*.ts`, `src/components/runtime/worldActionsBuilder/*.ts`, `src/game/survivalVitals.ts`.
 - **Exit criteria:** Full vs. empty boxes visibly differ in throw speed, arc, distance, air deceleration, bounce, and carry feel; indoor supply boxes can be looted, packed with items, carried outside, and thrown; items dropped from the pack spawn physically beside the player.
 
-### Stage 3 — Campfire Physical Landing & Heat Ignition
-- **Scope:** Add stone-ring and base hearth-log colliders to campfires; remove instant cylinder teleportation; keep quick-throw (`F`) with natural spread/spin alongside free throwing; allow thrown firewood to collide, bounce, stack, or roll out; trigger spark bursts from contact impulse and drive charring/flames from heat-zone proximity/settling.
-- **Primary files:** `src/world/props/campfiresAndTents/campfireSystem.ts`, `src/world/campfireFire.ts`, `src/components/runtime/interactionController/interactionControllerPropPhysics.ts`.
+### Stage 3 — Campfire Physical Landing & Heat Ignition *(Implemented)*
+- **Status:** `[x]` Complete on branch `natural-object-physics`.
+- **Completed:**
+  - [x] Added stone-ring (`9` stones) and crossed hearth base-log static colliders per campfire in `staticBridge.ts`.
+  - [x] Replaced instant `0.88 m` cylinder capture with heat-driven dwell ignition inside `campfireHeatIgnition.ts` + `campfireSystem.ts`; fast passing/ricocheting logs rebound physically, and settled logs in lit coals hand off their exact resting position & quaternion to `campfireFire.ts` while impulse impacts trigger scaled spark bursts.
+  - [x] Preserved `F` quick-throw shortcut (`throwFirewoodAtCampfire`) with stone-clearing arc and random spin alongside free carry/throw.
+- **Primary files:** `src/world/props/campfiresAndTents/campfireHeatIgnition.ts`, `src/world/props/campfiresAndTents/campfireSystem.ts`, `src/world/campfireFire.ts`, `src/world/rigidBodyWorld/staticBridge.ts`, `src/components/runtime/interactionController/interactionControllerPropPhysics.ts`.
 - **Exit criteria:** Repeatedly throwing logs into a campfire produces varied physical resting poses, occasional rebounds off stones, impulse-scaled sparks, and reliable ignition when resting in the coals.
 
 ### Stage 4 — Water Buoyancy, Breakability & Contact Audio

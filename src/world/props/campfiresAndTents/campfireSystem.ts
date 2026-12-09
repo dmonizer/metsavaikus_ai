@@ -13,6 +13,10 @@ import {
   WorldEnvironmentAtPoint,
 } from '../propTypes';
 import { selectStructureAcousticsAt, selectWorldEnvironmentAt } from './environmentQueries';
+import {
+  findCampfireEmberHit,
+  stepFirewoodHeatState,
+} from './campfireHeatIgnition';
 
 export interface CampfiresSystem {
   campfires: CampfireEntry[];
@@ -35,13 +39,17 @@ export interface CampfiresSystem {
     spawnFirewoodLog: (x: number, z: number, yOverride?: number) => InteractiveEntry
   ) => { ok: boolean; campfire?: CampfireInfo };
   feedCampfireWithLog: (campfireId: string) => { ok: boolean; lit: boolean; campfire?: CampfireInfo };
-  feedDynamicFirewoodIntoCampfires: () => Array<{
+  feedDynamicFirewoodIntoCampfires: (
+    dt?: number,
+    carriedEntry?: InteractiveEntry | null
+  ) => Array<{
     campfire: CampfireInfo;
     lit: boolean;
     x: number;
     y: number;
     z: number;
   }>;
+  notifyCampfireImpact: (x: number, y: number, z: number, intensity: number) => void;
   spawnCampfireAt: (x: number, z: number, lit?: boolean) => CampfireInfo;
   getEnvironmentStateAt: (x: number, z: number) => WorldEnvironmentAtPoint;
   getStructureAcousticsAt: (x: number, z: number) => StructureAcousticsInfo;
@@ -53,6 +61,9 @@ export function createCampfiresSystem(
 ): CampfiresSystem {
   const bp = getActiveBlueprint();
   const campfires: CampfireEntry[] = [];
+  const firewoodHeat = new WeakMap<InteractiveEntry, number>();
+  const lastSparkBurstAt = new WeakMap<CampfireEntry, number>();
+  let emberClockSec = 0;
   const campfireHitProxyGeo = new THREE.CylinderGeometry(0.86, 0.92, 0.95, 10);
   const campfireHitProxyMat = new THREE.MeshBasicMaterial({ visible: false });
   ctx.resources.own(campfireHitProxyGeo, campfireHitProxyMat);
@@ -243,12 +254,12 @@ export function createCampfiresSystem(
 
       const entry = spawnFirewoodLog(startX, startZ, startY);
       const tx = cf.x + (ctx.rand() - 0.5) * 0.28;
-      const ty = cf.y + 0.18;
+      const ty = cf.y + 0.34;
       const tz = cf.z + (ctx.rand() - 0.5) * 0.28;
-      const dx = tx - startX;
-      const dz = tz - startZ;
+      const dx = (tx - startX) * 1.05;
+      const dz = (tz - startZ) * 1.05;
       const horizDist = Math.hypot(dx, dz);
-      const flightTime = clamp(horizDist / 9.2, 0.28, 0.58);
+      const flightTime = clamp(horizDist / 8.6, 0.3, 0.62);
       const gravity = 15.0;
 
       entry.resting = false;
@@ -282,7 +293,8 @@ export function createCampfiresSystem(
       ctx.handlers?.onCampfireLogImpact?.(info, cf.lit, cf.x + localX, cf.y + 0.18, cf.z + localZ);
       return { ok: true, lit: cf.lit, campfire: info };
     },
-    feedDynamicFirewoodIntoCampfires: () => {
+    feedDynamicFirewoodIntoCampfires: (dt = 1 / 60, carriedEntry = null) => {
+      emberClockSec += Math.max(0, dt);
       const hits: Array<{
         campfire: CampfireInfo;
         lit: boolean;
@@ -294,43 +306,75 @@ export function createCampfiresSystem(
 
       for (let i = 0; i < ctx.dynamicObjects.length; i++) {
         const obj = ctx.dynamicObjects[i];
-        if (obj.gathered || obj.resting || obj.pickupItemId !== 'firewood') continue;
+        if (
+          obj.gathered ||
+          !obj.mesh.visible ||
+          obj === carriedEntry ||
+          obj.pickupItemId !== 'firewood'
+        ) {
+          continue;
+        }
         const px = obj.mesh.position.x;
         const py = obj.mesh.position.y;
         const pz = obj.mesh.position.z;
+        const speedSq = obj.vel.lengthSq();
+        const cf = stepFirewoodHeatState(
+          firewoodHeat,
+          obj,
+          px,
+          py,
+          pz,
+          speedSq,
+          obj.resting,
+          campfires,
+          dt
+        );
+        if (!cf) continue;
 
-        for (let c = 0; c < campfires.length; c++) {
-          const cf = campfires[c];
-          const dx = px - cf.x;
-          const dz = pz - cf.z;
-          if (dx * dx + dz * dz <= 0.88 * 0.88 && py <= cf.y + 0.72 && py >= cf.y - 0.35) {
-            obj.gathered = true;
-            obj.resting = true;
-            obj.mesh.visible = false;
-            ctx.interactiveIndex.delete(obj);
-            ctx.markLightShadowsDirty();
+        obj.gathered = true;
+        obj.resting = true;
+        obj.mesh.visible = false;
+        ctx.interactiveIndex.delete(obj);
+        ctx.markLightShadowsDirty();
 
-            cf.fire.addFuelLog(dx, Math.max(0.12, py - cf.y), dz, obj.mesh.rotation.y);
-            const cfInfo: CampfireInfo = {
-              id: cf.id,
-              label: cf.label,
-              x: cf.x,
-              y: cf.y,
-              z: cf.z,
-              lit: cf.lit,
-            };
-            if (cf.lit) {
-              ctx.sound.playFireSparkBurst();
-            } else if (!ctx.handlers?.onCampfireLogImpact || !ctx.sound.getSoundscapeEngine?.()) {
-              ctx.sound.playPhysicalImpactFallback?.(0.55) ?? ctx.sound.playImpact(0.55);
-            }
-            ctx.handlers?.onCampfireLogImpact?.(cfInfo, cf.lit, px, py, pz);
-            hits.push({ campfire: cfInfo, lit: cf.lit, x: px, y: py, z: pz });
-            break;
-          }
+        cf.fire.addFuelLog(
+          px - cf.x,
+          Math.max(0.08, py - cf.y),
+          pz - cf.z,
+          obj.mesh.rotation.y,
+          obj.mesh.quaternion
+        );
+        const cfInfo: CampfireInfo = {
+          id: cf.id,
+          label: cf.label,
+          x: cf.x,
+          y: cf.y,
+          z: cf.z,
+          lit: cf.lit,
+        };
+        if (cf.lit) {
+          ctx.sound.playFireSparkBurst();
+        } else if (!ctx.handlers?.onCampfireLogImpact || !ctx.sound.getSoundscapeEngine?.()) {
+          ctx.sound.playPhysicalImpactFallback?.(0.55) ?? ctx.sound.playImpact(0.55);
         }
+        ctx.handlers?.onCampfireLogImpact?.(cfInfo, cf.lit, px, py, pz);
+        hits.push({ campfire: cfInfo, lit: cf.lit, x: px, y: py, z: pz });
       }
       return hits;
+    },
+    notifyCampfireImpact: (x, y, z, intensity) => {
+      const cf = findCampfireEmberHit(campfires, x, y, z);
+      if (!cf) return;
+      const prevAt = lastSparkBurstAt.get(cf) ?? -Infinity;
+      if (emberClockSec - prevAt < 0.12) return;
+      lastSparkBurstAt.set(cf, emberClockSec);
+      cf.fire.triggerSparkBurst(
+        x - cf.x,
+        Math.max(0.08, y - cf.y),
+        z - cf.z,
+        clamp(intensity * 1.15, 0.35, 1.4)
+      );
+      ctx.sound.playFireSparkBurst();
     },
     spawnCampfireAt: (x, z, lit = true) => {
       const id = `fire_debug_${campfires.length + 1}`;

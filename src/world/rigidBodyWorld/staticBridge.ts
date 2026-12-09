@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { isPointOnBoardwalkZone, type BoardwalkZone, type CircleCollider } from '../props/propTypes';
+import { isPointOnBoardwalkZone, type BoardwalkZone, type CampfireEntry, type CircleCollider } from '../props/propTypes';
+import {
+  CAMPFIRE_RING_RADIUS_M,
+  CAMPFIRE_RING_STONE_RADIUS_M,
+  CAMPFIRE_RING_STONES,
+} from '../props/campfiresAndTents/campfireHeatIgnition';
 import type { Footprint, ShelterGeometry } from '../shelterGeometry';
 import type { BoxCollider } from '../spatialPhysics';
 import type { StreamBoulderInstanceSpec } from '../streamBoulderPromotion';
@@ -20,7 +25,9 @@ const _basisY = new THREE.Vector3();
 const _basisZ = new THREE.Vector3();
 const _rotMat = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
+const _quatAlt = new THREE.Quaternion();
 const _yAxis = new THREE.Vector3(0, 1, 0);
+const _zAxis = new THREE.Vector3(0, 0, 1);
 
 export type StaticColliderMaterial = 'wood' | 'stone' | 'ground';
 export type RollingSurfaceKind = 'road_or_floor' | 'trail' | 'grass_or_forest';
@@ -32,6 +39,7 @@ export interface StaticBridgeDeps {
   circleColliders: CircleCollider[];
   boardwalkZones: BoardwalkZone[];
   shelters: ShelterGeometry;
+  campfires: readonly CampfireEntry[];
   queryNearbyStreamBoulders: (
     x: number,
     z: number,
@@ -66,6 +74,7 @@ export class StaticColliderBridge {
   private readonly circleMap = new Map<CircleCollider, RAPIER.Collider>();
   private readonly floorMap = new Map<Footprint, RAPIER.Collider>();
   private readonly boardwalkMap = new Map<BoardwalkZone, RAPIER.Collider>();
+  private readonly campfireMap = new Map<CampfireEntry, RAPIER.Collider[]>();
   private readonly terrainTiles = new Map<string, StreamedTileEntry>();
   private readonly vegColliders = new Map<string, StreamedCircleEntry>();
   private readonly streamBoulders = new Map<number, StreamedBoulderEntry>();
@@ -120,6 +129,7 @@ export class StaticColliderBridge {
     this.syncCircles();
     this.syncShelterFloors();
     this.syncBoardwalks();
+    this.syncCampfirePits();
   }
 
   streamAroundPoints(
@@ -303,6 +313,46 @@ export class StaticColliderBridge {
     }
   }
 
+  private syncCampfirePits(): void {
+    const { rapier, world, campfires } = this.deps;
+    for (let i = 0; i < campfires.length; i++) {
+      const cf = campfires[i];
+      if (this.campfireMap.has(cf)) continue;
+      const colliders: RAPIER.Collider[] = [];
+      for (let s = 0; s < CAMPFIRE_RING_STONES; s++) {
+        const angle = (s / CAMPFIRE_RING_STONES) * Math.PI * 2;
+        const stoneDesc = rapier.ColliderDesc.ball(CAMPFIRE_RING_STONE_RADIUS_M)
+          .setTranslation(
+            cf.x + Math.cos(angle) * CAMPFIRE_RING_RADIUS_M,
+            cf.y + 0.12,
+            cf.z + Math.sin(angle) * CAMPFIRE_RING_RADIUS_M
+          )
+          .setFriction(0.78)
+          .setRestitution(0.28);
+        const col = world.createCollider(stoneDesc);
+        this.colliderMaterials.set(col.handle, 'stone');
+        colliders.push(col);
+      }
+
+      const baseLogAngles = [0.28, -0.85];
+      const baseLogHeights = [0.11, 0.16];
+      _quatAlt.setFromAxisAngle(_zAxis, Math.PI * 0.5);
+      for (let b = 0; b < baseLogAngles.length; b++) {
+        _quat.setFromAxisAngle(_yAxis, baseLogAngles[b]).multiply(_quatAlt);
+        const logDesc = rapier.ColliderDesc.capsule(0.36, 0.082)
+          .setTranslation(cf.x, cf.y + baseLogHeights[b], cf.z)
+          .setRotation({ x: _quat.x, y: _quat.y, z: _quat.z, w: _quat.w })
+          .setFriction(0.82)
+          .setRestitution(0.2);
+        const col = world.createCollider(logDesc);
+        this.colliderMaterials.set(col.handle, 'wood');
+        colliders.push(col);
+      }
+
+      this.campfireMap.set(cf, colliders);
+    }
+  }
+
   private ensureTerrainAround(x: number, z: number, radius: number): void {
     const minTx = Math.floor((x - radius) / TERRAIN_TILE_SIZE);
     const maxTx = Math.floor((x + radius) / TERRAIN_TILE_SIZE);
@@ -433,6 +483,7 @@ export class StaticColliderBridge {
     this.circleMap.clear();
     this.floorMap.clear();
     this.boardwalkMap.clear();
+    this.campfireMap.clear();
     this.terrainTiles.clear();
     this.vegColliders.clear();
     this.streamBoulders.clear();

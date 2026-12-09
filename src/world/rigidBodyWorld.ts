@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import type { BoardwalkZone, CircleCollider, InteractiveEntry } from './props/propTypes';
+import type { BoardwalkZone, CampfireEntry, CircleCollider, InteractiveEntry } from './props/propTypes';
 import type { ShelterGeometry } from './shelterGeometry';
 import type { BoxCollider } from './spatialPhysics';
 import type { StreamBoulderInstanceSpec } from './streamBoulderPromotion';
@@ -30,6 +30,7 @@ export interface CreateRigidBodyWorldOptions {
   circleColliders: CircleCollider[];
   boardwalkZones: BoardwalkZone[];
   shelters: ShelterGeometry;
+  campfires?: readonly CampfireEntry[];
   dynamicObjects: InteractiveEntry[];
   updateInteractivePosition: (entry: InteractiveEntry) => void;
   invalidateLightShadows: () => void;
@@ -63,6 +64,7 @@ export class RigidBodyWorld {
       circleColliders: options.circleColliders,
       boardwalkZones: options.boardwalkZones,
       shelters: options.shelters,
+      campfires: options.campfires ?? [],
       queryNearbyStreamBoulders: options.queryNearbyStreamBoulders,
     });
     this.propBodies = new DynamicPropBodies({

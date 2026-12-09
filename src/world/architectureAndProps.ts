@@ -195,6 +195,7 @@ export function buildArchitectureAndProps(
     circleColliders,
     boardwalkZones,
     shelters,
+    campfires: campfiresSys.campfires,
     dynamicObjects,
     updateInteractivePosition,
     invalidateLightShadows: () => {
@@ -256,6 +257,7 @@ export function buildArchitectureAndProps(
       ),
     feedCampfireWithLog: campfiresSys.feedCampfireWithLog,
     feedDynamicFirewoodIntoCampfires: campfiresSys.feedDynamicFirewoodIntoCampfires,
+    notifyCampfireImpact: campfiresSys.notifyCampfireImpact,
     isWaterVisible: () => bogWaters.some((water) => water.mesh.visible),
     isMistVisible: () => mistInst.visible,
     getBogShoreDepthInfo: (x, z) => {

@@ -249,13 +249,17 @@ export interface WorldPropsContext {
     startZ: number
   ) => { ok: boolean; campfire?: CampfireInfo };
   feedCampfireWithLog: (campfireId: string) => { ok: boolean; lit: boolean; campfire?: CampfireInfo };
-  feedDynamicFirewoodIntoCampfires: () => Array<{
+  feedDynamicFirewoodIntoCampfires: (
+    dt?: number,
+    carriedEntry?: InteractiveEntry | null
+  ) => Array<{
     campfire: CampfireInfo;
     lit: boolean;
     x: number;
     y: number;
     z: number;
   }>;
+  notifyCampfireImpact: (x: number, y: number, z: number, intensity: number) => void;
   isWaterVisible: () => boolean;
   isMistVisible: () => boolean;
   getBogShoreDepthInfo: (x: number, z: number) => {
