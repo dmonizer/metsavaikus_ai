@@ -257,6 +257,12 @@ export const TabletopCompass: React.FC<TabletopCompassProps> = ({
             </button>
           )}
         </div>
+        <div
+          data-testid="tabletop-wheel-hint"
+          className="text-[9.5px] text-[#98ac97] tracking-tight"
+        >
+          {t('fullMap.realistic.wheelHint')}
+        </div>
       </div>
     </div>
   );
