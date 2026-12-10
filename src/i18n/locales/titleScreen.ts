@@ -7,6 +7,7 @@ const en = {
   'title.loading.map': 'Generating map…',
   'title.loading.landscape': 'Growing the forest…',
   'title.loading.rendering': 'Rendering the countryside…',
+  'title.loading.ready': 'Ready!',
   'title.eyebrow': 'Estonian Countryside Simulation · Seed #{seed}',
   'title.tagline':
     'Pack your rucksack and roam procedural Estonian birch groves, spruce thickets, villages, and misty peat bog islands — managing warmth, water, rations, campfires, and seven wild mushroom species.',
@@ -95,6 +96,7 @@ const et: Record<keyof typeof en, string> = {
   'title.loading.map': 'Kaardi loomine…',
   'title.loading.landscape': 'Metsa kasvatamine…',
   'title.loading.rendering': 'Maastiku renderdamine…',
+  'title.loading.ready': 'Valmis!',
   'title.eyebrow': 'Eesti maastiku simulatsioon · Seeme #{seed}',
   'title.tagline':
     'Paki seljakott ja rända läbi protseduuriliste Eesti kaasikute, kuusetihnikute, külade ja uduste rabasaarte — hoides sooja, vett, toiduvaru, lõkkeid ja seitset metsaseeneliiki.',

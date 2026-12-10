@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { Compass } from 'lucide-react';
+import { CheckCircle2, Compass } from 'lucide-react';
 import type { QualityMode, QualityTierName } from '../game/qualityGovernor';
 import { useLanguage } from '../i18n/i18n';
 import { QualityModeControl, ResolutionScaleControl } from './DisplaySettingsControls';
@@ -129,18 +129,36 @@ export function TitleScreen({
           </div>
         </div>
 
+        <div
+          data-testid="title-loading-status"
+          role="status"
+          className="mb-3 inline-flex items-center gap-2 text-xs font-medium tracking-wide"
+        >
+          {loadingStage ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="size-3.5 shrink-0 rounded-full border-2 border-[#a8c9a5] border-r-transparent motion-safe:animate-spin"
+              />
+              <span className="text-[#c5d6c3]">{t(`title.loading.${loadingStage}`)}</span>
+            </>
+          ) : (
+            <>
+              <CheckCircle2 aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-[#86db97]" />
+              <span className="text-[#b8e6bf]">{t('title.loading.ready')}</span>
+            </>
+          )}
+        </div>
+
         <div className="flex flex-wrap items-center gap-3">
           <HoldActionButton
             holdMs={0}
             data-start="true"
             disabled={loadingStage !== null}
             onAction={onStartPacking}
-            className="inline-flex items-center justify-center gap-2.5 disabled:cursor-wait disabled:bg-[#304836] px-8 py-3.5 text-sm font-semibold tracking-wider uppercase rounded bg-[#3b5a42] hover:bg-[#4b7254] text-[#f4f7f2] border border-[#72997a] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c7dec2]"
+            className="inline-flex items-center justify-center gap-2.5 disabled:cursor-not-allowed disabled:opacity-55 disabled:bg-[#304836] px-8 py-3.5 text-sm font-semibold tracking-wider uppercase rounded bg-[#3b5a42] hover:bg-[#4b7254] text-[#f4f7f2] border border-[#72997a] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c7dec2]"
           >
-            {loadingStage && (
-              <span aria-hidden="true" className="size-4 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />
-            )}
-            <span role="status">{loadingStage ? t(`title.loading.${loadingStage}`) : t('title.enterCountryside')}</span>
+            <span>{t('title.enterCountryside')}</span>
           </HoldActionButton>
           <HoldActionButton
             holdMs={0}
