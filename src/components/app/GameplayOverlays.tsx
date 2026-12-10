@@ -108,6 +108,13 @@ export function GameplayOverlays({
     [actionsRef]
   );
 
+  const handleSetCompassBezelBearing = useCallback(
+    (deg: number) => {
+      actionsRef.current?.setCompassBezelBearing(deg);
+    },
+    [actionsRef]
+  );
+
   const handleConfirmSleep = useCallback(
     (hours: number) => {
       if (!activeSleepSpot) return;
@@ -208,6 +215,10 @@ export function GameplayOverlays({
             worldSeed={worldSeed}
             navigationMode={snapshot.navigationMode}
             navigationUiStyle={snapshot.navigationUiStyle}
+            compassBezelDeg={snapshot.compassBezelDeg}
+            compassDeclinationEnabled={snapshot.compassDeclinationEnabled}
+            compassShowNumericBearing={snapshot.compassShowNumericBearing}
+            compassNeedleYawRad={snapshot.compassNeedleYawRad}
             discoveredPercent={snapshot.discoveredPercent}
             playerX={snapshot.playerX}
             playerZ={snapshot.playerZ}
@@ -220,6 +231,7 @@ export function GameplayOverlays({
             onRenameMapPin={handleRenameMapPin}
             onDeleteMapPin={handleDeleteMapPin}
             onSelectMapPin={handleSelectMapPin}
+            onSetCompassBezelBearing={handleSetCompassBezelBearing}
             onRenderMap={handleRenderFullMap}
             onClose={() => setFullMapOpen(false)}
           />

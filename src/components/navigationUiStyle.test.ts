@@ -119,4 +119,68 @@ describe('navigationUiStyle HudBridge switching', () => {
     const yawWhileHidden = bridge.maybeRedrawMinimap(mockMinimap, inv, fog, 40, 40, 1.3, 0.2);
     assert.equal(yawWhileHidden.redrew, false, 'HUD dial must not update on yaw when always-visible compass is off');
   });
+
+  it('tracks bezel rotation, Estonian declination needle motion, sighting state, and numeric readout visibility', () => {
+    const refs = createNullHudRefs();
+    const bridge = new HudBridge(refs);
+    const dialCaptures: Array<{
+      bezelBearingDeg?: number;
+      needleYawRad?: number;
+      sightingActive?: boolean;
+    } | undefined> = [];
+    const mockMinimap: MinimapRenderer = {
+      draw: (_c, _x, _z, _yaw, _m, _ap, _pins, _style, _always, compassDial) => {
+        dialCaptures.push(compassDial);
+      },
+      drawFullMap: () => {},
+      dispose: () => {},
+    };
+
+    const inv = createInventoryFromPacking({ compass: 1, paper_map: 1 });
+    const fog = new FogOfWarMap();
+    const survival = createInitialSurvivalState();
+
+    bridge.setNavigationUiStyle('realistic');
+    bridge.setCompassBezelBearing(90);
+    bridge.adjustCompassBezelBearing(-5);
+    bridge.setCompassDeclinationEnabled(true);
+    assert.equal(bridge.getActiveCompassDeclinationDeg(), 8.5);
+    assert.equal(bridge.setCompassSightingActive(true), true);
+
+    for (let i = 0; i < 90; i++) {
+      bridge.stepCompassInstrument(1 / 60, i / 60, 0, true, false);
+    }
+
+    bridge.drawMinimapImmediate(mockMinimap, inv, fog, 0, 0, 0, true);
+    const snap = bridge.buildSurvivalSnapshot({
+      survival,
+      inventory: inv,
+      fogOfWar: fog,
+      playerX: 0,
+      playerZ: 0,
+      playerYaw: 0,
+      hourOfDay: 12,
+      weather: 'clear',
+      windStrength: 0.4,
+      shelterLabel: null,
+      nearLitCampfireFactor: 0,
+      seatedInTent: false,
+      isSwimming: false,
+      waterDepthM: 0,
+      sleepProgress: null,
+      collapseProgress: 0,
+    });
+
+    assert.equal(snap.compassBezelDeg, 85);
+    assert.equal(snap.compassDeclinationEnabled, true);
+    assert.equal(snap.compassSightingActive, true);
+    assert.ok(Math.abs(snap.compassNeedleYawRad - (-8.5 * Math.PI) / 180) < 0.01);
+    assert.equal(dialCaptures[0]?.bezelBearingDeg, 85);
+    assert.equal(dialCaptures[0]?.sightingActive, true);
+
+    refs.compassHeadingEl.current!.textContent = 'LOCKED';
+    bridge.setCompassShowNumericBearing(false);
+    bridge.drawMinimapImmediate(mockMinimap, inv, fog, 0, 0, 0.4, true);
+    assert.equal(refs.compassHeadingEl.current!.textContent, 'LOCKED');
+  });
 });

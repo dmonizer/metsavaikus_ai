@@ -272,6 +272,9 @@ export interface DebugSnapshot {
   waterSim: WaterSimDebugSnapshot | null;
   navigationUiStyle: NavigationUiStyle;
   alwaysShowCompass: boolean;
+  compassDeclinationEnabled: boolean;
+  compassShowNumericBearing: boolean;
+  compassBezelDeg: number;
   teleportLocations: TeleportLocation[];
 }
 
@@ -332,6 +335,9 @@ export interface DebugActions {
   revealFullMap: () => void;
   setNavigationUiStyle: (style: NavigationUiStyle) => void;
   setAlwaysShowCompass: (alwaysShow: boolean) => void;
+  setCompassDeclinationEnabled: (enabled: boolean) => void;
+  setCompassShowNumericBearing: (show: boolean) => void;
+  setCompassBezelBearing: (deg: number) => void;
   teleportTo: (x: number, z: number, label?: string) => void;
   clearEvents: () => void;
   emitDebugEvent: (type: string, payload?: Record<string, unknown>, intensity?: number) => void;

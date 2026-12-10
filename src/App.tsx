@@ -237,6 +237,10 @@ export default function App() {
     modals,
   });
 
+  const handleAdjustCompassBezel = useCallback((deltaDeg: number) => {
+    actionsRef.current?.adjustCompassBezelBearing(deltaDeg);
+  }, []);
+
   const handleToggleMute = useCallback((e?: MouseEvent<HTMLButtonElement>) => {
     e?.currentTarget.blur();
     if (actionsRef.current) {
@@ -415,6 +419,7 @@ export default function App() {
           onPause={handlePauseBtn}
           onOpenSleepForSeatedTent={handleOpenSleepForSeatedTent}
           onStandUpFromTent={handleStandUpFromTent}
+          onAdjustCompassBezel={handleAdjustCompassBezel}
         />
       )}
 

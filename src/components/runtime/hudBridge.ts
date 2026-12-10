@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import {
+  createInitialCompassInstrumentState,
+  getActiveDeclinationDeg,
+  normalizeDegrees,
+  stepCompassNeedle,
+  type CompassInstrumentState,
+} from '../../game/compassInstrument';
+import {
   cloneInventory,
   getNavigationMode,
   InventoryState,
@@ -53,6 +60,9 @@ export class HudBridge {
   lastMinimapMode: NavigationMode = 'none';
   lastMinimapUiStyle: NavigationUiStyle = DEFAULT_NAVIGATION_UI_STYLE;
   lastMinimapAlwaysShowCompass = DEFAULT_ALWAYS_SHOW_COMPASS;
+  lastMinimapBezelDeg = -1;
+  lastMinimapNeedleYaw = 999;
+  lastMinimapSighting = false;
   lastMinimapYaw = 999;
   lastMinimapX = 999999;
   lastMinimapZ = 999999;
@@ -61,6 +71,7 @@ export class HudBridge {
   private currentMapPinsState: MapPinsState = emptyMapPinsState();
   private currentNavUiStyle: NavigationUiStyle = DEFAULT_NAVIGATION_UI_STYLE;
   private currentAlwaysShowCompass = DEFAULT_ALWAYS_SHOW_COMPASS;
+  readonly compassInstrument: CompassInstrumentState = createInitialCompassInstrumentState();
 
   setMapPinsState(state: MapPinsState): void {
     this.currentMapPinsState = state;
@@ -80,6 +91,53 @@ export class HudBridge {
 
   getAlwaysShowCompass(): boolean {
     return this.currentAlwaysShowCompass;
+  }
+
+  setCompassBezelBearing(deg: number): void {
+    this.compassInstrument.bezelBearingDeg = normalizeDegrees(deg);
+  }
+
+  adjustCompassBezelBearing(deltaDeg: number): void {
+    this.compassInstrument.bezelBearingDeg = normalizeDegrees(
+      this.compassInstrument.bezelBearingDeg + deltaDeg
+    );
+  }
+
+  setCompassDeclinationEnabled(enabled: boolean): void {
+    this.compassInstrument.declinationEnabled = enabled;
+  }
+
+  setCompassShowNumericBearing(show: boolean): void {
+    this.compassInstrument.showNumericBearing = show;
+  }
+
+  setCompassSightingActive(active: boolean): boolean {
+    if (this.compassInstrument.sightingActive === active) return false;
+    this.compassInstrument.sightingActive = active;
+    return true;
+  }
+
+  stepCompassInstrument(
+    dt: number,
+    elapsed: number,
+    speedMps: number,
+    onGround: boolean,
+    isSwimming: boolean
+  ): void {
+    if (this.currentNavUiStyle !== 'realistic') return;
+    stepCompassNeedle(this.compassInstrument, {
+      dt,
+      elapsed,
+      speedMps,
+      onGround,
+      isSwimming,
+      declinationEnabled: this.compassInstrument.declinationEnabled,
+      sightingActive: this.compassInstrument.sightingActive,
+    });
+  }
+
+  getActiveCompassDeclinationDeg(): number {
+    return getActiveDeclinationDeg(this.compassInstrument.declinationEnabled);
   }
 
   constructor(private readonly hudRefs: WorldHudRefs) {}
@@ -184,6 +242,11 @@ export class HudBridge {
       navigationMode: getNavigationMode(input.inventory),
       navigationUiStyle: this.currentNavUiStyle,
       alwaysShowCompass: this.currentAlwaysShowCompass,
+      compassBezelDeg: this.compassInstrument.bezelBearingDeg,
+      compassDeclinationEnabled: this.compassInstrument.declinationEnabled,
+      compassShowNumericBearing: this.compassInstrument.showNumericBearing,
+      compassSightingActive: this.compassInstrument.sightingActive,
+      compassNeedleYawRad: this.compassInstrument.needleYawRad,
       discoveredPercent: input.fogOfWar.getExploredPercent(),
       fogVersion: input.fogOfWar.version,
       playerX: input.playerX,
@@ -236,6 +299,9 @@ export class HudBridge {
     this.lastMinimapMode = navMode;
     this.lastMinimapUiStyle = this.currentNavUiStyle;
     this.lastMinimapAlwaysShowCompass = this.currentAlwaysShowCompass;
+    this.lastMinimapBezelDeg = this.compassInstrument.bezelBearingDeg;
+    this.lastMinimapNeedleYaw = this.compassInstrument.needleYawRad;
+    this.lastMinimapSighting = this.compassInstrument.sightingActive;
     this.lastMinimapYaw = playerYaw;
     if (updatePos) {
       this.lastMinimapX = playerX;
@@ -253,13 +319,23 @@ export class HudBridge {
       activePin,
       this.currentMapPinsState.pins,
       this.currentNavUiStyle,
-      this.currentAlwaysShowCompass
+      this.currentAlwaysShowCompass,
+      {
+        bezelBearingDeg: this.compassInstrument.bezelBearingDeg,
+        needleYawRad: this.compassInstrument.needleYawRad,
+        sightingActive: this.compassInstrument.sightingActive,
+      }
     );
     const showHeading =
       (navMode === 'compass' || navMode === 'both') &&
-      (this.currentNavUiStyle === 'arcade' || this.currentAlwaysShowCompass);
+      (this.currentNavUiStyle === 'arcade' ||
+        (this.currentAlwaysShowCompass && this.compassInstrument.showNumericBearing));
     if (this.hudRefs.compassHeadingEl.current && showHeading) {
-      this.hudRefs.compassHeadingEl.current.textContent = formatCompassLabel(playerYaw);
+      const magYaw =
+        this.currentNavUiStyle === 'realistic'
+          ? playerYaw - this.compassInstrument.needleYawRad
+          : playerYaw;
+      this.hudRefs.compassHeadingEl.current.textContent = formatCompassLabel(magYaw);
     }
   }
 
@@ -298,7 +374,12 @@ export class HudBridge {
     const pinsChanged = pinsKey !== this.lastMinimapPinsKey;
     const uiStyleChanged =
       uiStyle !== this.lastMinimapUiStyle ||
-      alwaysShowCompass !== this.lastMinimapAlwaysShowCompass;
+      alwaysShowCompass !== this.lastMinimapAlwaysShowCompass ||
+      (!isArcade &&
+        alwaysShowCompass &&
+        (Math.abs(this.compassInstrument.bezelBearingDeg - this.lastMinimapBezelDeg) > 0.05 ||
+          Math.abs(this.compassInstrument.needleYawRad - this.lastMinimapNeedleYaw) > 0.004 ||
+          this.compassInstrument.sightingActive !== this.lastMinimapSighting));
     const mmChanged =
       mmCanvas !== this.lastMinimapCanvas ||
       navMode !== this.lastMinimapMode ||
@@ -326,6 +407,9 @@ export class HudBridge {
     this.lastMinimapMode = navMode;
     this.lastMinimapUiStyle = uiStyle;
     this.lastMinimapAlwaysShowCompass = alwaysShowCompass;
+    this.lastMinimapBezelDeg = this.compassInstrument.bezelBearingDeg;
+    this.lastMinimapNeedleYaw = this.compassInstrument.needleYawRad;
+    this.lastMinimapSighting = this.compassInstrument.sightingActive;
     this.lastMinimapYaw = playerYaw;
     this.lastMinimapX = playerX;
     this.lastMinimapZ = playerZ;
@@ -340,10 +424,20 @@ export class HudBridge {
       activePin,
       this.currentMapPinsState.pins,
       uiStyle,
-      alwaysShowCompass
+      alwaysShowCompass,
+      {
+        bezelBearingDeg: this.compassInstrument.bezelBearingDeg,
+        needleYawRad: this.compassInstrument.needleYawRad,
+        sightingActive: this.compassInstrument.sightingActive,
+      }
     );
-    if (this.hudRefs.compassHeadingEl.current && needsYawRedraw) {
-      this.hudRefs.compassHeadingEl.current.textContent = formatCompassLabel(playerYaw);
+    if (
+      this.hudRefs.compassHeadingEl.current &&
+      needsYawRedraw &&
+      (isArcade || this.compassInstrument.showNumericBearing)
+    ) {
+      const magYaw = !isArcade ? playerYaw - this.compassInstrument.needleYawRad : playerYaw;
+      this.hudRefs.compassHeadingEl.current.textContent = formatCompassLabel(magYaw);
     }
     return { redrew: true, minimapMs: performance.now() - tm0 };
   }

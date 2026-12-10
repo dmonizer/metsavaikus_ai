@@ -40,6 +40,8 @@ export function buildWorldStateActions(
   | 'reloadSoundscapeConfigJson'
   | 'getSoundscapeConfigJson'
   | 'renderFullMap'
+  | 'setCompassBezelBearing'
+  | 'adjustCompassBezelBearing'
   | 'getMapPinsState'
   | 'addMapPin'
   | 'renameMapPin'
@@ -212,6 +214,7 @@ export function buildWorldStateActions(
         playerYaw: player.yaw,
         mode: navMode,
         uiStyle: deps.hudBridge.getNavigationUiStyle(),
+        declinationDeg: deps.hudBridge.getActiveCompassDeclinationDeg(),
         zoom,
         panX,
         panZ,
@@ -225,6 +228,32 @@ export function buildWorldStateActions(
         activePinId: pinsState.activePinId,
         bogLabel: t('fullMap.bogLabel'),
       });
+    },
+    setCompassBezelBearing: (deg: number) => {
+      deps.hudBridge.setCompassBezelBearing(deg);
+      deps.hudBridge.drawMinimapImmediate(
+        deps.getMinimap(),
+        deps.getInventory(),
+        deps.fogOfWar,
+        deps.player.pos.x,
+        deps.player.pos.z,
+        deps.player.yaw,
+        true
+      );
+      deps.onPushSurvivalSnapshot();
+    },
+    adjustCompassBezelBearing: (deltaDeg: number) => {
+      deps.hudBridge.adjustCompassBezelBearing(deltaDeg);
+      deps.hudBridge.drawMinimapImmediate(
+        deps.getMinimap(),
+        deps.getInventory(),
+        deps.fogOfWar,
+        deps.player.pos.x,
+        deps.player.pos.z,
+        deps.player.yaw,
+        true
+      );
+      deps.onPushSurvivalSnapshot();
     },
     getMapPinsState: () => deps.getMapPinsState(),
     addMapPin: (x: number, z: number, label: string, selectForNav = true) =>

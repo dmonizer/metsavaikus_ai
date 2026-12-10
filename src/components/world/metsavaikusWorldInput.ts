@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { getNavigationMode } from '../../game/itemCatalog';
 import { clampMouseLookDelta, safeRequestPointerLock } from '../../game/gameLogic';
 import { consumeGameKeyDown } from '../../game/keyboardInput';
 import { showHoldFeedback } from '../holdFeedback';
-import { rejectIfSwimming } from './metsavaikusWorldRuntimeOperations';
+import { pushSurvivalSnapshot, rejectIfSwimming } from './metsavaikusWorldRuntimeOperations';
 import type { WorldRuntime } from './metsavaikusWorldRuntime';
 
 export interface WorldInput {
@@ -60,6 +61,20 @@ export function createWorldInput(runtime: WorldRuntime): WorldInput {
       return;
     }
     if (runtime.debugPanelOpen) return;
+    if (e.button === 2) {
+      const navMode = getNavigationMode(runtime.inventory);
+      const hasCompass = navMode === 'compass' || navMode === 'both';
+      if (
+        runtime.hudBridge.getNavigationUiStyle() === 'realistic' &&
+        runtime.hudBridge.getAlwaysShowCompass() &&
+        hasCompass
+      ) {
+        if (runtime.hudBridge.setCompassSightingActive(true)) {
+          pushSurvivalSnapshot(runtime);
+        }
+      }
+      return;
+    }
     runtime.mouseDragging = true;
     safeRequestPointerLock(
       runtime.renderer.domElement,
@@ -72,8 +87,22 @@ export function createWorldInput(runtime: WorldRuntime): WorldInput {
     );
   };
 
-  const onMouseUp = () => {
+  const onMouseUp = (e: MouseEvent) => {
+    if (e.button === 2 && runtime.hudBridge.setCompassSightingActive(false)) {
+      pushSurvivalSnapshot(runtime);
+    }
     runtime.mouseDragging = false;
+  };
+
+  const onContextMenu = (e: MouseEvent) => {
+    if (
+      runtime.phaseRef.current === 'playing' &&
+      runtime.hudBridge.getNavigationUiStyle() === 'realistic' &&
+      !runtime.uiModalOpen &&
+      !runtime.debugPanelOpen
+    ) {
+      e.preventDefault();
+    }
   };
 
   const onMouseMove = (e: MouseEvent) => {
@@ -211,6 +240,13 @@ export function createWorldInput(runtime: WorldRuntime): WorldInput {
     if (code === 'KeyR') runtime.interaction.handleInteractR();
     if (code === 'KeyG') runtime.actionsRef.current?.placeCampfireFromWood();
     if (code === 'KeyH') runtime.actionsRef.current?.pitchTent();
+    if (
+      (code === 'BracketLeft' || code === 'BracketRight') &&
+      runtime.hudBridge.getNavigationUiStyle() === 'realistic'
+    ) {
+      const step = runtime.keysHeld.has('ShiftLeft') || runtime.keysHeld.has('ShiftRight') ? 10 : 2;
+      runtime.actionsRef.current?.adjustCompassBezelBearing(code === 'BracketLeft' ? -step : step);
+    }
   };
 
   const onKeyUp = (e: KeyboardEvent) => {
@@ -223,6 +259,9 @@ export function createWorldInput(runtime: WorldRuntime): WorldInput {
     runtime.keysHeld.clear();
     runtime.keysJustPressed.clear();
     runtime.mouseDragging = false;
+    if (runtime.hudBridge.setCompassSightingActive(false)) {
+      pushSurvivalSnapshot(runtime);
+    }
     runtime.lastTime = performance.now();
     runtime.perfCapture.breakInterval();
   };
@@ -242,6 +281,7 @@ export function createWorldInput(runtime: WorldRuntime): WorldInput {
     runtime.renderer.domElement.addEventListener('webglcontextlost', onWebGlContextLost);
     runtime.renderer.domElement.addEventListener('webglcontextrestored', onWebGlContextRestored);
     runtime.renderer.domElement.addEventListener('mousedown', onMouseDown);
+    runtime.renderer.domElement.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('keydown', onKeyDown);
@@ -257,6 +297,7 @@ export function createWorldInput(runtime: WorldRuntime): WorldInput {
     runtime.renderer.domElement.removeEventListener('webglcontextlost', onWebGlContextLost);
     runtime.renderer.domElement.removeEventListener('webglcontextrestored', onWebGlContextRestored);
     runtime.renderer.domElement.removeEventListener('mousedown', onMouseDown);
+    runtime.renderer.domElement.removeEventListener('contextmenu', onContextMenu);
     window.removeEventListener('mouseup', onMouseUp);
     window.removeEventListener('mousemove', onMouseMove);
     window.removeEventListener('keydown', onKeyDown);

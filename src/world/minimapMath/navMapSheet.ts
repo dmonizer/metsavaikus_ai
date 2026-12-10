@@ -1,5 +1,5 @@
 import { WORLD_HALF } from '../terrainMath';
-import { drawCompassRing } from './compassRing';
+import { drawSilvaBezelAndNeedle } from './compassRing';
 import type { MapVectorBounds } from './mapVectors';
 import type { PencilLine, PencilMark } from './types';
 
@@ -356,15 +356,28 @@ export function drawRealisticTabletopCompass(
   cssSize: number,
   dpr: number,
   playerYaw: number,
-  declinationDeg = 0
+  declinationDeg = 0,
+  bezelBearingDeg = 0,
+  plateRotationDeg = 0,
+  needleYawRad?: number
 ): void {
   const baseSize = 126;
   const unitScale = cssSize / baseSize;
+  const plateRad = (plateRotationDeg * Math.PI) / 180;
+  const effectiveNeedleYaw =
+    needleYawRad !== undefined ? needleYawRad : (-declinationDeg * Math.PI) / 180;
+
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, cssSize, cssSize);
   ctx.scale(unitScale, unitScale);
+
+  const plateCx = baseSize * 0.5;
+  const plateCy = baseSize * 0.5;
+  ctx.translate(plateCx, plateCy);
+  ctx.rotate(plateRad);
+  ctx.translate(-plateCx, -plateCy);
 
   const cx = baseSize * 0.5;
   const cy = baseSize * 0.56;
@@ -417,66 +430,15 @@ export function drawRealisticTabletopCompass(
   ctx.arc(cx, cy, dialR, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(228, 102, 86, 0.42)';
-  ctx.lineWidth = 0.85;
-  for (let i = -2; i <= 2; i++) {
-    const mx = cx + i * (dialR * 0.28);
-    const halfSpan = Math.sqrt(Math.max(0, dialR * dialR * 0.78 - (i * dialR * 0.28) ** 2));
-    ctx.beginPath();
-    ctx.moveTo(mx, cy - halfSpan);
-    ctx.lineTo(mx, cy + halfSpan);
-    ctx.stroke();
-  }
+  drawSilvaBezelAndNeedle(
+    ctx,
+    cx,
+    cy,
+    dialR,
+    bezelBearingDeg,
+    playerYaw - effectiveNeedleYaw - plateRad,
+    true
+  );
 
-  ctx.strokeStyle = 'rgba(224, 92, 76, 0.72)';
-  ctx.lineWidth = 1.35;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - dialR + 2);
-  ctx.lineTo(cx, cy - dialR * 0.35);
-  ctx.stroke();
-
-  const magAngle = -Math.PI * 0.5 + playerYaw + (declinationDeg * Math.PI) / 180;
-  const needleLen = dialR * 0.74;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(magAngle + Math.PI * 0.5);
-
-  ctx.strokeStyle = 'rgba(10, 14, 12, 0.72)';
-  ctx.lineWidth = 1;
-
-  ctx.fillStyle = '#d94d3f';
-  ctx.beginPath();
-  ctx.moveTo(0, -needleLen);
-  ctx.lineTo(4.2, 0);
-  ctx.lineTo(-4.2, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#e8eeea';
-  ctx.beginPath();
-  ctx.moveTo(0, needleLen * 0.82);
-  ctx.lineTo(3.6, 0);
-  ctx.lineTo(-3.6, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#1b201d';
-  ctx.strokeStyle = '#e5ebe7';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-
-  ctx.strokeStyle = 'rgba(224, 234, 226, 0.5)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(cx, cy, dialR, 0, Math.PI * 2);
-  ctx.stroke();
-
-  drawCompassRing(ctx, cx, cy, dialR, playerYaw);
   ctx.restore();
 }

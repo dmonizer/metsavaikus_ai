@@ -67,6 +67,11 @@ export interface WorldSurvivalSnapshot {
   navigationMode: NavigationMode;
   navigationUiStyle: NavigationUiStyle;
   alwaysShowCompass: boolean;
+  compassBezelDeg: number;
+  compassDeclinationEnabled: boolean;
+  compassShowNumericBearing: boolean;
+  compassSightingActive: boolean;
+  compassNeedleYawRad: number;
   discoveredPercent: number;
   fogVersion: number;
   playerX: number;
@@ -175,6 +180,8 @@ export interface WorldActions {
     panZ: number,
     extraOpts?: RenderFullMapExtraOptions
   ) => void;
+  setCompassBezelBearing: (deg: number) => void;
+  adjustCompassBezelBearing: (deltaDeg: number) => void;
   getMapPinsState: () => MapPinsState;
   addMapPin: (x: number, z: number, label: string, selectForNav?: boolean) => MapPinsState;
   renameMapPin: (id: string, label: string) => MapPinsState;

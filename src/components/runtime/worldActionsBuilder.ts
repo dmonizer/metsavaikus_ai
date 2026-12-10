@@ -71,6 +71,8 @@ export function buildWorldActions(deps: WorldActionsBuilderDeps): WorldActions {
     startSleep: session.startSleep,
     wakeEarly: session.wakeEarly,
     renderFullMap: worldState.renderFullMap,
+    setCompassBezelBearing: worldState.setCompassBezelBearing,
+    adjustCompassBezelBearing: worldState.adjustCompassBezelBearing,
     getMapPinsState: worldState.getMapPinsState,
     addMapPin: worldState.addMapPin,
     renameMapPin: worldState.renameMapPin,

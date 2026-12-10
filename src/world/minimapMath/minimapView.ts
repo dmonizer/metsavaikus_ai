@@ -1,6 +1,6 @@
 import { WORLD_HALF, WORLD_SIZE } from '../terrainMath';
 import { BASE_MAP_PX } from './baseMapCanvas';
-import { drawCompassRing } from './compassRing';
+import { drawCompassRing, drawSilvaBezelAndNeedle } from './compassRing';
 import { projectPointOnHeadingMinimap, worldToBaseMapPixel } from './headingMath';
 import type { MapPin, MinimapMode, NavigationUiStyle } from './types';
 
@@ -13,6 +13,9 @@ export interface MinimapViewInput {
   mode: MinimapMode;
   uiStyle?: NavigationUiStyle;
   alwaysShowCompass?: boolean;
+  bezelBearingDeg?: number;
+  needleYawRad?: number;
+  sightingActive?: boolean;
   activePin?: MapPin | null;
   pins?: readonly MapPin[];
   getMapSource(): HTMLCanvasElement;
@@ -75,7 +78,10 @@ function drawRealisticCompassDial(
   cy: number,
   outerR: number,
   playerYaw: number,
-  hasMap: boolean
+  hasMap: boolean,
+  bezelBearingDeg = 0,
+  needleYawRad = 0,
+  sightingActive = false
 ): void {
   const dialR = outerR - 14;
   ctx.fillStyle = '#0e110f';
@@ -83,8 +89,8 @@ function drawRealisticCompassDial(
   ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(208, 218, 210, 0.24)';
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = sightingActive ? 'rgba(248, 212, 148, 0.65)' : 'rgba(208, 218, 210, 0.24)';
+  ctx.lineWidth = sightingActive ? 1.6 : 1.2;
   ctx.beginPath();
   ctx.arc(cx, cy, outerR - 1.5, 0, Math.PI * 2);
   ctx.stroke();
@@ -97,62 +103,22 @@ function drawRealisticCompassDial(
   ctx.arc(cx, cy, dialR, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(210, 218, 212, 0.14)';
-  ctx.lineWidth = 0.85;
-  for (let i = -2; i <= 2; i++) {
-    const offset = i * (dialR * 0.24);
-    const halfSpan = Math.sqrt(Math.max(0, dialR * dialR * 0.72 - offset * offset));
-    ctx.beginPath();
-    ctx.moveTo(cx + offset, cy - halfSpan);
-    ctx.lineTo(cx + offset, cy + halfSpan);
-    ctx.stroke();
-  }
-
-  ctx.strokeStyle = 'rgba(225, 114, 96, 0.55)';
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = sightingActive ? 'rgba(248, 212, 148, 0.85)' : 'rgba(226, 236, 228, 0.72)';
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.moveTo(cx, cy - dialR + 3);
-  ctx.lineTo(cx, cy - dialR * 0.42);
+  ctx.moveTo(cx, cy - outerR + 3);
+  ctx.lineTo(cx, cy - dialR - 3);
   ctx.stroke();
 
-  const northAngle = -Math.PI * 0.5 + playerYaw;
-  const needleLen = dialR * 0.74;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(northAngle + Math.PI * 0.5);
-
-  ctx.fillStyle = '#d94d3f';
-  ctx.beginPath();
-  ctx.moveTo(0, -needleLen);
-  ctx.lineTo(5.6, 0);
-  ctx.lineTo(-5.6, 0);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = '#d4dbd6';
-  ctx.beginPath();
-  ctx.moveTo(0, needleLen * 0.82);
-  ctx.lineTo(4.8, 0);
-  ctx.lineTo(-4.8, 0);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = '#1b201d';
-  ctx.strokeStyle = '#d4dad6';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.arc(0, 0, 3.8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-
-  ctx.strokeStyle = 'rgba(216, 222, 218, 0.34)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(cx, cy, dialR, 0, Math.PI * 2);
-  ctx.stroke();
-
-  drawCompassRing(ctx, cx, cy, dialR, playerYaw);
+  drawSilvaBezelAndNeedle(
+    ctx,
+    cx,
+    cy,
+    dialR,
+    bezelBearingDeg,
+    playerYaw - needleYawRad,
+    false
+  );
 
   if (hasMap) {
     ctx.fillStyle = 'rgba(18, 24, 20, 0.92)';
@@ -228,6 +194,9 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
     mode,
     uiStyle = 'arcade',
     alwaysShowCompass = true,
+    bezelBearingDeg = 0,
+    needleYawRad = 0,
+    sightingActive = false,
     activePin,
     pins,
     getMapSource,
@@ -252,7 +221,17 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
       ctx.restore();
       return;
     } else {
-      drawRealisticCompassDial(ctx, cx, cy, outerR, playerYaw, mode === 'both');
+      drawRealisticCompassDial(
+        ctx,
+        cx,
+        cy,
+        outerR,
+        playerYaw,
+        mode === 'both',
+        bezelBearingDeg,
+        needleYawRad,
+        sightingActive
+      );
     }
     ctx.restore();
     return;

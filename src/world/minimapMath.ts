@@ -39,6 +39,7 @@ export {
 export { buildRoadPolylines } from './minimapMath/mapVectors';
 export { DEFAULT_ALWAYS_SHOW_COMPASS, DEFAULT_NAVIGATION_UI_STYLE } from './minimapMath/types';
 export type {
+  CompassDialParams,
   FullMapCampfireMarker,
   FullMapDrawOptions,
   MapPencilState,
@@ -77,7 +78,8 @@ export function createMinimapRenderer(
       activePin: MapPin | null = null,
       pins?: readonly MapPin[],
       uiStyle: NavigationUiStyle = 'arcade',
-      alwaysShowCompass = true
+      alwaysShowCompass = true,
+      compassDial?: import('./minimapMath/types').CompassDialParams
     ): void {
       const targetPx = Math.round(cssSize * dpr);
       if (targetCanvas.width !== targetPx || targetCanvas.height !== targetPx) {
@@ -97,6 +99,9 @@ export function createMinimapRenderer(
         mode,
         uiStyle,
         alwaysShowCompass,
+        bezelBearingDeg: compassDial?.bezelBearingDeg,
+        needleYawRad: compassDial?.needleYawRad,
+        sightingActive: compassDial?.sightingActive,
         activePin,
         pins,
         getMapSource: () => fogComposite.getActiveMonochromeMapCanvas(),

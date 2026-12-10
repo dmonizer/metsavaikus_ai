@@ -65,6 +65,12 @@ export interface FullMapDrawOptions {
   bogLabel?: string;
 }
 
+export interface CompassDialParams {
+  bezelBearingDeg?: number;
+  needleYawRad?: number;
+  sightingActive?: boolean;
+}
+
 export interface MinimapRenderer {
   draw: (
     targetCanvas: HTMLCanvasElement,
@@ -75,7 +81,8 @@ export interface MinimapRenderer {
     activePin?: MapPin | null,
     pins?: readonly MapPin[],
     uiStyle?: NavigationUiStyle,
-    alwaysShowCompass?: boolean
+    alwaysShowCompass?: boolean,
+    compassDial?: CompassDialParams
   ) => void;
   drawFullMap: (targetCanvas: HTMLCanvasElement, opts: FullMapDrawOptions) => void;
   dispose: () => void;

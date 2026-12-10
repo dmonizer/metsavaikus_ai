@@ -12,7 +12,7 @@ function key(code: string, extra: Partial<KeyboardEvent> = {}): KeyboardEvent {
 test('game movement, interaction and overlay controls cancel browser defaults including repeats', () => {
   for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'Space', 'ShiftLeft', 'ArrowUp',
     'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyE', 'KeyF', 'KeyR', 'KeyL', 'KeyJ', 'KeyT',
-    'KeyY', 'KeyG', 'KeyH', 'KeyB', 'KeyM', 'KeyP', 'Tab', 'F8', 'F9']) {
+    'KeyY', 'KeyG', 'KeyH', 'BracketLeft', 'BracketRight', 'KeyB', 'KeyM', 'KeyP', 'Tab', 'F8', 'F9']) {
     for (const repeat of [false, true]) {
       const event = key(code, { repeat });
       assert.equal(consumeGameKeyDown(event, playing), true, code);

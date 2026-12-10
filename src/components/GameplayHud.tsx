@@ -30,6 +30,7 @@ export interface GameplayHudProps {
   onPause: (e?: MouseEvent<HTMLButtonElement>) => void;
   onOpenSleepForSeatedTent: () => void;
   onStandUpFromTent: () => void;
+  onAdjustCompassBezel?: (deltaDeg: number) => void;
 }
 
 export function GameplayHud({
@@ -55,6 +56,7 @@ export function GameplayHud({
   onPause,
   onOpenSleepForSeatedTent,
   onStandUpFromTent,
+  onAdjustCompassBezel,
 }: GameplayHudProps) {
   const { t } = useLanguage();
   const button = (action: GamepadAction) => controller ? (GAMEPAD_BUTTONS[controller.bindings[action]] ?? '') : '';
@@ -65,12 +67,24 @@ export function GameplayHud({
   const navMode = snapshot?.navigationMode ?? 'both';
   const navUiStyle = snapshot?.navigationUiStyle ?? 'arcade';
   const alwaysShowCompass = snapshot?.alwaysShowCompass ?? true;
+  const showNumericBearing =
+    navUiStyle === 'arcade' || (snapshot?.compassShowNumericBearing ?? true);
+  const compassBezelDeg = ((Math.round(snapshot?.compassBezelDeg ?? 0) % 360) + 360) % 360;
+  const sightingActive =
+    navUiStyle === 'realistic' &&
+    alwaysShowCompass &&
+    (snapshot?.compassSightingActive ?? false) &&
+    (navMode === 'compass' || navMode === 'both');
   const showNavCanvas = navMode !== 'none';
   const isCompassPocketOnly =
     navUiStyle === 'realistic' && !alwaysShowCompass && navMode === 'compass';
   const showCompassHeading =
     (navMode === 'compass' || navMode === 'both') &&
     (navUiStyle === 'arcade' || alwaysShowCompass);
+  const canAdjustHudBezel =
+    navUiStyle === 'realistic' &&
+    alwaysShowCompass &&
+    (navMode === 'compass' || navMode === 'both');
   const canOpenMapFromHud =
     navMode === 'map' || navMode === 'both' || (navUiStyle === 'realistic' && navMode === 'compass');
 
@@ -89,6 +103,18 @@ export function GameplayHud({
               : 'w-1.5 h-1.5 bg-white/75 shadow-[0_0_4px_rgba(0,0,0,0.8)]'
           }`}
         />
+      )}
+      {!anyGameplayModalOpen && sightingActive && (
+        <div
+          data-testid="compass-sighting-reticle"
+          aria-hidden="true"
+          className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none flex flex-col items-center"
+        >
+          <div className="w-[1.5px] h-10 bg-[#f6d594]/80 shadow-[0_0_6px_rgba(0,0,0,0.85)] -translate-y-6" />
+          <div className="px-2 py-0.5 mt-4 rounded bg-[#0c120e]/85 border border-[#f4d492]/35 font-mono text-[10px] tracking-wider text-[#f7e1b0]">
+            {t('hud.sightingLabel')}
+          </div>
+        </div>
       )}
 
       {/* Top-Left: Biome, Time/Weather & Discreet FPS */}
@@ -351,6 +377,14 @@ export function GameplayHud({
                   role={canOpenMapFromHud ? 'button' : undefined}
                   tabIndex={canOpenMapFromHud ? -1 : undefined}
                   onClick={canOpenMapFromHud ? onToggleFullMap : undefined}
+                  onWheel={
+                    canAdjustHudBezel && onAdjustCompassBezel
+                      ? (e) => {
+                          e.stopPropagation();
+                          onAdjustCompassBezel(e.deltaY < 0 ? 5 : -5);
+                        }
+                      : undefined
+                  }
                   title={canOpenMapFromHud ? t('hud.minimapClickHint') : undefined}
                   aria-label={
                     navUiStyle === 'realistic'
@@ -368,7 +402,9 @@ export function GameplayHud({
                   className={`hold-feedback relative w-[148px] h-[148px] rounded-full bg-[#0e100f]/88 border shadow-[0_6px_22px_rgba(0,0,0,0.55)] flex items-center justify-center transition-colors ${
                     canOpenMapFromHud
                       ? 'pointer-events-auto cursor-pointer border-white/20 hover:border-white/50'
-                      : 'border-white/15'
+                      : canAdjustHudBezel
+                        ? 'pointer-events-auto border-white/15'
+                        : 'border-white/15'
                   }`}
                 >
                   <canvas
@@ -380,12 +416,34 @@ export function GameplayHud({
                   />
                 </div>
                 {showCompassHeading ? (
-                  <div
-                    ref={hudRefs.compassHeadingEl}
-                    data-testid="compass-heading"
-                    className="px-2.5 py-0.5 rounded bg-[#0c120e]/90 border border-white/12 font-mono tabular-nums text-[10px] tracking-wider text-[#e5ede3] whitespace-nowrap"
-                  >
-                    N · 357°
+                  <div className="flex items-center gap-1">
+                    {showNumericBearing && (
+                      <div
+                        ref={hudRefs.compassHeadingEl}
+                        data-testid="compass-heading"
+                        className="px-2.5 py-0.5 rounded bg-[#0c120e]/90 border border-white/12 font-mono tabular-nums text-[10px] tracking-wider text-[#e5ede3] whitespace-nowrap"
+                      >
+                        N · 357°
+                      </div>
+                    )}
+                    {navUiStyle === 'realistic' && showNumericBearing && (
+                      <div
+                        data-testid="compass-bezel-readout"
+                        className="px-2 py-0.5 rounded bg-[#18211b]/90 border border-[#d94d3f]/40 font-mono tabular-nums text-[10px] tracking-wider text-[#f3d6cf] whitespace-nowrap"
+                      >
+                        {t('hud.bezelShort', {
+                          deg: String(compassBezelDeg).padStart(3, '0'),
+                        })}
+                      </div>
+                    )}
+                    {navUiStyle === 'realistic' && !showNumericBearing && (
+                      <div
+                        data-testid="compass-red-shed-hint"
+                        className="px-2 py-0.5 rounded bg-[#0c120e]/90 border border-white/12 font-mono text-[10px] tracking-wider text-[#b9cab8] whitespace-nowrap"
+                      >
+                        {t('hud.bezelKeysHint')}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div

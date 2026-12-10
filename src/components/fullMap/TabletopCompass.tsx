@@ -1,5 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  computeMapBaseplateAzimuth,
+  getActiveDeclinationDeg,
+  normalizeDegrees,
+} from '../../game/compassInstrument';
+import {
   drawRealisticTabletopCompass,
   formatCompassLabel,
 } from '../../world/minimapMath';
@@ -7,7 +12,13 @@ import { useLanguage } from '../../i18n/i18n';
 
 interface TabletopCompassProps {
   playerYaw: number;
-  declinationDeg?: number;
+  needleYawRad?: number;
+  bezelBearingDeg?: number;
+  sheetRotationRad?: number;
+  declinationEnabled?: boolean;
+  showNumericBearing?: boolean;
+  hasPaperMap?: boolean;
+  onBezelChange?: (deg: number) => void;
 }
 
 const COMPASS_CSS_SIZE = 252;
@@ -19,13 +30,22 @@ function clamp(value: number, min: number, max: number): number {
 
 export const TabletopCompass: React.FC<TabletopCompassProps> = ({
   playerYaw,
-  declinationDeg = 0,
+  needleYawRad = 0,
+  bezelBearingDeg = 0,
+  sheetRotationRad = 0,
+  declinationEnabled = false,
+  showNumericBearing = true,
+  hasPaperMap = true,
+  onBezelChange,
 }) => {
   const { t } = useLanguage();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [plateRotationDeg, setPlateRotationDeg] = useState<number>(0);
+
+  const declinationDeg = getActiveDeclinationDeg(declinationEnabled);
 
   const dragRef = useRef<{
     active: boolean;
@@ -56,8 +76,17 @@ export const TabletopCompass: React.FC<TabletopCompassProps> = ({
     }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    drawRealisticTabletopCompass(ctx, COMPASS_CSS_SIZE, dpr, playerYaw, declinationDeg);
-  }, [playerYaw, declinationDeg]);
+    drawRealisticTabletopCompass(
+      ctx,
+      COMPASS_CSS_SIZE,
+      dpr,
+      playerYaw,
+      declinationDeg,
+      bezelBearingDeg,
+      plateRotationDeg,
+      needleYawRad
+    );
+  }, [playerYaw, declinationDeg, bezelBearingDeg, plateRotationDeg, needleYawRad]);
 
   useEffect(() => {
     const onMouseMove = (e: MouseEvent) => {
@@ -122,12 +151,34 @@ export const TabletopCompass: React.FC<TabletopCompassProps> = ({
     setDragging(true);
   };
 
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const step = e.deltaY < 0 ? 5 : -5;
+    if (e.shiftKey) {
+      setPlateRotationDeg((deg) => normalizeDegrees(deg + step));
+    } else {
+      onBezelChange?.(normalizeDegrees(bezelBearingDeg + step));
+    }
+  };
+
+  const handleAlignMeridians = () => {
+    const res = computeMapBaseplateAzimuth({
+      plateScreenDeg: plateRotationDeg,
+      sheetRotationRad,
+      declinationDeg,
+    });
+    onBezelChange?.(res.magneticBearingDeg);
+  };
+
+  const displayBezel = String(Math.round(normalizeDegrees(bezelBearingDeg)) % 360).padStart(3, '0');
+  const displayPlate = String(Math.round(normalizeDegrees(plateRotationDeg)) % 360).padStart(3, '0');
+
   return (
     <div
       ref={rootRef}
       data-testid="full-map-tabletop-compass"
       onMouseDown={handleMouseDown}
-      onWheel={(e) => e.stopPropagation()}
+      onWheel={handleWheel}
       style={pos ? { left: `${pos.x}px`, top: `${pos.y}px` } : undefined}
       className={`pointer-events-auto select-none absolute flex flex-col items-center gap-1 rounded-xl bg-transparent transition-colors ${
         pos ? '' : 'bottom-3 left-3'
@@ -141,10 +192,71 @@ export const TabletopCompass: React.FC<TabletopCompassProps> = ({
         className="w-[252px] h-[252px] block drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
       />
       <div
-        data-testid="full-map-tabletop-compass-readout"
-        className="px-2.5 py-0.5 rounded bg-[#0c110e]/75 border border-white/15 font-mono tabular-nums text-[11px] tracking-wider text-[#e5ede3]"
+        onMouseDown={(e) => e.stopPropagation()}
+        className="flex flex-col items-center gap-1 rounded-md bg-[#0c120e]/86 border border-white/15 px-2 py-1.5 text-[10px] font-mono text-[#e5ede3] cursor-default"
       >
-        {t('fullMap.realistic.tabletopCompass')} · {formatCompassLabel(playerYaw)}
+        {showNumericBearing && (
+          <div
+            data-testid="full-map-tabletop-compass-readout"
+            className="tabular-nums tracking-wider text-center"
+          >
+            {formatCompassLabel(playerYaw - needleYawRad)} · {t('hud.bezelShort', { deg: displayBezel })}
+          </div>
+        )}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            data-testid="tabletop-plate-left"
+            onClick={() => setPlateRotationDeg((d) => normalizeDegrees(d - 15))}
+            className="px-1.5 py-0.5 rounded bg-[#18221c] hover:bg-[#25362c] border border-white/12 cursor-pointer"
+            title={t('fullMap.realistic.plateRotateHint')}
+          >
+            ↺
+          </button>
+          <button
+            type="button"
+            data-testid="tabletop-plate-reset"
+            onClick={() => setPlateRotationDeg(0)}
+            className="px-1.5 py-0.5 rounded bg-[#18221c] hover:bg-[#25362c] border border-white/12 tabular-nums cursor-pointer"
+          >
+            {t('fullMap.realistic.plateLabel', { deg: showNumericBearing ? `${displayPlate}°` : '0°' })}
+          </button>
+          <button
+            type="button"
+            data-testid="tabletop-plate-right"
+            onClick={() => setPlateRotationDeg((d) => normalizeDegrees(d + 15))}
+            className="px-1.5 py-0.5 rounded bg-[#18221c] hover:bg-[#25362c] border border-white/12 cursor-pointer"
+            title={t('fullMap.realistic.plateRotateHint')}
+          >
+            ↻
+          </button>
+          <button
+            type="button"
+            data-testid="tabletop-bezel-dec"
+            onClick={() => onBezelChange?.(normalizeDegrees(bezelBearingDeg - 5))}
+            className="px-1.5 py-0.5 rounded bg-[#231918] hover:bg-[#352422] border border-[#d94d3f]/40 cursor-pointer"
+          >
+            -5°
+          </button>
+          <button
+            type="button"
+            data-testid="tabletop-bezel-inc"
+            onClick={() => onBezelChange?.(normalizeDegrees(bezelBearingDeg + 5))}
+            className="px-1.5 py-0.5 rounded bg-[#231918] hover:bg-[#352422] border border-[#d94d3f]/40 cursor-pointer"
+          >
+            +5°
+          </button>
+          {hasPaperMap && (
+            <button
+              type="button"
+              data-testid="tabletop-align-meridians"
+              onClick={handleAlignMeridians}
+              className="px-2 py-0.5 rounded bg-[#2a4432] hover:bg-[#365941] border border-[#729e7a]/55 text-[#eff6ee] cursor-pointer"
+            >
+              {t('fullMap.realistic.alignMeridians')}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

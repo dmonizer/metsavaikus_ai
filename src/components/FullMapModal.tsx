@@ -38,6 +38,10 @@ interface FullMapModalProps {
   worldSeed: number;
   navigationMode: NavigationMode;
   navigationUiStyle?: NavigationUiStyle;
+  compassBezelDeg?: number;
+  compassDeclinationEnabled?: boolean;
+  compassShowNumericBearing?: boolean;
+  compassNeedleYawRad?: number;
   discoveredPercent: number;
   playerX: number;
   playerZ: number;
@@ -50,6 +54,7 @@ interface FullMapModalProps {
   onRenameMapPin: (id: string, label: string) => MapPinsState;
   onDeleteMapPin: (id: string) => MapPinsState;
   onSelectMapPin: (id: string | null) => MapPinsState;
+  onSetCompassBezelBearing?: (deg: number) => void;
   onRenderMap: (
     canvas: HTMLCanvasElement,
     zoom: number,
@@ -66,6 +71,10 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
   worldSeed,
   navigationMode,
   navigationUiStyle = DEFAULT_NAVIGATION_UI_STYLE,
+  compassBezelDeg = 0,
+  compassDeclinationEnabled = false,
+  compassShowNumericBearing = true,
+  compassNeedleYawRad = 0,
   discoveredPercent,
   playerX,
   playerZ,
@@ -78,6 +87,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
   onRenameMapPin,
   onDeleteMapPin,
   onSelectMapPin,
+  onSetCompassBezelBearing,
   onRenderMap,
   onClose,
 }) => {
@@ -163,6 +173,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
     fogVersion,
     navigationMode,
     navigationUiStyle,
+    compassDeclinationEnabled,
     rotationRad,
     pencilState,
     draftLine,
@@ -400,7 +411,18 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
             }`}
           />
 
-          {isRealistic && hasCompass && <TabletopCompass playerYaw={playerYaw} />}
+          {isRealistic && hasCompass && (
+            <TabletopCompass
+              playerYaw={playerYaw}
+              needleYawRad={compassNeedleYawRad}
+              bezelBearingDeg={compassBezelDeg}
+              sheetRotationRad={rotationRad}
+              declinationEnabled={compassDeclinationEnabled}
+              showNumericBearing={compassShowNumericBearing}
+              hasPaperMap={hasPaperMap}
+              onBezelChange={onSetCompassBezelBearing}
+            />
+          )}
 
           {!isRealistic && (
             <MapPinsOverlay

@@ -363,6 +363,14 @@ export function stepWorldFrameScene(
     pushSurvivalSnapshot(runtime);
   }
 
+  runtime.hudBridge.stepCompassInstrument(
+    atmosphere.simStepDt,
+    runtime.simElapsed,
+    runtime.player.playerSpeedMps,
+    runtime.player.onGround,
+    runtime.player.lastIsSwimming
+  );
+
   const mmRes = runtime.hudBridge.maybeRedrawMinimap(
     runtime.minimap,
     runtime.inventory,

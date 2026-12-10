@@ -378,6 +378,57 @@ export function buildDebugActions(host: DebugActionsHost): DebugActions {
       );
       host.deps.onPushSurvivalSnapshot();
     },
+    setCompassDeclinationEnabled: (enabled) => {
+      host.deps.hudBridge.setCompassDeclinationEnabled(enabled);
+      host.deps.hudBridge.drawMinimapImmediate(
+        host.deps.getMinimap(),
+        host.deps.getInventory(),
+        host.deps.fogOfWar,
+        host.deps.player.pos.x,
+        host.deps.player.pos.z,
+        host.deps.player.yaw,
+        true
+      );
+      host.pushDebugEvent(
+        'debug',
+        'debug.compass_declination',
+        `Estonian magnetic declination: ${enabled ? '+8.5° E' : '0° (Grid North)'}`,
+        { enabled }
+      );
+      host.deps.onPushSurvivalSnapshot();
+    },
+    setCompassShowNumericBearing: (show) => {
+      host.deps.hudBridge.setCompassShowNumericBearing(show);
+      host.deps.hudBridge.drawMinimapImmediate(
+        host.deps.getMinimap(),
+        host.deps.getInventory(),
+        host.deps.fogOfWar,
+        host.deps.player.pos.x,
+        host.deps.player.pos.z,
+        host.deps.player.yaw,
+        true
+      );
+      host.pushDebugEvent(
+        'debug',
+        'debug.compass_numeric_readout',
+        `Numeric bearing readout: ${show ? 'shown' : 'hidden'}`,
+        { show }
+      );
+      host.deps.onPushSurvivalSnapshot();
+    },
+    setCompassBezelBearing: (deg) => {
+      host.deps.hudBridge.setCompassBezelBearing(deg);
+      host.deps.hudBridge.drawMinimapImmediate(
+        host.deps.getMinimap(),
+        host.deps.getInventory(),
+        host.deps.fogOfWar,
+        host.deps.player.pos.x,
+        host.deps.player.pos.z,
+        host.deps.player.yaw,
+        true
+      );
+      host.deps.onPushSurvivalSnapshot();
+    },
     teleportTo: (x, z, label) => {
       host.teleportPlayer(x, z, label);
     },
