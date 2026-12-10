@@ -24,6 +24,8 @@ interface TabletopCompassProps {
 const COMPASS_CSS_SIZE = 304;
 const EDGE_MARGIN_PX = 8;
 
+let savedScrollStepDeg: 1 | 5 = 5;
+
 function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
 }
@@ -44,6 +46,12 @@ export const TabletopCompass: React.FC<TabletopCompassProps> = ({
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [plateRotationDeg, setPlateRotationDeg] = useState<number>(0);
+  const [scrollStepDeg, setScrollStepDeg] = useState<1 | 5>(() => savedScrollStepDeg);
+
+  const selectScrollStep = (next: 1 | 5) => {
+    savedScrollStepDeg = next;
+    setScrollStepDeg(next);
+  };
 
   const declinationDeg = getActiveDeclinationDeg(declinationEnabled);
 
@@ -153,7 +161,7 @@ export const TabletopCompass: React.FC<TabletopCompassProps> = ({
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    const step = e.deltaY < 0 ? 5 : -5;
+    const step = (e.deltaY < 0 ? 1 : -1) * scrollStepDeg;
     if (e.shiftKey) {
       setPlateRotationDeg((deg) => normalizeDegrees(deg + step));
     } else {
@@ -207,7 +215,9 @@ export const TabletopCompass: React.FC<TabletopCompassProps> = ({
           <button
             type="button"
             data-testid="tabletop-plate-left"
-            onClick={() => setPlateRotationDeg((d) => normalizeDegrees(d - 15))}
+            onClick={() =>
+              setPlateRotationDeg((d) => normalizeDegrees(d - (scrollStepDeg === 1 ? 1 : 15)))
+            }
             className="px-1.5 py-0.5 rounded bg-[#18221c] hover:bg-[#25362c] border border-white/12 cursor-pointer"
             title={t('fullMap.realistic.plateRotateHint')}
           >
@@ -224,7 +234,9 @@ export const TabletopCompass: React.FC<TabletopCompassProps> = ({
           <button
             type="button"
             data-testid="tabletop-plate-right"
-            onClick={() => setPlateRotationDeg((d) => normalizeDegrees(d + 15))}
+            onClick={() =>
+              setPlateRotationDeg((d) => normalizeDegrees(d + (scrollStepDeg === 1 ? 1 : 15)))
+            }
             className="px-1.5 py-0.5 rounded bg-[#18221c] hover:bg-[#25362c] border border-white/12 cursor-pointer"
             title={t('fullMap.realistic.plateRotateHint')}
           >
@@ -233,18 +245,18 @@ export const TabletopCompass: React.FC<TabletopCompassProps> = ({
           <button
             type="button"
             data-testid="tabletop-bezel-dec"
-            onClick={() => onBezelChange?.(normalizeDegrees(bezelBearingDeg - 5))}
-            className="px-1.5 py-0.5 rounded bg-[#231918] hover:bg-[#352422] border border-[#d94d3f]/40 cursor-pointer"
+            onClick={() => onBezelChange?.(normalizeDegrees(bezelBearingDeg - scrollStepDeg))}
+            className="px-1.5 py-0.5 rounded bg-[#231918] hover:bg-[#352422] border border-[#d94d3f]/40 cursor-pointer tabular-nums"
           >
-            -5°
+            -{scrollStepDeg}°
           </button>
           <button
             type="button"
             data-testid="tabletop-bezel-inc"
-            onClick={() => onBezelChange?.(normalizeDegrees(bezelBearingDeg + 5))}
-            className="px-1.5 py-0.5 rounded bg-[#231918] hover:bg-[#352422] border border-[#d94d3f]/40 cursor-pointer"
+            onClick={() => onBezelChange?.(normalizeDegrees(bezelBearingDeg + scrollStepDeg))}
+            className="px-1.5 py-0.5 rounded bg-[#231918] hover:bg-[#352422] border border-[#d94d3f]/40 cursor-pointer tabular-nums"
           >
-            +5°
+            +{scrollStepDeg}°
           </button>
           {hasPaperMap && (
             <button
@@ -257,11 +269,36 @@ export const TabletopCompass: React.FC<TabletopCompassProps> = ({
             </button>
           )}
         </div>
-        <div
-          data-testid="tabletop-wheel-hint"
-          className="text-[9.5px] text-[#98ac97] tracking-tight"
-        >
-          {t('fullMap.realistic.wheelHint')}
+        <div className="flex items-center justify-between gap-2 w-full">
+          <div
+            data-testid="tabletop-wheel-hint"
+            className="text-[9.5px] text-[#98ac97] tracking-tight"
+          >
+            {t('fullMap.realistic.wheelHint')}
+          </div>
+          <div
+            className="inline-flex items-center gap-1 shrink-0"
+            title={t('fullMap.realistic.scrollStepTitle')}
+          >
+            <span className="text-[9.5px] text-[#9eb29d]">{t('fullMap.realistic.scrollStepLabel')}</span>
+            <div className="inline-flex rounded bg-black/50 border border-white/12 p-0.5 gap-0.5">
+              {([5, 1] as const).map((stepOpt) => (
+                <button
+                  key={stepOpt}
+                  type="button"
+                  data-testid={`tabletop-step-${stepOpt}`}
+                  onClick={() => selectScrollStep(stepOpt)}
+                  className={`px-1.5 py-0.2 rounded text-[9.5px] tabular-nums cursor-pointer ${
+                    scrollStepDeg === stepOpt
+                      ? 'bg-[#2d4a34] text-[#eef5ec] border border-[#729e7a]/55'
+                      : 'text-[#8ea18d] hover:text-[#dce7da]'
+                  }`}
+                >
+                  {stepOpt}°
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -413,7 +413,8 @@ export function GameplayHud({
                     canAdjustHudBezel && onAdjustCompassBezel
                       ? (e) => {
                           e.stopPropagation();
-                          onAdjustCompassBezel(e.deltaY < 0 ? 5 : -5);
+                          const step = e.shiftKey ? 1 : 5;
+                          onAdjustCompassBezel(e.deltaY < 0 ? step : -step);
                         }
                       : undefined
                   }
