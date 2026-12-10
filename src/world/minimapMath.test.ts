@@ -1,6 +1,19 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOG_GRID_SIZE, FogOfWarMap } from './minimapMath';
+import {
+  BASE_MAP_RASTER_PX,
+  buildRoadPolylines,
+  computeFullMapViewport,
+  FOG_GRID_SIZE,
+  FogOfWarMap,
+  fullMapScreenToWorld,
+  fullMapWorldToScreen,
+  projectPointOnHeadingMinimap,
+} from './minimapMath';
+import { clampLabelPosition } from './minimapMath/fullMapLabels';
+import { buildMapVectorGeometry } from './minimapMath/mapVectors';
+import { drawMinimapView } from './minimapMath/minimapView';
+import { getActiveBlueprint, setActiveWorldSeed } from './terrainMath';
 
 describe('FogOfWarMap', () => {
   it('starts unexplored and reveals 100% of cells when revealAll() is called', () => {
@@ -37,5 +50,138 @@ describe('FogOfWarMap', () => {
     assert.equal(custom.gridSize, 80);
     assert.equal(custom.cells.length, 6400);
     assert.equal(custom.isExploredAt(0, 0), false);
+  });
+});
+
+describe('Map vectors, labels, resolution, and monochrome minimap', () => {
+  it('raises raster resolution and chains road segments into continuous polylines', () => {
+    assert.ok(BASE_MAP_RASTER_PX >= 960);
+
+    const bp = setActiveWorldSeed(2026);
+    const gravelSegs = bp.roadSegments.filter((s) => s.kind === 'gravel_road');
+    const polylines = buildRoadPolylines(bp.roadSegments);
+    const gravelPolys = polylines.filter((p) => p.kind === 'gravel_road');
+    assert.ok(gravelSegs.length > 20);
+    assert.ok(
+      gravelPolys.length <= 4,
+      `Expected continuous gravel road polylines, got ${gravelPolys.length} from ${gravelSegs.length} segments`
+    );
+
+    const vectors = buildMapVectorGeometry(bp, []);
+    assert.ok(vectors.boardwalks.length > 0);
+    assert.ok(vectors.wetMarkers.some((m) => m.variant === 'flooded'));
+    assert.ok(vectors.wetMarkers.some((m) => m.variant === 'bog'));
+  });
+
+  it('clamps edge labels strictly within map bounds without clipping', () => {
+    const bounds = { x0: 20, y0: 20, x1: 420, y1: 380 };
+    const placed: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
+
+    const leftEdge = clampLabelPosition(18, [120], 90, 16, bounds, placed);
+    assert.ok(leftEdge);
+    assert.ok(leftEdge.cx - 45 >= bounds.x0);
+
+    const rightEdge = clampLabelPosition(422, [120], 90, 16, bounds, placed);
+    assert.ok(rightEdge);
+    assert.ok(rightEdge.cx + 45 <= bounds.x1);
+
+    const topEdge = clampLabelPosition(200, [14], 80, 16, bounds, placed);
+    assert.ok(topEdge);
+    assert.ok(topEdge.bottomY - 16 >= bounds.y0);
+
+    const bottomEdge = clampLabelPosition(200, [390], 80, 16, bounds, placed);
+    assert.ok(bottomEdge);
+    assert.ok(bottomEdge.bottomY <= bounds.y1);
+  });
+
+  it('round-trips full-map viewport world/screen coordinates across zoom and pan', () => {
+    const vp = computeFullMapViewport(840, 620, 6.4, 310, -480);
+    const screen = fullMapWorldToScreen(vp, 512, -245);
+    const world = fullMapScreenToWorld(vp, screen.sx, screen.sy);
+    assert.ok(Math.abs(world.x - 512) < 1e-6);
+    assert.ok(Math.abs(world.z - -245) < 1e-6);
+  });
+
+  it('draws monochrome minimap and renders a rim arrow pointing toward the active pin', () => {
+    const fills: string[] = [];
+    const strokes: string[] = [];
+    const translates: Array<[number, number]> = [];
+    const rotates: number[] = [];
+
+    const mockGrad = { addColorStop: () => {} };
+    const mockCtx = {
+      save: () => {},
+      restore: () => {},
+      scale: () => {},
+      clearRect: () => {},
+      fillRect: () => {},
+      strokeRect: () => {},
+      beginPath: () => {},
+      closePath: () => {},
+      arc: () => {},
+      clip: () => {},
+      drawImage: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      fill: () => {
+        if (typeof mockCtx.fillStyle === 'string') fills.push(mockCtx.fillStyle);
+      },
+      stroke: () => {
+        if (typeof mockCtx.strokeStyle === 'string') strokes.push(mockCtx.strokeStyle);
+      },
+      fillText: () => {},
+      translate: (x: number, y: number) => translates.push([x, y]),
+      rotate: (a: number) => rotates.push(a),
+      createRadialGradient: () => mockGrad,
+      fillStyle: '#000000',
+      strokeStyle: '#000000',
+      lineWidth: 1,
+      lineJoin: 'miter',
+      font: '',
+      textAlign: 'left',
+      textBaseline: 'alphabetic',
+    } as unknown as CanvasRenderingContext2D;
+
+    const fakeMapSource = {} as HTMLCanvasElement;
+    const activePin = { id: 'p1', x: 500, z: 0, label: 'Camp' };
+    drawMinimapView(mockCtx, {
+      cssSize: 148,
+      dpr: 1,
+      playerX: 0,
+      playerZ: 0,
+      playerYaw: 0,
+      mode: 'both',
+      activePin,
+      pins: [activePin],
+      getMapSource: () => fakeMapSource,
+    });
+
+    const isGrayscaleHexOrRgba = (color: string): boolean => {
+      if (color.startsWith('#')) {
+        const hex = color.slice(1);
+        const r = parseInt(hex.slice(0, 2), 16);
+        const g = parseInt(hex.slice(2, 4), 16);
+        const b = parseInt(hex.slice(4, 6), 16);
+        return Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(r - b)) <= 8;
+      }
+      const m = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      if (!m) return true;
+      const r = Number(m[1]);
+      const g = Number(m[2]);
+      const b = Number(m[3]);
+      return Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(r - b)) <= 8;
+    };
+
+    for (const c of [...fills, ...strokes]) {
+      assert.equal(isGrayscaleHexOrRgba(c), true, `Expected monochrome minimap color, got ${c}`);
+    }
+
+    const projected = projectPointOnHeadingMinimap(500, 0, 0, 0, 0, 58, 210);
+    assert.ok(projected.x > 58);
+    assert.ok(
+      translates.some(([tx, ty]) => Math.abs(tx - (74 + 56.5)) < 1.5 && Math.abs(ty - 74) < 1.5),
+      'Expected rim arrow anchored on the right rim pointing East toward (500, 0)'
+    );
+    assert.ok(rotates.some((r) => Math.abs(r - Math.PI * 0.5) < 0.01));
   });
 });

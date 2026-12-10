@@ -12,6 +12,18 @@ import type { WeatherId } from '../world/weatherAndSky';
 
 export type WorldLoadingStage = 'starting' | 'textures' | 'audio' | 'map' | 'landscape' | 'rendering';
 
+export interface MapPin {
+  id: string;
+  x: number;
+  z: number;
+  label: string;
+}
+
+export interface MapPinsState {
+  pins: MapPin[];
+  activePinId: string | null;
+}
+
 export type GamePhase =
   | 'title'
   | 'packing'
@@ -147,6 +159,11 @@ export interface WorldActions {
   startSleep: (spot: SleepSpotInfo, hours: number) => void;
   wakeEarly: () => void;
   renderFullMap: (canvas: HTMLCanvasElement, zoom: number, panX: number, panZ: number) => void;
+  getMapPinsState: () => MapPinsState;
+  addMapPin: (x: number, z: number, label: string, selectForNav?: boolean) => MapPinsState;
+  renameMapPin: (id: string, label: string) => MapPinsState;
+  deleteMapPin: (id: string) => MapPinsState;
+  selectMapPin: (id: string | null) => MapPinsState;
   setDebugPanelOpen: (open: boolean) => void;
   getDebugSnapshot: () => DebugSnapshot;
   getDebugActions: () => DebugActions;

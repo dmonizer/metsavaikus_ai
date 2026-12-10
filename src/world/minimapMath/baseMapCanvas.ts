@@ -1,9 +1,10 @@
 import { WORLD_SIZE } from '../terrainMath';
 import { WorldBlueprint } from '../worldBlueprint';
 import { worldToBaseMapPixel } from './headingMath';
-import type { MinimapBoardwalkRect } from './types';
+import { drawMapVectors } from './mapVectorDraw';
+import type { MapVectorGeometry } from './mapVectors';
 
-export const BASE_MAP_PX = 1200;
+export const BASE_MAP_PX = 2048;
 
 const UNEXPLORED_MIST_PX = 160;
 
@@ -29,7 +30,7 @@ function fogNoise2D(x: number, y: number): number {
 export function createBaseMapCanvas(
   bp: WorldBlueprint,
   rasterCanvas: HTMLCanvasElement,
-  boardwalkZones: MinimapBoardwalkRect[]
+  vectors: MapVectorGeometry
 ): HTMLCanvasElement {
   const baseCanvas = document.createElement('canvas');
   baseCanvas.width = BASE_MAP_PX;
@@ -38,10 +39,10 @@ export function createBaseMapCanvas(
   bCtx.imageSmoothingEnabled = true;
   bCtx.drawImage(rasterCanvas, 0, 0, BASE_MAP_PX, BASE_MAP_PX);
 
-  bCtx.fillStyle = 'rgba(232, 218, 184, 0.22)';
+  bCtx.fillStyle = 'rgba(232, 218, 184, 0.2)';
   bCtx.fillRect(0, 0, BASE_MAP_PX, BASE_MAP_PX);
   bCtx.strokeStyle = 'rgba(240, 232, 206, 0.18)';
-  bCtx.lineWidth = 1.4;
+  bCtx.lineWidth = 2.0;
   for (let meters = 400; meters < WORLD_SIZE; meters += 400) {
     const pos = (meters / WORLD_SIZE) * BASE_MAP_PX;
     bCtx.beginPath();
@@ -54,149 +55,40 @@ export function createBaseMapCanvas(
     bCtx.stroke();
   }
 
-  bCtx.lineCap = 'round';
-  bCtx.lineJoin = 'round';
-  for (const stream of bp.streams) {
-    if (stream.points.length < 2) continue;
-    bCtx.strokeStyle = 'rgba(66, 152, 184, 0.88)';
-    bCtx.lineWidth = 1.9;
-    bCtx.beginPath();
-    for (let i = 0; i < stream.points.length; i++) {
-      const pt = worldToBaseMapPixel(stream.points[i].x, stream.points[i].z, BASE_MAP_PX);
-      if (i === 0) bCtx.moveTo(pt.px, pt.pz);
-      else bCtx.lineTo(pt.px, pt.pz);
-    }
-    bCtx.stroke();
-  }
-
-  bCtx.save();
-  bCtx.setLineDash([4.2, 3.6]);
-  bCtx.strokeStyle = '#8b6d47';
-  bCtx.lineWidth = 1.9;
-  for (const seg of bp.roadSegments) {
-    if (seg.kind !== 'single_track') continue;
-    const a = worldToBaseMapPixel(seg.ax, seg.az, BASE_MAP_PX);
-    const b = worldToBaseMapPixel(seg.bx, seg.bz, BASE_MAP_PX);
-    bCtx.beginPath();
-    bCtx.moveTo(a.px, a.pz);
-    bCtx.lineTo(b.px, b.pz);
-    bCtx.stroke();
-  }
-  bCtx.restore();
-
-  for (const seg of bp.roadSegments) {
-    if (seg.kind !== 'forest_track') continue;
-    const a = worldToBaseMapPixel(seg.ax, seg.az, BASE_MAP_PX);
-    const b = worldToBaseMapPixel(seg.bx, seg.bz, BASE_MAP_PX);
-    bCtx.strokeStyle = 'rgba(44, 34, 22, 0.34)';
-    bCtx.lineWidth = 4.6;
-    bCtx.beginPath();
-    bCtx.moveTo(a.px, a.pz);
-    bCtx.lineTo(b.px, b.pz);
-    bCtx.stroke();
-    bCtx.strokeStyle = '#bfa274';
-    bCtx.lineWidth = 3.0;
-    bCtx.beginPath();
-    bCtx.moveTo(a.px, a.pz);
-    bCtx.lineTo(b.px, b.pz);
-    bCtx.stroke();
-  }
-
-  for (const seg of bp.roadSegments) {
-    if (seg.kind !== 'gravel_road') continue;
-    const a = worldToBaseMapPixel(seg.ax, seg.az, BASE_MAP_PX);
-    const b = worldToBaseMapPixel(seg.bx, seg.bz, BASE_MAP_PX);
-    bCtx.strokeStyle = 'rgba(34, 28, 20, 0.48)';
-    bCtx.lineWidth = 8.8;
-    bCtx.beginPath();
-    bCtx.moveTo(a.px, a.pz);
-    bCtx.lineTo(b.px, b.pz);
-    bCtx.stroke();
-    bCtx.strokeStyle = '#e2c892';
-    bCtx.lineWidth = 6.4;
-    bCtx.beginPath();
-    bCtx.moveTo(a.px, a.pz);
-    bCtx.lineTo(b.px, b.pz);
-    bCtx.stroke();
-  }
-
-  bCtx.fillStyle = '#e5bd7c';
-  for (const bw of boardwalkZones) {
-    const minP = worldToBaseMapPixel(bw.minX, bw.minZ, BASE_MAP_PX);
-    const maxP = worldToBaseMapPixel(bw.maxX, bw.maxZ, BASE_MAP_PX);
-    bCtx.fillRect(
-      minP.px,
-      minP.pz,
-      Math.max(2.6, maxP.px - minP.px),
-      Math.max(2.6, maxP.pz - minP.pz)
-    );
-  }
-
-  for (const v of bp.villages) {
-    for (const bld of v.buildings) {
-      const hx = v.x + bld.offsetX;
-      const hz = v.z + bld.offsetZ;
-      const bpPos = worldToBaseMapPixel(hx, hz, BASE_MAP_PX);
-      const clearR = (bld.clearingRadius / WORLD_SIZE) * BASE_MAP_PX;
-      bCtx.fillStyle = 'rgba(182, 192, 130, 0.34)';
-      bCtx.beginPath();
-      bCtx.arc(bpPos.px, bpPos.pz, clearR, 0, Math.PI * 2);
-      bCtx.fill();
-
-      const wPx = Math.max(5.0, (bld.w / WORLD_SIZE) * BASE_MAP_PX);
-      const dPx = Math.max(4.0, (bld.d / WORLD_SIZE) * BASE_MAP_PX);
-      bCtx.save();
-      bCtx.translate(bpPos.px, bpPos.pz);
-      bCtx.rotate(-bld.rotY);
-      bCtx.fillStyle =
-        bld.decayState === 'ruins'
-          ? '#979488'
-          : bld.abandoned
-            ? '#bcb6a6'
-            : '#f0ca8a';
-      bCtx.strokeStyle = 'rgba(24, 22, 16, 0.88)';
-      bCtx.lineWidth = 1.2;
-      bCtx.fillRect(-wPx * 0.5, -dPx * 0.5, wPx, dPx);
-      bCtx.strokeRect(-wPx * 0.5, -dPx * 0.5, wPx, dPx);
-      bCtx.restore();
-    }
-  }
-
-  for (const isl of bp.swampIslands) {
-    if (!isl.hut) continue;
-    const hp = worldToBaseMapPixel(isl.x, isl.z, BASE_MAP_PX);
-    const wPx = Math.max(4.6, (isl.hut.w / WORLD_SIZE) * BASE_MAP_PX);
-    const dPx = Math.max(3.8, (isl.hut.d / WORLD_SIZE) * BASE_MAP_PX);
-    bCtx.save();
-    bCtx.translate(hp.px, hp.pz);
-    bCtx.rotate(-isl.hut.rotY);
-    bCtx.fillStyle = isl.hut.decayState === 'ruins' ? '#a5a092' : '#ddb078';
-    bCtx.strokeStyle = 'rgba(24, 22, 16, 0.8)';
-    bCtx.lineWidth = 1;
-    bCtx.fillRect(-wPx * 0.5, -dPx * 0.5, wPx, dPx);
-    bCtx.strokeRect(-wPx * 0.5, -dPx * 0.5, wPx, dPx);
-    bCtx.restore();
-  }
-
-  for (const fh of bp.forestHuts) {
-    const fp = worldToBaseMapPixel(fh.x, fh.z, BASE_MAP_PX);
-    const wPx = Math.max(4.4, (fh.w / WORLD_SIZE) * BASE_MAP_PX);
-    const dPx = Math.max(3.6, (fh.d / WORLD_SIZE) * BASE_MAP_PX);
-    bCtx.save();
-    bCtx.translate(fp.px, fp.pz);
-    bCtx.rotate(-fh.rotY);
-    bCtx.fillStyle = fh.decayState === 'ruins' ? '#928d82' : '#baa88c';
-    bCtx.strokeStyle = 'rgba(20, 18, 14, 0.85)';
-    bCtx.lineWidth = 1.1;
-    bCtx.fillRect(-wPx * 0.5, -dPx * 0.5, wPx, dPx);
-    bCtx.strokeRect(-wPx * 0.5, -dPx * 0.5, wPx, dPx);
-    bCtx.restore();
-  }
+  const pxPerMeter = BASE_MAP_PX / WORLD_SIZE;
+  drawMapVectors(bCtx, {
+    bp,
+    vectors,
+    project: (wx, wz) => worldToBaseMapPixel(wx, wz, BASE_MAP_PX),
+    pxPerMeter,
+    lineScale: BASE_MAP_PX / 1200,
+    showWetMarkers: true,
+    wetSymbolScale: BASE_MAP_PX / 1450,
+  });
 
   bCtx.strokeStyle = 'rgba(235, 210, 165, 0.38)';
-  bCtx.lineWidth = 2.5;
+  bCtx.lineWidth = 3.5;
   bCtx.strokeRect(2, 2, BASE_MAP_PX - 4, BASE_MAP_PX - 4);
   return baseCanvas;
+}
+
+export function createMonochromeMapCanvas(source: HTMLCanvasElement): HTMLCanvasElement {
+  const monoCanvas = document.createElement('canvas');
+  monoCanvas.width = source.width;
+  monoCanvas.height = source.height;
+  const mCtx = monoCanvas.getContext('2d')!;
+  mCtx.drawImage(source, 0, 0);
+  const img = mCtx.getImageData(0, 0, monoCanvas.width, monoCanvas.height);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = Math.round(d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114);
+    const boosted = Math.max(0, Math.min(255, Math.round((lum - 128) * 1.12 + 128)));
+    d[i] = boosted;
+    d[i + 1] = boosted;
+    d[i + 2] = boosted;
+  }
+  mCtx.putImageData(img, 0, 0);
+  return monoCanvas;
 }
 
 export interface UnexploredMapCanvas {
@@ -232,7 +124,7 @@ export function createUnexploredMapCanvas(): UnexploredMapCanvas {
   uCtx.drawImage(mistCanvas, 0, 0, BASE_MAP_PX, BASE_MAP_PX);
 
   uCtx.strokeStyle = 'rgba(182, 204, 178, 0.08)';
-  uCtx.lineWidth = 1.1;
+  uCtx.lineWidth = 1.6;
   for (let meters = 400; meters < WORLD_SIZE; meters += 400) {
     const pos = (meters / WORLD_SIZE) * BASE_MAP_PX;
     uCtx.beginPath();
@@ -245,7 +137,7 @@ export function createUnexploredMapCanvas(): UnexploredMapCanvas {
     uCtx.stroke();
   }
   uCtx.strokeStyle = 'rgba(186, 202, 180, 0.16)';
-  uCtx.lineWidth = 2;
+  uCtx.lineWidth = 3;
   uCtx.strokeRect(2, 2, BASE_MAP_PX - 4, BASE_MAP_PX - 4);
   return {
     canvas: unexploredCanvas,

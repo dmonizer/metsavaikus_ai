@@ -7,6 +7,13 @@ export interface MinimapBoardwalkRect {
   maxZ: number;
 }
 
+export interface MapPin {
+  id: string;
+  x: number;
+  z: number;
+  label: string;
+}
+
 export interface FullMapCampfireMarker {
   x: number;
   z: number;
@@ -23,6 +30,8 @@ export interface FullMapDrawOptions {
   panZ: number;
   campfires?: FullMapCampfireMarker[];
   tents?: Array<{ x: number; z: number }>;
+  pins?: readonly MapPin[];
+  activePinId?: string | null;
   bogLabel?: string;
 }
 
@@ -32,7 +41,9 @@ export interface MinimapRenderer {
     playerX: number,
     playerZ: number,
     playerYaw: number,
-    mode?: MinimapMode
+    mode?: MinimapMode,
+    activePin?: MapPin | null,
+    pins?: readonly MapPin[]
   ) => void;
   drawFullMap: (targetCanvas: HTMLCanvasElement, opts: FullMapDrawOptions) => void;
   dispose: () => void;

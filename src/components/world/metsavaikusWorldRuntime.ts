@@ -50,10 +50,12 @@ import type { PlayerController } from '../runtime/playerController';
 import type { buildWorldInteractionHandlers, SleepSession } from '../runtime/worldActionsBuilder';
 import type {
   GamePhase,
+  MapPinsState,
   WorldActions,
   WorldCallbacks,
   WorldHudRefs,
 } from '../worldRuntimeContracts';
+import { emptyMapPinsState } from '../runtime/mapPinStore';
 import type { WorldInput } from './metsavaikusWorldInput';
 
 export const COLLAPSE_DURATION_SEC = 3.2;
@@ -120,6 +122,7 @@ export class WorldRuntime {
 
   inventory: InventoryState;
   survival: PlayerSurvivalState;
+  mapPinsState: MapPinsState = emptyMapPinsState();
 
   disposed = false;
   cleanedUp = false;

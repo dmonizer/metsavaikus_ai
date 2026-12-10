@@ -1,18 +1,16 @@
 import {
   clamp,
   getActiveBlueprint,
-  getNearestSwampIsland,
-  getSwampFactor,
-  getTerrainHeight,
   getThicketFactor,
   getWaterSurfaceAt,
+  sampleTerrainSurface,
   SWAMP_WATER_Y,
   WORLD_HALF,
   WORLD_SIZE,
 } from '../terrainMath';
 import { WorldBlueprint } from '../worldBlueprint';
 
-export const BASE_MAP_RASTER_PX = 520;
+export const BASE_MAP_RASTER_PX = 960;
 
 export function buildMinimapTerrainPixels(
   size: number,
@@ -21,33 +19,44 @@ export function buildMinimapTerrainPixels(
   const data = new Uint8ClampedArray(size * size * 4);
   const stepMeters = WORLD_SIZE / size;
 
-  const sampleRow = (row: Float64Array, py: number) => {
+  const sampleRow = (
+    heights: Float64Array,
+    swamps: Float64Array,
+    islands: Float64Array,
+    py: number
+  ) => {
     const z = -WORLD_HALF + (py + 0.5) * stepMeters;
-    for (let px = 0; px < row.length; px++) {
+    for (let px = 0; px < heights.length; px++) {
       const x = -WORLD_HALF + (px + 0.5) * stepMeters;
-      row[px] = getTerrainHeight(x, z, bp);
+      const surf = sampleTerrainSurface(x, z, bp);
+      heights[px] = surf.y;
+      swamps[px] = surf.swamp;
+      islands[px] = surf.islandMask;
     }
   };
 
-  let current = new Float64Array(size + 1);
-  let next = new Float64Array(size + 1);
-  sampleRow(current, 0);
+  let curH = new Float64Array(size + 1);
+  let curSwamp = new Float64Array(size + 1);
+  let curIsland = new Float64Array(size + 1);
+  let nextH = new Float64Array(size + 1);
+  let nextSwamp = new Float64Array(size + 1);
+  let nextIsland = new Float64Array(size + 1);
+  sampleRow(curH, curSwamp, curIsland, 0);
+
   for (let py = 0; py < size; py++) {
-    sampleRow(next, py + 1);
+    sampleRow(nextH, nextSwamp, nextIsland, py + 1);
     const wz = -WORLD_HALF + (py + 0.5) * stepMeters;
     for (let px = 0; px < size; px++) {
       const wx = -WORLD_HALF + (px + 0.5) * stepMeters;
-      const h = current[px];
-      const hRight = current[px + 1];
-      const hDown = next[px];
+      const h = curH[px];
+      const hRight = curH[px + 1];
+      const hDown = nextH[px];
 
       const slope = (h - hRight) * 0.42 + (h - hDown) * 0.42;
       const shade = clamp(1 + slope * 0.12, 0.7, 1.26);
 
-      const isl = getNearestSwampIsland(wx, wz, bp);
-      const onIsland = isl.island !== null && isl.islandMask > 0.38;
-      const swamp = onIsland ? 0 : getSwampFactor(wx, wz, bp);
-      const thicket = getThicketFactor(wx, wz, bp);
+      const onIsland = curIsland[px] > 0.38;
+      const swamp = onIsland ? 0 : curSwamp[px];
       const water = getWaterSurfaceAt(wx, wz, bp, h);
 
       let r = 56;
@@ -56,10 +65,17 @@ export function buildMinimapTerrainPixels(
 
       if (water.hasWater) {
         if (water.kind === 'lake') {
-          const depth = clamp(water.depth * 0.42, 0, 1);
-          r = 46 - depth * 16;
-          g = 112 - depth * 32;
-          b = 138 - depth * 24;
+          if (water.depth <= 0.45) {
+            const shallowT = clamp(water.depth / 0.45, 0, 1);
+            r = 62 - shallowT * 16;
+            g = 122 - shallowT * 10;
+            b = 116 + shallowT * 22;
+          } else {
+            const depth = clamp(water.depth * 0.42, 0, 1);
+            r = 46 - depth * 16;
+            g = 112 - depth * 32;
+            b = 138 - depth * 24;
+          }
         } else if (water.kind === 'stream') {
           r = 56;
           g = 124;
@@ -78,17 +94,20 @@ export function buildMinimapTerrainPixels(
         r = 70;
         g = 98;
         b = 49;
-      } else if (thicket > 0.56) {
-        const t = clamp((thicket - 0.56) / 0.44, 0, 1);
-        const elevLift = clamp((h - 4) * 0.45, 0, 14);
-        r = 52 - t * 22 + elevLift * 0.65;
-        g = 84 - t * 28 + elevLift * 0.7;
-        b = 42 - t * 14 + elevLift * 0.4;
       } else {
-        const elevBoost = clamp((h - 1.5) * 1.15, -6, 30);
-        r = 58 + elevBoost * 0.95;
-        g = 91 + elevBoost * 0.75;
-        b = 46 + elevBoost * 0.42;
+        const thicket = getThicketFactor(wx, wz, bp);
+        if (thicket > 0.56) {
+          const t = clamp((thicket - 0.56) / 0.44, 0, 1);
+          const elevLift = clamp((h - 4) * 0.45, 0, 14);
+          r = 52 - t * 22 + elevLift * 0.65;
+          g = 84 - t * 28 + elevLift * 0.7;
+          b = 42 - t * 14 + elevLift * 0.4;
+        } else {
+          const elevBoost = clamp((h - 1.5) * 1.15, -6, 30);
+          r = 58 + elevBoost * 0.95;
+          g = 91 + elevBoost * 0.75;
+          b = 46 + elevBoost * 0.42;
+        }
       }
 
       let contourMult = 1.0;
@@ -108,9 +127,15 @@ export function buildMinimapTerrainPixels(
       data[idx + 2] = clamp(Math.round(b * finalShade), 0, 255);
       data[idx + 3] = 255;
     }
-    const previous = current;
-    current = next;
-    next = previous;
+    const prevH = curH;
+    curH = nextH;
+    nextH = prevH;
+    const prevS = curSwamp;
+    curSwamp = nextSwamp;
+    nextSwamp = prevS;
+    const prevI = curIsland;
+    curIsland = nextIsland;
+    nextIsland = prevI;
   }
 
   return data;

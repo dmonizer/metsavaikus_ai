@@ -4,10 +4,12 @@ import { createBaseMapCanvas, createUnexploredMapCanvas } from './minimapMath/ba
 import { createFogMaskedMapCompositor } from './minimapMath/fogMaskCompositor';
 import { drawFullMapView } from './minimapMath/fullMapView';
 import type { FogOfWarMap } from './minimapMath/fogOfWar';
+import { buildMapVectorGeometry } from './minimapMath/mapVectors';
 import { drawMinimapView } from './minimapMath/minimapView';
 import { createBaseMapRasterCanvas } from './minimapMath/terrainPixels';
 import type {
   FullMapDrawOptions,
+  MapPin,
   MinimapBoardwalkRect,
   MinimapMode,
   MinimapRenderer,
@@ -26,9 +28,18 @@ export {
   projectPointOnHeadingMinimap,
   worldToBaseMapPixel,
 } from './minimapMath/headingMath';
+export {
+  FULL_MAP_MAX_ZOOM,
+  computeFullMapViewport,
+  fullMapScreenToWorld,
+  fullMapWorldToScreen,
+  type FullMapViewportTransform,
+} from './minimapMath/fullMapView';
+export { buildRoadPolylines } from './minimapMath/mapVectors';
 export type {
   FullMapCampfireMarker,
   FullMapDrawOptions,
+  MapPin,
   MinimapBoardwalkRect,
   MinimapMode,
   MinimapRenderer,
@@ -40,10 +51,12 @@ export function createMinimapRenderer(
   boardwalkZones: MinimapBoardwalkRect[] = [],
   fogOfWar?: FogOfWarMap
 ): MinimapRenderer {
+  const vectors = buildMapVectorGeometry(bp, boardwalkZones);
   const rasterCanvas = createBaseMapRasterCanvas(bp);
-  const baseCanvas = createBaseMapCanvas(bp, rasterCanvas, boardwalkZones);
+  const baseCanvas = createBaseMapCanvas(bp, rasterCanvas, vectors);
   const unexploredMap = createUnexploredMapCanvas();
   const fogComposite = createFogMaskedMapCompositor(baseCanvas, unexploredMap.canvas, fogOfWar);
+  const vectorLayerCanvas = document.createElement('canvas');
   const cssSize = 148;
   const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
 
@@ -53,7 +66,9 @@ export function createMinimapRenderer(
       playerX: number,
       playerZ: number,
       playerYaw: number,
-      mode: MinimapMode = 'both'
+      mode: MinimapMode = 'both',
+      activePin: MapPin | null = null,
+      pins?: readonly MapPin[]
     ): void {
       const targetPx = Math.round(cssSize * dpr);
       if (targetCanvas.width !== targetPx || targetCanvas.height !== targetPx) {
@@ -71,21 +86,29 @@ export function createMinimapRenderer(
         playerZ,
         playerYaw,
         mode,
-        getMapSource: () => fogComposite.getActiveMapCanvas(),
+        activePin,
+        pins,
+        getMapSource: () => fogComposite.getActiveMonochromeMapCanvas(),
       });
     },
 
     drawFullMap(targetCanvas: HTMLCanvasElement, opts: FullMapDrawOptions): void {
       drawFullMapView({
         targetCanvas,
+        vectorLayerCanvas,
         options: opts,
         bp,
+        vectors,
+        rasterCanvas,
+        unexploredCanvas: unexploredMap.canvas,
         fogOfWar,
-        getMapSource: () => fogComposite.getActiveMapCanvas(),
+        getFogMaskCanvas: () => fogComposite.getFogMaskCanvas(),
       });
     },
 
     dispose(): void {
+      vectorLayerCanvas.width = 0;
+      vectorLayerCanvas.height = 0;
       rasterCanvas.width = 0;
       rasterCanvas.height = 0;
       baseCanvas.width = 0;

@@ -73,6 +73,35 @@ export function GameplayOverlays({
     [actionsRef]
   );
 
+  const getMapPinsState = useCallback(
+    () => actionsRef.current?.getMapPinsState() ?? { pins: [], activePinId: null },
+    [actionsRef]
+  );
+
+  const handleAddMapPin = useCallback(
+    (x: number, z: number, label: string, selectForNav = true) =>
+      actionsRef.current?.addMapPin(x, z, label, selectForNav) ?? { pins: [], activePinId: null },
+    [actionsRef]
+  );
+
+  const handleRenameMapPin = useCallback(
+    (id: string, label: string) =>
+      actionsRef.current?.renameMapPin(id, label) ?? { pins: [], activePinId: null },
+    [actionsRef]
+  );
+
+  const handleDeleteMapPin = useCallback(
+    (id: string) =>
+      actionsRef.current?.deleteMapPin(id) ?? { pins: [], activePinId: null },
+    [actionsRef]
+  );
+
+  const handleSelectMapPin = useCallback(
+    (id: string | null) =>
+      actionsRef.current?.selectMapPin(id) ?? { pins: [], activePinId: null },
+    [actionsRef]
+  );
+
   const handleConfirmSleep = useCallback(
     (hours: number) => {
       if (!activeSleepSpot) return;
@@ -179,6 +208,11 @@ export function GameplayOverlays({
             fogVersion={snapshot.fogVersion}
             mapStickInput={mapStickInput}
             controllerConnected={controllerConnected}
+            getMapPinsState={getMapPinsState}
+            onAddMapPin={handleAddMapPin}
+            onRenameMapPin={handleRenameMapPin}
+            onDeleteMapPin={handleDeleteMapPin}
+            onSelectMapPin={handleSelectMapPin}
             onRenderMap={handleRenderFullMap}
             onClose={() => setFullMapOpen(false)}
           />

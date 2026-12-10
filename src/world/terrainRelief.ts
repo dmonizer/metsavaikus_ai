@@ -47,6 +47,24 @@ export function evaluateWaterRimDepth(
   return WATER_DEPTH_ENCODE_MIN + (rawDepth - WATER_DEPTH_ENCODE_MIN) * rimFade;
 }
 
+export function evaluateBoardwalkCurvePoint(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  tPos: number
+): { x: number; z: number } {
+  const dxTotal = bx - ax;
+  const dzTotal = bz - az;
+  const totalLen = Math.hypot(dxTotal, dzTotal);
+  if (totalLen < 1e-4) return { x: ax, z: az };
+  const sway = Math.sin(tPos * Math.PI * 1.4) * Math.min(2.8, totalLen * 0.04);
+  return {
+    x: ax + dxTotal * tPos - (dzTotal / totalLen) * sway,
+    z: az + dzTotal * tPos + (dxTotal / totalLen) * sway,
+  };
+}
+
 export interface BogLobeBlueprint {
   x: number;
   z: number;

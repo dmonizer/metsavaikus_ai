@@ -2,7 +2,14 @@ import { getNavigationMode, hasFlashlight } from '../../../game/itemCatalog';
 import type { QualityMode } from '../../../game/qualityGovernor';
 import { t } from '../../../i18n/i18n';
 import { saveSoundscapeSnapshotToStorage } from '../../../world/soundscapeAdapter';
-import type { WorldActions } from '../../worldRuntimeContracts';
+import type { MapPinsState, WorldActions } from '../../worldRuntimeContracts';
+import {
+  addMapPinToState,
+  deleteMapPinFromState,
+  renameMapPinInState,
+  saveMapPinsState,
+  selectActiveMapPinInState,
+} from '../mapPinStore';
 import type { WorldActionsBuilderDeps } from './worldActionsBuilderTypes';
 
 export function buildWorldStateActions(
@@ -33,9 +40,29 @@ export function buildWorldStateActions(
   | 'reloadSoundscapeConfigJson'
   | 'getSoundscapeConfigJson'
   | 'renderFullMap'
+  | 'getMapPinsState'
+  | 'addMapPin'
+  | 'renameMapPin'
+  | 'deleteMapPin'
+  | 'selectMapPin'
   | 'getDebugSnapshot'
   | 'getDebugActions'
 > {
+  const commitMapPins = (nextState: MapPinsState): MapPinsState => {
+    deps.setMapPinsState(nextState);
+    saveMapPinsState(deps.worldSeed, nextState);
+    deps.hudBridge.setMapPinsState(nextState);
+    deps.hudBridge.drawMinimapImmediate(
+      deps.getMinimap(),
+      deps.getInventory(),
+      deps.fogOfWar,
+      deps.player.pos.x,
+      deps.player.pos.z,
+      deps.player.yaw,
+      true
+    );
+    return nextState;
+  };
   return {
     cycleWeather: () => {
       const w = deps.weatherSky.cycleWeather();
@@ -172,6 +199,7 @@ export function buildWorldStateActions(
         ? propsCtx.getCampfires().map((c) => ({ x: c.x, z: c.z, lit: c.lit }))
         : [];
       const tents = propsCtx ? propsCtx.getTents().map((tt) => ({ x: tt.x, z: tt.z })) : [];
+      const pinsState = deps.getMapPinsState();
       minimap.drawFullMap(canvas, {
         playerX: player.pos.x,
         playerZ: player.pos.z,
@@ -182,9 +210,20 @@ export function buildWorldStateActions(
         panZ,
         campfires,
         tents,
+        pins: pinsState.pins,
+        activePinId: pinsState.activePinId,
         bogLabel: t('fullMap.bogLabel'),
       });
     },
+    getMapPinsState: () => deps.getMapPinsState(),
+    addMapPin: (x: number, z: number, label: string, selectForNav = true) =>
+      commitMapPins(addMapPinToState(deps.getMapPinsState(), x, z, label, selectForNav)),
+    renameMapPin: (id: string, label: string) =>
+      commitMapPins(renameMapPinInState(deps.getMapPinsState(), id, label)),
+    deleteMapPin: (id: string) =>
+      commitMapPins(deleteMapPinFromState(deps.getMapPinsState(), id)),
+    selectMapPin: (id: string | null) =>
+      commitMapPins(selectActiveMapPinInState(deps.getMapPinsState(), id)),
     getDebugSnapshot: () => deps.debugCtrl.buildDebugSnapshot(),
     getDebugActions: () => deps.debugCtrl.actions,
   };

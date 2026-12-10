@@ -335,9 +335,9 @@ export function GameplayHud({
                     ? t('hud.navAria.map')
                     : t('hud.navAria.both')
               }
-              className={`hold-feedback relative w-[148px] h-[148px] rounded-full bg-[#0c120e]/85 border shadow-[0_6px_22px_rgba(0,0,0,0.55)] flex items-center justify-center transition-colors ${
+              className={`hold-feedback relative w-[148px] h-[148px] rounded-full bg-[#0e100f]/88 border shadow-[0_6px_22px_rgba(0,0,0,0.55)] flex items-center justify-center transition-colors ${
                 navMode === 'map' || navMode === 'both'
-                  ? 'pointer-events-auto cursor-pointer border-white/18 hover:border-[#a7cda9]/65'
+                  ? 'pointer-events-auto cursor-pointer border-white/20 hover:border-white/50'
                   : 'border-white/15'
               }`}
             >

@@ -3,6 +3,7 @@ import { createWaterSimulationDebugOverlay } from '../../world/waterSimulationDe
 import { StreamBaseFlowField } from '../../world/waterFlow';
 import { DebugController, type MetsavaikusDebugApi } from '../runtime/debugController';
 import { InteractionController } from '../runtime/interactionController';
+import { loadMapPinsState } from '../runtime/mapPinStore';
 import { PlayerController } from '../runtime/playerController';
 import { buildWorldActions } from '../runtime/worldActionsBuilder';
 import {
@@ -178,6 +179,9 @@ export function attachWorldControllers(runtime: WorldRuntime): void {
   (window as unknown as { __metsavaikusDebug?: MetsavaikusDebugApi }).__metsavaikusDebug =
     runtime.instanceDebugApi;
 
+  runtime.mapPinsState = loadMapPinsState(runtime.worldSeed);
+  runtime.hudBridge.setMapPinsState(runtime.mapPinsState);
+
   runtime.instanceActions = buildWorldActions({
     worldSeed: runtime.worldSeed,
     renderer: runtime.renderer,
@@ -203,6 +207,10 @@ export function attachWorldControllers(runtime: WorldRuntime): void {
     getSurvival: () => runtime.survival,
     setSurvival: (s) => {
       runtime.survival = s;
+    },
+    getMapPinsState: () => runtime.mapPinsState,
+    setMapPinsState: (next) => {
+      runtime.mapPinsState = next;
     },
     getElapsed: () => runtime.elapsed,
     getSimClockMs: () => runtime.simClockMs,

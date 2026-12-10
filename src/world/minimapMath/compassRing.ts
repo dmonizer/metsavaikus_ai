@@ -15,8 +15,8 @@ export function drawCompassRing(
       const cosA = Math.cos(screenAngle);
       const sinA = Math.sin(screenAngle);
       ctx.strokeStyle = isIntercardinal
-        ? 'rgba(222, 232, 210, 0.6)'
-        : 'rgba(176, 194, 172, 0.34)';
+        ? 'rgba(228, 232, 229, 0.58)'
+        : 'rgba(182, 188, 184, 0.34)';
       ctx.lineWidth = isIntercardinal ? 1.2 : 0.9;
       ctx.beginPath();
       ctx.moveTo(cx + cosA * tickInner, cy + sinA * tickInner);
@@ -40,20 +40,20 @@ export function drawCompassRing(
     const ly = cy + Math.sin(screenAngle) * labelRadius;
 
     if (c.isNorth) {
-      ctx.fillStyle = '#c44937';
+      ctx.fillStyle = '#e8ece9';
       ctx.beginPath();
       ctx.arc(lx, ly, 6.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = '#fff5ee';
+      ctx.fillStyle = '#0e100f';
     } else {
       ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = '#d3e0cf';
+      ctx.fillStyle = '#cfd5d1';
     }
     ctx.fillText(c.label, lx, ly + 0.4);
   }
 
-  ctx.fillStyle = '#f3d89b';
+  ctx.fillStyle = '#f2f4f2';
   ctx.beginPath();
   ctx.moveTo(cx, cy - innerR + 5.5);
   ctx.lineTo(cx - 3.2, cy - innerR + 0.5);

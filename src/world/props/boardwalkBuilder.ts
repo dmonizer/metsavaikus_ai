@@ -4,6 +4,7 @@ import { t } from '../../i18n/i18n';
 import { applyHorizonDistanceClip } from '../horizonClip';
 import { freezeStaticObject } from '../staticTransforms';
 import { SWAMP_WATER_Y, getActiveBlueprint, getTerrainHeight } from '../terrainMath';
+import { evaluateBoardwalkCurvePoint } from '../terrainRelief';
 import { makeBoxPart } from './propMaterials';
 import { PropBuildContext } from './propTypes';
 
@@ -120,14 +121,14 @@ export function buildSignpostAndBoardwalk(
 
     for (let i = 0; i < steps; i++) {
       const tPos = (i + 0.5) / steps;
-      const sway = Math.sin(tPos * Math.PI * 1.4) * Math.min(2.8, totalLen * 0.04);
-      const px = ax + dxTotal * tPos - (dzTotal / totalLen) * sway;
-      const pz = az + dzTotal * tPos + (dxTotal / totalLen) * sway;
+      const pt = evaluateBoardwalkCurvePoint(ax, az, bx, bz, tPos);
+      const px = pt.x;
+      const pz = pt.z;
 
       const tNext = Math.min(1, (i + 1.5) / steps);
-      const swayNext = Math.sin(tNext * Math.PI * 1.4) * Math.min(2.8, totalLen * 0.04);
-      const nx = ax + dxTotal * tNext - (dzTotal / totalLen) * swayNext;
-      const nz = az + dzTotal * tNext + (dxTotal / totalLen) * swayNext;
+      const nextPt = evaluateBoardwalkCurvePoint(ax, az, bx, bz, tNext);
+      const nx = nextPt.x;
+      const nz = nextPt.z;
 
       const angle = Math.atan2(nx - px, nz - pz);
       const groundY = getTerrainHeight(px, pz);

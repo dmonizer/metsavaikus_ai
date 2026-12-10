@@ -71,6 +71,11 @@ export function buildWorldActions(deps: WorldActionsBuilderDeps): WorldActions {
     startSleep: session.startSleep,
     wakeEarly: session.wakeEarly,
     renderFullMap: worldState.renderFullMap,
+    getMapPinsState: worldState.getMapPinsState,
+    addMapPin: worldState.addMapPin,
+    renameMapPin: worldState.renameMapPin,
+    deleteMapPin: worldState.deleteMapPin,
+    selectMapPin: worldState.selectMapPin,
     getDebugSnapshot: worldState.getDebugSnapshot,
     getDebugActions: worldState.getDebugActions,
   };

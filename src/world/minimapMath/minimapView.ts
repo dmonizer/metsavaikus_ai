@@ -1,8 +1,8 @@
-import { WORLD_SIZE } from '../terrainMath';
+import { WORLD_HALF, WORLD_SIZE } from '../terrainMath';
 import { BASE_MAP_PX } from './baseMapCanvas';
 import { drawCompassRing } from './compassRing';
-import { worldToBaseMapPixel } from './headingMath';
-import type { MinimapMode } from './types';
+import { projectPointOnHeadingMinimap, worldToBaseMapPixel } from './headingMath';
+import type { MapPin, MinimapMode } from './types';
 
 export interface MinimapViewInput {
   cssSize: number;
@@ -11,11 +11,64 @@ export interface MinimapViewInput {
   playerZ: number;
   playerYaw: number;
   mode: MinimapMode;
+  activePin?: MapPin | null;
+  pins?: readonly MapPin[];
   getMapSource(): HTMLCanvasElement;
 }
 
+function drawMinimapPinMarker(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  active: boolean
+): void {
+  ctx.save();
+  ctx.fillStyle = active ? '#ffffff' : '#c6cbc7';
+  ctx.strokeStyle = '#0c0e0d';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(x, y, active ? 3.8 : 2.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  if (active) {
+    ctx.fillStyle = '#111412';
+    ctx.beginPath();
+    ctx.arc(x, y, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawRimNavigationArrow(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rimRadius: number,
+  screenAngle: number
+): void {
+  const anchorR = rimRadius - 1.5;
+  const ax = cx + Math.cos(screenAngle) * anchorR;
+  const ay = cy + Math.sin(screenAngle) * anchorR;
+  ctx.save();
+  ctx.translate(ax, ay);
+  ctx.rotate(screenAngle + Math.PI * 0.5);
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#090b0a';
+  ctx.lineWidth = 1.6;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, -3.4);
+  ctx.lineTo(4.2, 4.4);
+  ctx.lineTo(0, 2.0);
+  ctx.lineTo(-4.2, 4.4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapViewInput): void {
-  const { cssSize, dpr, playerX, playerZ, playerYaw, mode, getMapSource } = view;
+  const { cssSize, dpr, playerX, playerZ, playerYaw, mode, activePin, pins, getMapSource } = view;
   ctx.save();
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, cssSize, cssSize);
@@ -31,20 +84,20 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
 
   if (mode === 'compass') {
     const dialR = outerR - 14;
-    ctx.fillStyle = '#0d1410';
+    ctx.fillStyle = '#0e100f';
     ctx.beginPath();
     ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
     ctx.fill();
 
     const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, dialR);
-    grad.addColorStop(0, '#18241c');
-    grad.addColorStop(1, '#0b110d');
+    grad.addColorStop(0, '#1e2220');
+    grad.addColorStop(1, '#0c0e0d');
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(cx, cy, dialR, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(186, 206, 180, 0.14)';
+    ctx.strokeStyle = 'rgba(210, 216, 212, 0.16)';
     ctx.lineWidth = 0.8;
     ctx.beginPath();
     ctx.arc(cx, cy, dialR * 0.55, 0, Math.PI * 2);
@@ -62,7 +115,7 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
     ctx.translate(cx, cy);
     ctx.rotate(northAngle + Math.PI * 0.5);
 
-    ctx.fillStyle = '#c84b38';
+    ctx.fillStyle = '#f2f5f3';
     ctx.beginPath();
     ctx.moveTo(0, -needleLen);
     ctx.lineTo(5.2, 0);
@@ -70,7 +123,7 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = '#cfd9cd';
+    ctx.fillStyle = '#7b827d';
     ctx.beginPath();
     ctx.moveTo(0, needleLen * 0.82);
     ctx.lineTo(4.6, 0);
@@ -78,13 +131,13 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = '#e5c685';
+    ctx.fillStyle = '#d4dad6';
     ctx.beginPath();
     ctx.arc(0, 0, 3.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    ctx.strokeStyle = 'rgba(210, 224, 200, 0.3)';
+    ctx.strokeStyle = 'rgba(216, 222, 218, 0.32)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(cx, cy, dialR, 0, Math.PI * 2);
@@ -106,27 +159,35 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
 
     ctx.drawImage(mapSource, cx - mapR, cy - mapR, mapR * 2, mapR * 2);
 
+    if (pins && pins.length > 0) {
+      for (const pin of pins) {
+        const px = cx + (pin.x / WORLD_HALF) * mapR;
+        const py = cy + (pin.z / WORLD_HALF) * mapR;
+        drawMinimapPinMarker(ctx, px, py, pin.id === activePin?.id);
+      }
+    }
+
     const vig = ctx.createRadialGradient(cx, cy, mapR * 0.65, cx, cy, mapR);
-    vig.addColorStop(0, 'rgba(12, 16, 12, 0)');
-    vig.addColorStop(1, 'rgba(10, 14, 10, 0.5)');
+    vig.addColorStop(0, 'rgba(12, 14, 13, 0)');
+    vig.addColorStop(1, 'rgba(10, 12, 11, 0.5)');
     ctx.fillStyle = vig;
     ctx.beginPath();
     ctx.arc(cx, cy, mapR, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(16, 22, 17, 0.78)';
+    ctx.fillStyle = 'rgba(16, 18, 17, 0.84)';
     ctx.beginPath();
     ctx.arc(cx, cy - mapR + 12, 7.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = '#e9dec2';
+    ctx.fillStyle = '#eceeed';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('N', cx, cy - mapR + 12.4);
 
     ctx.restore();
 
-    ctx.strokeStyle = 'rgba(222, 208, 176, 0.42)';
+    ctx.strokeStyle = 'rgba(214, 218, 215, 0.42)';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.arc(cx, cy, mapR, 0, Math.PI * 2);
@@ -148,7 +209,7 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
   ctx.arc(cx, cy, mapR, 0, Math.PI * 2);
   ctx.clip();
 
-  ctx.fillStyle = '#0e1611';
+  ctx.fillStyle = '#101211';
   ctx.fillRect(cx - mapR, cy - mapR, mapR * 2, mapR * 2);
 
   ctx.save();
@@ -159,8 +220,8 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
   ctx.restore();
 
   const coneGrad = ctx.createRadialGradient(cx, cy, 3, cx, cy, mapR * 0.56);
-  coneGrad.addColorStop(0, 'rgba(248, 228, 168, 0.24)');
-  coneGrad.addColorStop(1, 'rgba(248, 228, 168, 0)');
+  coneGrad.addColorStop(0, 'rgba(238, 242, 239, 0.2)');
+  coneGrad.addColorStop(1, 'rgba(238, 242, 239, 0)');
   ctx.fillStyle = coneGrad;
   ctx.beginPath();
   ctx.moveTo(cx, cy);
@@ -168,9 +229,28 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
   ctx.closePath();
   ctx.fill();
 
+  if (pins && pins.length > 0) {
+    for (const pin of pins) {
+      const projected = projectPointOnHeadingMinimap(
+        pin.x,
+        pin.z,
+        playerX,
+        playerZ,
+        playerYaw,
+        mapR,
+        viewRadiusMeters
+      );
+      const rx = projected.x - mapR;
+      const ry = projected.y - mapR;
+      if (Math.hypot(rx, ry) < mapR - 5) {
+        drawMinimapPinMarker(ctx, cx + rx, cy + ry, pin.id === activePin?.id);
+      }
+    }
+  }
+
   const vig = ctx.createRadialGradient(cx, cy, mapR * 0.62, cx, cy, mapR);
-  vig.addColorStop(0, 'rgba(8, 12, 9, 0)');
-  vig.addColorStop(1, 'rgba(8, 12, 9, 0.52)');
+  vig.addColorStop(0, 'rgba(10, 11, 10, 0)');
+  vig.addColorStop(1, 'rgba(10, 11, 10, 0.52)');
   ctx.fillStyle = vig;
   ctx.beginPath();
   ctx.arc(cx, cy, mapR, 0, Math.PI * 2);
@@ -178,8 +258,8 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
 
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.fillStyle = '#fff5d6';
-  ctx.strokeStyle = '#111612';
+  ctx.fillStyle = '#f2f4f2';
+  ctx.strokeStyle = '#111312';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.moveTo(0, -7.2);
@@ -193,13 +273,30 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
 
   ctx.restore();
 
-  ctx.strokeStyle = 'rgba(210, 224, 200, 0.34)';
+  ctx.strokeStyle = 'rgba(216, 222, 218, 0.36)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.arc(cx, cy, mapR, 0, Math.PI * 2);
   ctx.stroke();
 
   drawCompassRing(ctx, cx, cy, mapR, playerYaw);
+
+  if (activePin) {
+    const projected = projectPointOnHeadingMinimap(
+      activePin.x,
+      activePin.z,
+      playerX,
+      playerZ,
+      playerYaw,
+      mapR,
+      viewRadiusMeters
+    );
+    const rx = projected.x - mapR;
+    const ry = projected.y - mapR;
+    if (rx * rx + ry * ry > 4) {
+      drawRimNavigationArrow(ctx, cx, cy, mapR, Math.atan2(ry, rx));
+    }
+  }
 
   ctx.restore();
 }

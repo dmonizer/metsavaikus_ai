@@ -8,7 +8,7 @@ import type { FogOfWarMap, MinimapRenderer } from '../../../world/minimapMath';
 import type { SoundEngine } from '../../../world/soundEngine';
 import type { SimulatorSoundscape } from '../../../world/soundscapeAdapter';
 import type { WeatherAndSkySystem, WeatherId } from '../../../world/weatherAndSky';
-import type { WorldCallbacks } from '../../worldRuntimeContracts';
+import type { MapPinsState, WorldCallbacks } from '../../worldRuntimeContracts';
 import type { DebugController } from '../debugController';
 import type { QualityAndDrsController } from '../gpuAndQuality';
 import type { HudBridge } from '../hudBridge';
@@ -45,6 +45,8 @@ export interface WorldActionsBuilderDeps {
   setInventory: (inv: InventoryState) => void;
   getSurvival: () => PlayerSurvivalState;
   setSurvival: (s: PlayerSurvivalState) => void;
+  getMapPinsState: () => MapPinsState;
+  setMapPinsState: (state: MapPinsState) => void;
   getElapsed: () => number;
   getSimClockMs: () => number;
   getUiModalOpen: () => boolean;
