@@ -2,7 +2,7 @@ import { WORLD_HALF, WORLD_SIZE } from '../terrainMath';
 import { BASE_MAP_PX } from './baseMapCanvas';
 import { drawCompassRing } from './compassRing';
 import { projectPointOnHeadingMinimap, worldToBaseMapPixel } from './headingMath';
-import type { MapPin, MinimapMode } from './types';
+import type { MapPin, MinimapMode, NavigationUiStyle } from './types';
 
 export interface MinimapViewInput {
   cssSize: number;
@@ -11,6 +11,7 @@ export interface MinimapViewInput {
   playerZ: number;
   playerYaw: number;
   mode: MinimapMode;
+  uiStyle?: NavigationUiStyle;
   activePin?: MapPin | null;
   pins?: readonly MapPin[];
   getMapSource(): HTMLCanvasElement;
@@ -67,8 +68,168 @@ function drawRimNavigationArrow(
   ctx.restore();
 }
 
+function drawRealisticCompassDial(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  playerYaw: number,
+  hasMap: boolean
+): void {
+  const dialR = outerR - 14;
+  ctx.fillStyle = '#0e110f';
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(208, 218, 210, 0.24)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerR - 1.5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, dialR);
+  grad.addColorStop(0, '#1e2420');
+  grad.addColorStop(1, '#0b0e0c');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, dialR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(210, 218, 212, 0.14)';
+  ctx.lineWidth = 0.85;
+  for (let i = -2; i <= 2; i++) {
+    const offset = i * (dialR * 0.24);
+    const halfSpan = Math.sqrt(Math.max(0, dialR * dialR * 0.72 - offset * offset));
+    ctx.beginPath();
+    ctx.moveTo(cx + offset, cy - halfSpan);
+    ctx.lineTo(cx + offset, cy + halfSpan);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = 'rgba(225, 114, 96, 0.55)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - dialR + 3);
+  ctx.lineTo(cx, cy - dialR * 0.42);
+  ctx.stroke();
+
+  const northAngle = -Math.PI * 0.5 + playerYaw;
+  const needleLen = dialR * 0.74;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(northAngle + Math.PI * 0.5);
+
+  ctx.fillStyle = '#d94d3f';
+  ctx.beginPath();
+  ctx.moveTo(0, -needleLen);
+  ctx.lineTo(5.6, 0);
+  ctx.lineTo(-5.6, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#d4dbd6';
+  ctx.beginPath();
+  ctx.moveTo(0, needleLen * 0.82);
+  ctx.lineTo(4.8, 0);
+  ctx.lineTo(-4.8, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#1b201d';
+  ctx.strokeStyle = '#d4dad6';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, 3.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.strokeStyle = 'rgba(216, 222, 218, 0.34)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(cx, cy, dialR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  drawCompassRing(ctx, cx, cy, dialR, playerYaw);
+
+  if (hasMap) {
+    ctx.fillStyle = 'rgba(18, 24, 20, 0.92)';
+    ctx.strokeStyle = 'rgba(205, 218, 206, 0.42)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(cx - 12, cy + dialR * 0.32, 24, 15, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = '700 8px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = '#dce6dd';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('M', cx, cy + dialR * 0.32 + 7.8);
+  }
+}
+
+function drawRealisticPaperMapDial(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number
+): void {
+  const mapR = outerR - 3;
+  ctx.fillStyle = '#121714';
+  ctx.beginPath();
+  ctx.arc(cx, cy, mapR, 0, Math.PI * 2);
+  ctx.fill();
+
+  const w = mapR * 0.86;
+  const h = mapR * 0.98;
+  ctx.fillStyle = '#242b24';
+  ctx.strokeStyle = 'rgba(214, 222, 215, 0.5)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(cx - w * 0.5, cy - h * 0.5, w, h, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(208, 218, 208, 0.2)';
+  ctx.lineWidth = 0.9;
+  for (let i = -1; i <= 1; i++) {
+    const gx = cx + i * (w * 0.25);
+    const gy = cy + i * (h * 0.22);
+    ctx.beginPath();
+    ctx.moveTo(gx, cy - h * 0.44);
+    ctx.lineTo(gx, cy + h * 0.44);
+    ctx.moveTo(cx - w * 0.42, gy);
+    ctx.lineTo(cx + w * 0.42, gy);
+    ctx.stroke();
+  }
+
+  ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = '#e5ece6';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('[M]', cx, cy);
+
+  ctx.strokeStyle = 'rgba(214, 218, 215, 0.36)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, mapR, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
 export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapViewInput): void {
-  const { cssSize, dpr, playerX, playerZ, playerYaw, mode, activePin, pins, getMapSource } = view;
+  const {
+    cssSize,
+    dpr,
+    playerX,
+    playerZ,
+    playerYaw,
+    mode,
+    uiStyle = 'arcade',
+    activePin,
+    pins,
+    getMapSource,
+  } = view;
   ctx.save();
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, cssSize, cssSize);
@@ -81,6 +242,16 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
   const cx = cssSize * 0.5;
   const cy = cssSize * 0.5;
   const outerR = cssSize * 0.5 - 2;
+
+  if (uiStyle === 'realistic') {
+    if (mode === 'map') {
+      drawRealisticPaperMapDial(ctx, cx, cy, outerR);
+    } else {
+      drawRealisticCompassDial(ctx, cx, cy, outerR, playerYaw, mode === 'both');
+    }
+    ctx.restore();
+    return;
+  }
 
   if (mode === 'compass') {
     const dialR = outerR - 14;

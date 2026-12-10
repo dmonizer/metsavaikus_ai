@@ -8,7 +8,13 @@ import {
 } from '../../game/itemCatalog';
 import { formatGameHour, PlayerSurvivalState } from '../../game/survivalEngine';
 import { getLocalizedBiomeLabel, getWeatherLabel, t } from '../../i18n/i18n';
-import { FogOfWarMap, formatCompassLabel, MinimapRenderer } from '../../world/minimapMath';
+import {
+  DEFAULT_NAVIGATION_UI_STYLE,
+  FogOfWarMap,
+  formatCompassLabel,
+  MinimapRenderer,
+  type NavigationUiStyle,
+} from '../../world/minimapMath';
 import { getBiomeInfo } from '../../world/terrainMath';
 import { WeatherId } from '../../world/weatherAndSky';
 import type { MapPinsState, WorldHudRefs, WorldSurvivalSnapshot } from '../worldRuntimeContracts';
@@ -44,15 +50,25 @@ export class HudBridge {
 
   lastMinimapCanvas: HTMLCanvasElement | null = null;
   lastMinimapMode: NavigationMode = 'none';
+  lastMinimapUiStyle: NavigationUiStyle = DEFAULT_NAVIGATION_UI_STYLE;
   lastMinimapYaw = 999;
   lastMinimapX = 999999;
   lastMinimapZ = 999999;
   lastMinimapFogVersion = -1;
   lastMinimapPinsKey = '';
   private currentMapPinsState: MapPinsState = emptyMapPinsState();
+  private currentNavUiStyle: NavigationUiStyle = DEFAULT_NAVIGATION_UI_STYLE;
 
   setMapPinsState(state: MapPinsState): void {
     this.currentMapPinsState = state;
+  }
+
+  setNavigationUiStyle(style: NavigationUiStyle): void {
+    this.currentNavUiStyle = style;
+  }
+
+  getNavigationUiStyle(): NavigationUiStyle {
+    return this.currentNavUiStyle;
   }
 
   constructor(private readonly hudRefs: WorldHudRefs) {}
@@ -155,6 +171,7 @@ export class HudBridge {
       },
       inventory: cloneInventory(input.inventory),
       navigationMode: getNavigationMode(input.inventory),
+      navigationUiStyle: this.currentNavUiStyle,
       discoveredPercent: input.fogOfWar.getExploredPercent(),
       fogVersion: input.fogOfWar.version,
       playerX: input.playerX,
@@ -205,6 +222,7 @@ export class HudBridge {
     if (!mmCanvas || !minimap || navMode === 'none') return;
     this.lastMinimapCanvas = mmCanvas;
     this.lastMinimapMode = navMode;
+    this.lastMinimapUiStyle = this.currentNavUiStyle;
     this.lastMinimapYaw = playerYaw;
     if (updatePos) {
       this.lastMinimapX = playerX;
@@ -220,7 +238,8 @@ export class HudBridge {
       playerYaw,
       navMode,
       activePin,
-      this.currentMapPinsState.pins
+      this.currentMapPinsState.pins,
+      this.currentNavUiStyle
     );
     if (this.hudRefs.compassHeadingEl.current && (navMode === 'compass' || navMode === 'both')) {
       this.hudRefs.compassHeadingEl.current.textContent = formatCompassLabel(playerYaw);
@@ -241,9 +260,12 @@ export class HudBridge {
     if (!mmCanvas || !minimap || navMode === 'none') {
       return { redrew: false, minimapMs: 0 };
     }
+    const uiStyle = this.currentNavUiStyle;
+    const isArcade = uiStyle === 'arcade';
     const needsYawRedraw = navMode === 'compass' || navMode === 'both';
-    const needsPosRedraw = navMode === 'both';
+    const needsPosRedraw = isArcade && navMode === 'both';
     const needsFogRedraw =
+      isArcade &&
       (navMode === 'map' || navMode === 'both') &&
       fogOfWar.version !== this.lastMinimapFogVersion;
     const posMoved =
@@ -251,11 +273,15 @@ export class HudBridge {
       (Math.abs(playerX - this.lastMinimapX) > 0.35 ||
         Math.abs(playerZ - this.lastMinimapZ) > 0.35);
     const activePin = getActiveMapPin(this.currentMapPinsState);
-    const pinsKey = `${activePin?.id ?? ''}:${activePin?.x ?? 0}:${activePin?.z ?? 0}:${this.currentMapPinsState.pins.length}`;
+    const pinsKey = isArcade
+      ? `${activePin?.id ?? ''}:${activePin?.x ?? 0}:${activePin?.z ?? 0}:${this.currentMapPinsState.pins.length}`
+      : '';
     const pinsChanged = pinsKey !== this.lastMinimapPinsKey;
+    const uiStyleChanged = uiStyle !== this.lastMinimapUiStyle;
     const mmChanged =
       mmCanvas !== this.lastMinimapCanvas ||
       navMode !== this.lastMinimapMode ||
+      uiStyleChanged ||
       needsFogRedraw ||
       pinsChanged ||
       posMoved ||
@@ -265,6 +291,7 @@ export class HudBridge {
       !(
         mmCanvas !== this.lastMinimapCanvas ||
         navMode !== this.lastMinimapMode ||
+        uiStyleChanged ||
         needsFogRedraw ||
         pinsChanged ||
         minimapTimer >= 0.066
@@ -276,6 +303,7 @@ export class HudBridge {
     const tm0 = performance.now();
     this.lastMinimapCanvas = mmCanvas;
     this.lastMinimapMode = navMode;
+    this.lastMinimapUiStyle = uiStyle;
     this.lastMinimapYaw = playerYaw;
     this.lastMinimapX = playerX;
     this.lastMinimapZ = playerZ;
@@ -288,7 +316,8 @@ export class HudBridge {
       playerYaw,
       navMode,
       activePin,
-      this.currentMapPinsState.pins
+      this.currentMapPinsState.pins,
+      uiStyle
     );
     if (this.hudRefs.compassHeadingEl.current && needsYawRedraw) {
       this.hudRefs.compassHeadingEl.current.textContent = formatCompassLabel(playerYaw);

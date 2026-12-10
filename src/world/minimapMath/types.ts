@@ -1,4 +1,7 @@
 export type MinimapMode = 'none' | 'compass' | 'map' | 'both';
+export type NavigationUiStyle = 'arcade' | 'realistic';
+
+export const DEFAULT_NAVIGATION_UI_STYLE: NavigationUiStyle = 'arcade';
 
 export interface MinimapBoardwalkRect {
   minX: number;
@@ -25,6 +28,7 @@ export interface FullMapDrawOptions {
   playerZ: number;
   playerYaw: number;
   mode: MinimapMode;
+  uiStyle?: NavigationUiStyle;
   zoom: number;
   panX: number;
   panZ: number;
@@ -43,7 +47,8 @@ export interface MinimapRenderer {
     playerYaw: number,
     mode?: MinimapMode,
     activePin?: MapPin | null,
-    pins?: readonly MapPin[]
+    pins?: readonly MapPin[],
+    uiStyle?: NavigationUiStyle
   ) => void;
   drawFullMap: (targetCanvas: HTMLCanvasElement, opts: FullMapDrawOptions) => void;
   dispose: () => void;

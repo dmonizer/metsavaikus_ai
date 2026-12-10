@@ -345,6 +345,20 @@ export function buildDebugActions(host: DebugActionsHost): DebugActions {
       host.pushDebugEvent('game', 'debug.reveal_map', 'Revealed 100% of countryside fog-of-war map');
       host.deps.onPushSurvivalSnapshot();
     },
+    setNavigationUiStyle: (style) => {
+      host.deps.hudBridge.setNavigationUiStyle(style);
+      host.deps.hudBridge.drawMinimapImmediate(
+        host.deps.getMinimap(),
+        host.deps.getInventory(),
+        host.deps.fogOfWar,
+        host.deps.player.pos.x,
+        host.deps.player.pos.z,
+        host.deps.player.yaw,
+        true
+      );
+      host.pushDebugEvent('debug', 'debug.nav_ui_style', `Navigation UI style: ${style}`, { style });
+      host.deps.onPushSurvivalSnapshot();
+    },
     teleportTo: (x, z, label) => {
       host.teleportPlayer(x, z, label);
     },

@@ -3,9 +3,11 @@ import { Crosshair, MapPin as MapPinIcon, Maximize2, Minus, Plus, X } from 'luci
 import { NavigationMode } from '../game/itemCatalog';
 import {
   computeFullMapViewport,
+  DEFAULT_NAVIGATION_UI_STYLE,
   formatCompassLabel,
   fullMapScreenToWorld,
   fullMapWorldToScreen,
+  type NavigationUiStyle,
 } from '../world/minimapMath';
 import { FULL_MAP_MAX_ZOOM } from '../world/minimapMath/fullMapView';
 import { WORLD_HALF, WORLD_SIZE } from '../world/terrainMath';
@@ -19,6 +21,7 @@ import type { MapStickInput } from './useGamepadMenu';
 interface FullMapModalProps {
   worldSeed: number;
   navigationMode: NavigationMode;
+  navigationUiStyle?: NavigationUiStyle;
   discoveredPercent: number;
   playerX: number;
   playerZ: number;
@@ -48,6 +51,7 @@ function clampZoom(zoom: number): number {
 export const FullMapModal: React.FC<FullMapModalProps> = ({
   worldSeed,
   navigationMode,
+  navigationUiStyle = DEFAULT_NAVIGATION_UI_STYLE,
   discoveredPercent,
   playerX,
   playerZ,
@@ -303,6 +307,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
       data-testid="full-map-modal"
       data-gamepad-map
       data-nav-mode={navigationMode}
+      data-nav-ui-style={navigationUiStyle}
       data-explored-pct={discoveredPercent}
       role="dialog"
       aria-modal="true"
@@ -315,9 +320,19 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
       <div className="w-full max-w-5xl h-[min(86vh,780px)] rounded-xl bg-[#0d1410]/96 border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.72)] flex flex-col overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-white/10 shrink-0">
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold tracking-tight text-[#edf3eb] leading-tight">
-              {hasPaperMap ? t('fullMap.title') : t('fullMap.titleSketch')}
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-semibold tracking-tight text-[#edf3eb] leading-tight">
+                {hasPaperMap ? t('fullMap.title') : t('fullMap.titleSketch')}
+              </h2>
+              {navigationUiStyle === 'realistic' && (
+                <span
+                  data-testid="full-map-realistic-badge"
+                  className="px-2 py-0.5 rounded bg-[#233328] border border-[#729e7a]/45 text-[10px] font-mono uppercase tracking-wider text-[#cfe5cf]"
+                >
+                  {t('fullMap.realisticBadge')}
+                </span>
+              )}
+            </div>
             <p
               data-testid="full-map-summary"
               className="mt-0.5 text-xs text-[#9cb09b] tabular-nums"

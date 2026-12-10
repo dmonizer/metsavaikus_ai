@@ -183,6 +183,7 @@ export class DebugController {
           splashParticles: this.deps.getWaterSplashParticles?.() ?? 0,
         };
       })(),
+      navigationUiStyle: this.deps.hudBridge.getNavigationUiStyle(),
       teleportLocations: collectTeleportLocations(this),
     };
   }

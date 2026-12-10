@@ -201,6 +201,7 @@ export function GameplayOverlays({
           <LazyFullMapModal.Component
             worldSeed={worldSeed}
             navigationMode={snapshot.navigationMode}
+            navigationUiStyle={snapshot.navigationUiStyle}
             discoveredPercent={snapshot.discoveredPercent}
             playerX={snapshot.playerX}
             playerZ={snapshot.playerZ}

@@ -11,6 +11,7 @@ import {
 } from './survivalEngine';
 import type { DynamicFloraKind } from '../world/foliageFactory';
 import type { WeatherId } from '../world/weatherAndSky';
+import type { NavigationUiStyle } from '../world/minimapMath';
 import type { HutDecayState } from '../world/worldBlueprint';
 import type { PerfCaptureStatus } from './perfCapture';
 
@@ -269,6 +270,7 @@ export interface DebugSnapshot {
   perfReflectionsEnabled: boolean;
   waterDebugMode: WaterDebugMode;
   waterSim: WaterSimDebugSnapshot | null;
+  navigationUiStyle: NavigationUiStyle;
   teleportLocations: TeleportLocation[];
 }
 
@@ -327,6 +329,7 @@ export interface DebugActions {
     opts?: { x?: number; z?: number; scale?: number }
   ) => { ok: boolean; message: string };
   revealFullMap: () => void;
+  setNavigationUiStyle: (style: NavigationUiStyle) => void;
   teleportTo: (x: number, z: number, label?: string) => void;
   clearEvents: () => void;
   emitDebugEvent: (type: string, payload?: Record<string, unknown>, intensity?: number) => void;

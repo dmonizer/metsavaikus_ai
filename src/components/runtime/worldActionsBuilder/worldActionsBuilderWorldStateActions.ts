@@ -205,6 +205,7 @@ export function buildWorldStateActions(
         playerZ: player.pos.z,
         playerYaw: player.yaw,
         mode: navMode,
+        uiStyle: deps.hudBridge.getNavigationUiStyle(),
         zoom,
         panX,
         panZ,

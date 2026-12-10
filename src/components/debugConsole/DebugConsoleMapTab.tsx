@@ -23,23 +23,60 @@ export const DebugConsoleMapTab: React.FC<DebugConsoleMapTabProps> = ({
 
   return (
     <div className="flex h-full flex-col gap-3">
-      <div className="shrink-0 rounded-md bg-[#0f1712] border border-white/10 p-3 flex items-center justify-between gap-3">
-        <div>
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9ec79f]">
-            Fog-of-War & Cartography
+      <div className="shrink-0 rounded-md bg-[#0f1712] border border-white/10 p-3 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9ec79f]">
+              Fog-of-War & Cartography
+            </div>
+            <div className="text-[11px] font-mono tabular-nums text-[#b9cab8] mt-0.5">
+              Explored: {snapshot.discoveredPercent}%
+            </div>
           </div>
-          <div className="text-[11px] font-mono tabular-nums text-[#b9cab8] mt-0.5">
-            Explored: {snapshot.discoveredPercent}%
+          <button
+            type="button"
+            data-testid="reveal-whole-map-btn"
+            onClick={() => actions.revealFullMap()}
+            className="px-3 py-1.5 rounded bg-[#2d4a34] hover:bg-[#3a6043] border border-[#729e7a]/55 text-xs font-medium text-[#eef5ec] cursor-pointer whitespace-nowrap"
+          >
+            Reveal Whole Map (100%)
+          </button>
+        </div>
+
+        <div className="pt-2 border-t border-white/8 flex items-center justify-between gap-3">
+          <div className="text-[11px] text-[#b9cab8]">
+            Navigation UI Style
+          </div>
+          <div
+            data-testid="nav-ui-style-toggle"
+            className="inline-flex rounded bg-black/45 border border-white/12 p-0.5 gap-0.5"
+          >
+            <button
+              type="button"
+              data-testid="nav-ui-style-arcade"
+              onClick={() => actions.setNavigationUiStyle('arcade')}
+              className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer transition-colors ${
+                snapshot.navigationUiStyle === 'arcade'
+                  ? 'bg-[#2d4a34] text-[#eef5ec] border border-[#729e7a]/55'
+                  : 'text-[#9bb09a] hover:text-[#dce7da]'
+              }`}
+            >
+              Arcade (GPS)
+            </button>
+            <button
+              type="button"
+              data-testid="nav-ui-style-realistic"
+              onClick={() => actions.setNavigationUiStyle('realistic')}
+              className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer transition-colors ${
+                snapshot.navigationUiStyle === 'realistic'
+                  ? 'bg-[#2d4a34] text-[#eef5ec] border border-[#729e7a]/55'
+                  : 'text-[#9bb09a] hover:text-[#dce7da]'
+              }`}
+            >
+              Realistic (Map & Compass)
+            </button>
           </div>
         </div>
-        <button
-          type="button"
-          data-testid="reveal-whole-map-btn"
-          onClick={() => actions.revealFullMap()}
-          className="px-3 py-1.5 rounded bg-[#2d4a34] hover:bg-[#3a6043] border border-[#729e7a]/55 text-xs font-medium text-[#eef5ec] cursor-pointer whitespace-nowrap"
-        >
-          Reveal Whole Map (100%)
-        </button>
       </div>
 
       <div className="shrink-0 rounded-md bg-[#0f1712] border border-white/10 p-3 space-y-2">

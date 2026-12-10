@@ -184,4 +184,90 @@ describe('Map vectors, labels, resolution, and monochrome minimap', () => {
     );
     assert.ok(rotates.some((r) => Math.abs(r - Math.PI * 0.5) < 0.01));
   });
+
+  it('drawMinimapView renders realistic handheld compass and folded map without terrain tiles or pin arrows', () => {
+    let mapSourceReads = 0;
+    let drawImageCalls = 0;
+    const fills: string[] = [];
+    const texts: string[] = [];
+    const mockGrad = { addColorStop: () => {} };
+    const ctx = {
+      save: () => {},
+      restore: () => {},
+      scale: () => {},
+      clearRect: () => {},
+      beginPath: () => {},
+      closePath: () => {},
+      arc: () => {},
+      roundRect: () => {},
+      clip: () => {},
+      fillRect: () => {},
+      translate: () => {},
+      rotate: () => {},
+      drawImage: () => {
+        drawImageCalls++;
+      },
+      moveTo: () => {},
+      lineTo: () => {},
+      fill: function (this: { fillStyle: string }) {
+        fills.push(this.fillStyle);
+      },
+      stroke: () => {},
+      fillText: (txt: string) => {
+        texts.push(txt);
+      },
+      createRadialGradient: () => mockGrad,
+      fillStyle: '#000000',
+      strokeStyle: '#000000',
+      lineWidth: 1,
+      lineJoin: 'miter',
+      font: '',
+      textAlign: 'left',
+      textBaseline: 'alphabetic',
+    } as unknown as CanvasRenderingContext2D;
+
+    const fakeMapSource = {} as HTMLCanvasElement;
+    const pin = { id: 'p1', x: 500, z: 0, label: 'Camp' };
+    drawMinimapView(ctx, {
+      cssSize: 148,
+      dpr: 1,
+      playerX: 12,
+      playerZ: -34,
+      playerYaw: 0.4,
+      mode: 'both',
+      uiStyle: 'realistic',
+      activePin: pin,
+      pins: [pin],
+      getMapSource: () => {
+        mapSourceReads++;
+        return fakeMapSource;
+      },
+    });
+
+    assert.equal(mapSourceReads, 0);
+    assert.equal(drawImageCalls, 0);
+    assert.ok(fills.includes('#d94d3f'), 'expected realistic compass red North needle');
+    assert.ok(texts.includes('M'), 'expected subtle paper map cue on realistic compass+map dial');
+
+    texts.length = 0;
+    fills.length = 0;
+    drawMinimapView(ctx, {
+      cssSize: 148,
+      dpr: 1,
+      playerX: 12,
+      playerZ: -34,
+      playerYaw: 0.4,
+      mode: 'map',
+      uiStyle: 'realistic',
+      activePin: pin,
+      pins: [pin],
+      getMapSource: () => {
+        mapSourceReads++;
+        return fakeMapSource;
+      },
+    });
+    assert.equal(mapSourceReads, 0);
+    assert.equal(drawImageCalls, 0);
+    assert.ok(texts.includes('[M]'));
+  });
 });

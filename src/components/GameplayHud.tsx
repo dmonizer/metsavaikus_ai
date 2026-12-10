@@ -63,6 +63,7 @@ export function GameplayHud({
     .replaceAll('[F]', `[F · ${button('push')}]`)
     .replaceAll('[R]', `[R · ${button('inspect')}]`) : text;
   const navMode = snapshot?.navigationMode ?? 'both';
+  const navUiStyle = snapshot?.navigationUiStyle ?? 'arcade';
   const showNavCanvas = navMode !== 'none';
   const showCompassHeading = navMode === 'compass' || navMode === 'both';
 
@@ -322,6 +323,7 @@ export function GameplayHud({
               ref={hudRefs.minimapHoldEl}
               data-testid="minimap-compass"
               data-nav-mode={navMode}
+              data-nav-ui-style={navUiStyle}
               role={navMode === 'map' || navMode === 'both' ? 'button' : undefined}
               tabIndex={navMode === 'map' || navMode === 'both' ? -1 : undefined}
               onClick={navMode === 'map' || navMode === 'both' ? onToggleFullMap : undefined}
@@ -329,11 +331,17 @@ export function GameplayHud({
                 navMode === 'map' || navMode === 'both' ? t('hud.minimapClickHint') : undefined
               }
               aria-label={
-                navMode === 'compass'
-                  ? t('hud.navAria.compass')
-                  : navMode === 'map'
-                    ? t('hud.navAria.map')
-                    : t('hud.navAria.both')
+                navUiStyle === 'realistic'
+                  ? navMode === 'compass'
+                    ? t('hud.navAria.realisticCompass')
+                    : navMode === 'map'
+                      ? t('hud.navAria.realisticMap')
+                      : t('hud.navAria.realisticBoth')
+                  : navMode === 'compass'
+                    ? t('hud.navAria.compass')
+                    : navMode === 'map'
+                      ? t('hud.navAria.map')
+                      : t('hud.navAria.both')
               }
               className={`hold-feedback relative w-[148px] h-[148px] rounded-full bg-[#0e100f]/88 border shadow-[0_6px_22px_rgba(0,0,0,0.55)] flex items-center justify-center transition-colors ${
                 navMode === 'map' || navMode === 'both'
@@ -362,7 +370,9 @@ export function GameplayHud({
                 data-testid="map-mode-caption"
                 className="px-2 py-0.5 font-mono text-[10px] tracking-wider text-[#c9d4c4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
               >
-                {t('hud.paperMapCaption')}
+                {navUiStyle === 'realistic'
+                  ? t('hud.realisticPaperMapCaption')
+                  : t('hud.paperMapCaption')}
               </div>
             )}
           </div>

@@ -8,6 +8,7 @@ import type { PlayerSurvivalState } from '../game/survivalEngine';
 import type { DebugActions, DebugSnapshot } from '../game/debugTypes';
 import type { DiagnosticsSnapshot, ValidationIssue } from '../soundscape/types';
 import type { CampfireInfo, SleepSpotInfo, TentInfo } from '../world/architectureAndProps';
+import type { NavigationUiStyle } from '../world/minimapMath';
 import type { WeatherId } from '../world/weatherAndSky';
 
 export type WorldLoadingStage = 'starting' | 'textures' | 'audio' | 'map' | 'landscape' | 'rendering';
@@ -57,6 +58,7 @@ export interface WorldSurvivalSnapshot {
   survival: PlayerSurvivalState;
   inventory: import('../game/itemCatalog').InventoryState;
   navigationMode: NavigationMode;
+  navigationUiStyle: NavigationUiStyle;
   discoveredPercent: number;
   fogVersion: number;
   playerX: number;
