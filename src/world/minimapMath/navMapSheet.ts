@@ -361,8 +361,9 @@ export function drawRealisticTabletopCompass(
   plateRotationDeg = 0,
   needleYawRad?: number
 ): void {
-  const baseSize = 126;
-  const unitScale = cssSize / baseSize;
+  const canvasLogicalSize = 152;
+  const compassSpan = 126;
+  const unitScale = cssSize / canvasLogicalSize;
   const plateRad = (plateRotationDeg * Math.PI) / 180;
   const effectiveNeedleYaw =
     needleYawRad !== undefined ? needleYawRad : (-declinationDeg * Math.PI) / 180;
@@ -373,18 +374,17 @@ export function drawRealisticTabletopCompass(
   ctx.clearRect(0, 0, cssSize, cssSize);
   ctx.scale(unitScale, unitScale);
 
-  const plateCx = baseSize * 0.5;
-  const plateCy = baseSize * 0.5;
-  ctx.translate(plateCx, plateCy);
+  const cx = canvasLogicalSize * 0.5;
+  const plateCy = canvasLogicalSize * 0.5;
+  ctx.translate(cx, plateCy);
   ctx.rotate(plateRad);
-  ctx.translate(-plateCx, -plateCy);
+  ctx.translate(-cx, -plateCy);
 
-  const cx = baseSize * 0.5;
-  const cy = baseSize * 0.56;
-  const plateW = baseSize * 0.72;
-  const plateH = baseSize * 0.88;
+  const cy = plateCy + compassSpan * 0.06;
+  const plateW = compassSpan * 0.72;
+  const plateH = compassSpan * 0.88;
   const plateX = cx - plateW * 0.5;
-  const plateY = baseSize * 0.5 - plateH * 0.5;
+  const plateY = plateCy - plateH * 0.5;
 
   ctx.fillStyle = 'rgba(226, 236, 230, 0.05)';
   ctx.strokeStyle = 'rgba(228, 238, 230, 0.56)';

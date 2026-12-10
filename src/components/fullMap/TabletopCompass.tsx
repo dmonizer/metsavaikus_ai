@@ -21,7 +21,7 @@ interface TabletopCompassProps {
   onBezelChange?: (deg: number) => void;
 }
 
-const COMPASS_CSS_SIZE = 252;
+const COMPASS_CSS_SIZE = 304;
 const EDGE_MARGIN_PX = 8;
 
 function clamp(value: number, min: number, max: number): number {
@@ -189,7 +189,7 @@ export const TabletopCompass: React.FC<TabletopCompassProps> = ({
         data-testid="full-map-tabletop-compass-canvas"
         width={COMPASS_CSS_SIZE}
         height={COMPASS_CSS_SIZE}
-        className="w-[252px] h-[252px] block drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
+        className="w-[304px] h-[304px] block drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
       />
       <div
         onMouseDown={(e) => e.stopPropagation()}

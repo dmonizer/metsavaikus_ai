@@ -366,7 +366,7 @@ describe('Map vectors, labels, resolution, and monochrome minimap', () => {
       textBaseline: 'alphabetic',
     } as unknown as CanvasRenderingContext2D;
 
-    drawRealisticTabletopCompass(ctx, 252, 2, 0.5, 8.5);
+    drawRealisticTabletopCompass(ctx, 304, 2, 0.5, 8.5, 0, 45);
     assert.ok(fills.includes('#d94d3f'), 'tabletop compass draws red North magnetic needle');
     assert.ok(texts.includes('N'));
 
