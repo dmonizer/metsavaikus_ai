@@ -21,7 +21,13 @@ import { ShelterGeometry } from './shelterGeometry';
 import { freezeStaticObject } from './staticTransforms';
 import type { SoundEngine } from './soundEngine';
 import type { BoxCollider } from './spatialPhysics';
-import { distToRoadDetail, getActiveBlueprint, getTerrainHeight, setActiveWorldSeed } from './terrainMath';
+import {
+  distToRoadDetail,
+  getActiveBlueprint,
+  getTerrainHeight,
+  getWaterSurfaceAt,
+  setActiveWorldSeed,
+} from './terrainMath';
 
 function makeEntry(
   name: string,
@@ -822,5 +828,259 @@ test('RigidBodyWorld floats empty crates/driftwood in streams, sinks loaded crat
     assert.ok(breakSpeed >= (smashCrate.breakSpeedThreshold ?? 6.8), `high-speed crate drop should cross break threshold (got ${breakSpeed.toFixed(2)} m/s)`);
   } finally {
     props.dispose();
+  }
+});
+
+test('RigidBodyWorld wakes spawned lake logs and keeps floating props moving with waves', async () => {
+  await initRigidBodyPhysics();
+  const bp = getActiveBlueprint();
+  let lakeSpot: { x: number; z: number; waterY: number } | undefined;
+  for (let i = 0; i < bp.lakes.length && !lakeSpot; i++) {
+    const lk = bp.lakes[i];
+    const sample = getWaterSurfaceAt(lk.x, lk.z, bp);
+    if (sample.hasWater && sample.kind === 'lake' && sample.depth >= 0.45) {
+      lakeSpot = { x: lk.x, z: lk.z, waterY: sample.waterY };
+    }
+  }
+  assert.ok(lakeSpot, 'expected deep lake sample for wave motion test');
+  const spot = lakeSpot;
+
+  const textures = {} as WorldTextures;
+  const scene = new THREE.Scene();
+  const sound = {
+    playImpact() {},
+    playGatherMushroom() {},
+    playFireSparkBurst() {},
+    playPhysicalImpactFallback() {},
+    getSoundscapeEngine() { return null; },
+  } as unknown as SoundEngine;
+  const props = buildArchitectureAndProps(scene, textures, sound, () => {}, false);
+  try {
+    const rbWorld = props.rigidBodyWorld!;
+    const logRes = props.spawnPickupItemAt(spot.x, spot.z, 'firewood');
+    const floatingLog = logRes.entry!;
+    const playerPos = new THREE.Vector3(spot.x, spot.waterY + 1, spot.z);
+
+    for (let i = 0; i < 120; i++) {
+      rbWorld.step({
+        dt: 1 / 60,
+        elapsed: i / 60,
+        carriedEntry: null,
+        playerPos,
+        windStrength: 1.45,
+        waterSwellStrength: 0.78,
+      });
+    }
+
+    const startTrackX = floatingLog.mesh.position.x;
+    const startTrackZ = floatingLog.mesh.position.z;
+    const baseQuat = floatingLog.mesh.quaternion.clone();
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let maxTiltDelta = 0;
+
+    for (let i = 120; i < 300; i++) {
+      rbWorld.step({
+        dt: 1 / 60,
+        elapsed: i / 60,
+        carriedEntry: null,
+        playerPos,
+        windStrength: 1.45,
+        waterSwellStrength: 0.78,
+      });
+      minY = Math.min(minY, floatingLog.mesh.position.y);
+      maxY = Math.max(maxY, floatingLog.mesh.position.y);
+      maxTiltDelta = Math.max(maxTiltDelta, baseQuat.angleTo(floatingLog.mesh.quaternion));
+    }
+
+    const heaveSpan = maxY - minY;
+    const driftDist = Math.hypot(
+      floatingLog.mesh.position.x - startTrackX,
+      floatingLog.mesh.position.z - startTrackZ
+    );
+    assert.ok(
+      floatingLog.mesh.position.y > spot.waterY - 0.12,
+      `spawned firewood log should stay afloat at lake surface (y=${floatingLog.mesh.position.y.toFixed(3)}, waterY=${spot.waterY.toFixed(3)})`
+    );
+    assert.ok(heaveSpan > 0.015, `expected ongoing wave heave > 0.015m, got ${heaveSpan.toFixed(4)}`);
+    assert.ok(maxTiltDelta > 0.02, `expected ongoing wave pitch/roll tilt > 0.02 rad, got ${maxTiltDelta.toFixed(4)}`);
+    assert.ok(driftDist > 0.03, `expected ongoing wave drift > 0.03m, got ${driftDist.toFixed(4)}`);
+    assert.equal(floatingLog.resting, false, 'floating log in waves must remain active, not frozen');
+  } finally {
+    props.dispose();
+  }
+});
+
+test('RigidBodyWorld propagates thrown stone splash waves to move nearby buoyant logs', async () => {
+  await initRigidBodyPhysics();
+  const bp = getActiveBlueprint();
+  let lakeSpot: { x: number; z: number; waterY: number } | undefined;
+  for (let i = 0; i < bp.lakes.length && !lakeSpot; i++) {
+    const lk = bp.lakes[i];
+    const center = getWaterSurfaceAt(lk.x, lk.z, bp);
+    const nearby = getWaterSurfaceAt(lk.x + 2.2, lk.z, bp);
+    if (
+      center.hasWater &&
+      center.kind === 'lake' &&
+      center.depth >= 0.45 &&
+      nearby.hasWater &&
+      nearby.depth >= 0.35
+    ) {
+      lakeSpot = { x: lk.x, z: lk.z, waterY: center.waterY };
+    }
+  }
+  assert.ok(lakeSpot, 'expected wide lake area for stone splash wave propagation test');
+  const spot = lakeSpot;
+
+  const floatingLog = makeEntry(
+    'Lake Log',
+    new THREE.Vector3(spot.x + 2.2, spot.waterY + 0.04, spot.z),
+    {
+      radius: 0.2,
+      mass: 0.9,
+      onGroundYOffset: 0.12,
+      materialType: 'wood',
+      resting: false,
+    }
+  );
+  const stone = makeEntry(
+    'Thrown Stone',
+    new THREE.Vector3(spot.x, spot.waterY + 1.2, spot.z),
+    {
+      radius: 0.22,
+      mass: 1.2,
+      onGroundYOffset: 0.22,
+      materialType: 'stone',
+      resting: true,
+    }
+  );
+
+  const rbWorld = new RigidBodyWorld({
+    boxColliders: [],
+    circleColliders: [],
+    boardwalkZones: [],
+    shelters: new ShelterGeometry(),
+    dynamicObjects: [floatingLog, stone],
+    updateInteractivePosition: () => {},
+    invalidateLightShadows: () => {},
+    promoteStreamBoulder: () => null,
+    queryNearbyStreamBoulders: () => 0,
+  });
+
+  try {
+    const playerPos = new THREE.Vector3(spot.x, spot.waterY + 2, spot.z);
+    for (let i = 0; i < 60; i++) {
+      rbWorld.step({
+        dt: 1 / 60,
+        elapsed: i / 60,
+        carriedEntry: null,
+        playerPos,
+        windStrength: 0.05,
+        waterSwellStrength: 0,
+      });
+    }
+
+    const baseX = floatingLog.mesh.position.x;
+    const baseQuat = floatingLog.mesh.quaternion.clone();
+    let splashImpulses = 0;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let maxX = baseX;
+    let maxTilt = 0;
+
+    stone.resting = false;
+    stone.vel.set(0.4, -7.5, 0);
+
+    for (let i = 60; i < 210; i++) {
+      rbWorld.step({
+        dt: 1 / 60,
+        elapsed: i / 60,
+        carriedEntry: null,
+        playerPos,
+        windStrength: 0.05,
+        waterSwellStrength: 0,
+        onWaterImpulse: () => {
+          splashImpulses++;
+        },
+      });
+      minY = Math.min(minY, floatingLog.mesh.position.y);
+      maxY = Math.max(maxY, floatingLog.mesh.position.y);
+      maxX = Math.max(maxX, floatingLog.mesh.position.x);
+      maxTilt = Math.max(maxTilt, baseQuat.angleTo(floatingLog.mesh.quaternion));
+    }
+
+    const heaveSpan = maxY - minY;
+    const radialPush = maxX - baseX;
+    assert.ok(splashImpulses >= 1, 'expected thrown stone to emit water splash impulse');
+    assert.ok(
+      stone.mesh.position.y < spot.waterY - 0.15,
+      `stone should sink into lake water (stoneY=${stone.mesh.position.y.toFixed(3)}, waterY=${spot.waterY.toFixed(3)})`
+    );
+    assert.ok(heaveSpan > 0.03, `expected stone wave heave on nearby log > 0.03m, got ${heaveSpan.toFixed(4)}`);
+    assert.ok(radialPush > 0.04, `expected outward wave push on nearby log > 0.04m, got ${radialPush.toFixed(4)}`);
+    assert.ok(maxTilt > 0.05, `expected wave tilt on nearby log > 0.05 rad, got ${maxTilt.toFixed(4)}`);
+  } finally {
+    rbWorld.dispose();
+  }
+});
+
+test('RigidBodyWorld levels vertically dropped floating logs horizontally in water quickly', async () => {
+  await initRigidBodyPhysics();
+  const bp = getActiveBlueprint();
+  let lakeSpot: { x: number; z: number; waterY: number } | undefined;
+  for (let i = 0; i < bp.lakes.length && !lakeSpot; i++) {
+    const lk = bp.lakes[i];
+    const center = getWaterSurfaceAt(lk.x, lk.z, bp);
+    if (center.hasWater && center.kind === 'lake' && center.depth >= 0.45) {
+      lakeSpot = { x: lk.x, z: lk.z, waterY: center.waterY };
+    }
+  }
+  assert.ok(lakeSpot, 'expected deep lake spot for horizontal leveling test');
+  const spot = lakeSpot;
+
+  const logEntry = makeEntry(
+    'Vertical Log',
+    new THREE.Vector3(spot.x, spot.waterY, spot.z),
+    {
+      radius: 0.2,
+      mass: 0.9,
+      onGroundYOffset: 0.12,
+      materialType: 'wood',
+      resting: false,
+    }
+  );
+  logEntry.mesh.rotation.z = Math.PI * 0.48;
+
+  const rbWorld = new RigidBodyWorld({
+    boxColliders: [],
+    circleColliders: [],
+    boardwalkZones: [],
+    shelters: new ShelterGeometry(),
+    dynamicObjects: [logEntry],
+    updateInteractivePosition: () => {},
+    invalidateLightShadows: () => {},
+    promoteStreamBoulder: () => null,
+    queryNearbyStreamBoulders: () => 0,
+  });
+
+  try {
+    const playerPos = new THREE.Vector3(spot.x, spot.waterY + 2, spot.z);
+    for (let i = 0; i < 24; i++) {
+      rbWorld.step({
+        dt: 1 / 60,
+        elapsed: i / 60,
+        carriedEntry: null,
+        playerPos,
+        windStrength: 0.2,
+        waterSwellStrength: 0,
+      });
+    }
+    const localAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(logEntry.mesh.quaternion);
+    assert.ok(
+      Math.abs(localAxis.y) < 0.16,
+      `expected log to level horizontally within 0.4s (axis.y=${localAxis.y.toFixed(3)})`
+    );
+  } finally {
+    rbWorld.dispose();
   }
 });

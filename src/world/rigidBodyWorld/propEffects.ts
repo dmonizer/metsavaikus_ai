@@ -10,14 +10,27 @@ import {
   computeSubmergedFraction,
   isHeavySinkingProp,
 } from '../waterInteraction';
+import {
+  createZeroWaterWaveSample,
+  sampleWaterWaveField,
+  type WaterSplashWaveBuffer,
+} from '../waterWaveField';
 import type { StaticColliderBridge } from './staticBridge';
 import type { StepRigidBodyWorldParams } from './types';
 
 const CONTACT_COOLDOWN_SEC = 0.11;
 const _bodyQuat = new THREE.Quaternion();
 const _localUp = new THREE.Vector3();
+const _localForward = new THREE.Vector3();
 const _rightingTorque = new THREE.Vector3();
 const _worldUp = new THREE.Vector3(0, 1, 0);
+const _waveUp = new THREE.Vector3(0, 1, 0);
+const _rotAxis = new THREE.Vector3();
+const _angVec = new THREE.Vector3();
+const _angTilt = new THREE.Vector3();
+const _targetTilt = new THREE.Vector3();
+const _nextAng = new THREE.Vector3();
+const _waveSample = createZeroWaterWaveSample();
 
 export interface PropEffectRecord {
   entry: InteractiveEntry;
@@ -35,7 +48,8 @@ function setRecordFriction(rec: PropEffectRecord, friction: number): void {
 export function applyPropWaterInteraction(
   rec: PropEffectRecord,
   dt: number,
-  params: StepRigidBodyWorldParams
+  params: StepRigidBodyWorldParams,
+  fallbackSplashWaves?: WaterSplashWaveBuffer
 ): void {
   const { entry, body } = rec;
   const t = body.translation();
@@ -70,6 +84,8 @@ export function applyPropWaterInteraction(
     if (splash) {
       splash.impulse.x = t.x;
       splash.impulse.z = t.z;
+      const splashWaves = params.splashWaves ?? fallbackSplashWaves;
+      splashWaves?.pushFromImpulse(splash.impulse, params.elapsed);
       params.onWaterImpulse?.(splash.impulse);
       params.waterDisturbances?.push(
         'prop_impact',
@@ -124,29 +140,79 @@ export function applyPropWaterInteraction(
       true
     );
   } else if (!sinks) {
+    const splashWaves = params.splashWaves ?? fallbackSplashWaves;
+    sampleWaterWaveField(
+      {
+        x: t.x,
+        z: t.z,
+        elapsed: params.elapsed,
+        windStrength: params.windStrength ?? 0.6,
+        swellStrength: params.waterSwellStrength ?? 0,
+        waterDepth: water.depth,
+        waterKind: water.kind,
+        propRadius: entry.radius,
+      },
+      splashWaves,
+      _waveSample
+    );
+
     const draftOffset = Math.min(0.18, entry.radius * 0.42);
-    const targetY = water.waterY - draftOffset + entry.onGroundYOffset;
+    const targetY = water.waterY + _waveSample.heightOffset - draftOffset + entry.onGroundYOffset;
     const depth = targetY - t.y;
-    const buoyAccel = 15.0 * (0.4 + submergedFrac * 1.45) + depth * 28 - lin.y * 6.5;
+    const relVy = lin.y - _waveSample.velY * (0.75 * submergedFrac);
+    const buoyAccel = 15.0 * (0.4 + submergedFrac * 1.45) + depth * 32 - relVy * 5.8;
     const nextVy = lin.y + buoyAccel * dt;
     const damp = Math.pow(0.24, dt);
     const angDamp = Math.pow(0.18, dt);
-    let nextVx = lin.x * damp;
-    let nextVz = lin.z * damp;
+    const waveFlowX = _waveSample.flowX * submergedFrac;
+    const waveFlowZ = _waveSample.flowZ * submergedFrac;
+    let nextVx = lin.x * damp + waveFlowX * (1 - damp);
+    let nextVz = lin.z * damp + waveFlowZ * (1 - damp);
     if (drift) {
       const flowBlend = 1 - Math.exp(-3.4 * dt);
-      nextVx += (drift.vx - nextVx) * flowBlend;
-      nextVz += (drift.vz - nextVz) * flowBlend;
+      nextVx += (drift.vx + waveFlowX - nextVx) * flowBlend;
+      nextVz += (drift.vz + waveFlowZ - nextVz) * flowBlend;
     }
-    body.setLinvel({ x: nextVx, y: nextVy, z: nextVz }, true);
-    body.setAngvel(
-      {
-        x: ang.x * angDamp + _rightingTorque.x * rightingGain,
-        y: ang.y * angDamp,
-        z: ang.z * angDamp + _rightingTorque.z * rightingGain,
-      },
-      true
-    );
+
+    const gradClampX = Math.max(-0.78, Math.min(0.78, _waveSample.gradX * 1.35));
+    const gradClampZ = Math.max(-0.78, Math.min(0.78, _waveSample.gradZ * 1.35));
+    _waveUp.set(-gradClampX, 1, -gradClampZ).normalize();
+    const dotUp = Math.max(-1, Math.min(1, _localUp.dot(_waveUp)));
+    const theta = Math.acos(dotUp);
+    _rightingTorque.crossVectors(_localUp, _waveUp);
+    const crossLenSq = _rightingTorque.lengthSq();
+    if (crossLenSq > 1e-8) {
+      _rotAxis.copy(_rightingTorque).multiplyScalar(1 / Math.sqrt(crossLenSq));
+    } else if (dotUp < 0) {
+      _rotAxis.set(1, 0, 0).cross(_waveUp);
+      if (_rotAxis.lengthSq() < 1e-6) {
+        _rotAxis.set(0, 0, 1).cross(_waveUp);
+      }
+      _rotAxis.normalize();
+    } else {
+      _rotAxis.set(0, 0, 0);
+    }
+
+    _angVec.set(ang.x, ang.y, ang.z);
+    const yawScalar = _angVec.dot(_waveUp);
+    _angTilt.copy(_angVec).addScaledVector(_waveUp, -yawScalar);
+    const angularRate = entry.radius <= 0.28 ? 9.5 : 6.8;
+    const blendRate = entry.radius <= 0.28 ? 30.0 : 20.0;
+    const targetTiltSpeed = Math.min(12.5, theta * angularRate);
+    _targetTilt.copy(_rotAxis).multiplyScalar(targetTiltSpeed);
+    const tiltBlend = 1 - Math.exp(-blendRate * Math.max(0.5, submergedFrac) * dt);
+    _angTilt.lerp(_targetTilt, tiltBlend);
+
+    _localForward.set(1, 0, 0).applyQuaternion(_bodyQuat);
+    const yawCross =
+      (_waveSample.gradX + _waveSample.flowX * 0.45) * _localForward.z -
+      (_waveSample.gradZ + _waveSample.flowZ * 0.45) * _localForward.x;
+    const nextYawScalar = yawScalar * angDamp + yawCross * submergedFrac * dt * 1.8;
+    _nextAng.copy(_angTilt).addScaledVector(_waveUp, nextYawScalar);
+
+    const keepAwake = water.depth > 0.04 || _waveSample.waveEnergy > 0.002 || drift !== null;
+    body.setLinvel({ x: nextVx, y: nextVy, z: nextVz }, keepAwake);
+    body.setAngvel({ x: _nextAng.x, y: _nextAng.y, z: _nextAng.z }, keepAwake);
   }
 }
 

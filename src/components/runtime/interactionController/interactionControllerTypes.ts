@@ -26,6 +26,8 @@ export interface InteractionControllerDeps {
   getSurvival: () => PlayerSurvivalState;
   getElapsed: () => number;
   getSimClockMs: () => number;
+  getWindStrength?: () => number;
+  getWaterSwellStrength?: () => number;
   onPromptChange: (prompt: InteractionPromptData | null) => void;
   onCarryChange: (label: string) => void;
   onToast: (msg: string) => void;

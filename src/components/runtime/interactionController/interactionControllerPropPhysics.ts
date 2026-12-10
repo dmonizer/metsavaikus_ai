@@ -44,6 +44,8 @@ export class InteractionPropPhysics {
         playerPos: player.pos,
         vegetation: host.deps.getVegetation(),
         waterDisturbances: host.deps.waterDisturbances,
+        windStrength: host.deps.getWindStrength?.(),
+        waterSwellStrength: host.deps.getWaterSwellStrength?.(),
         onWaterImpulse: host.deps.onWaterImpulse,
         onWaterEntry: (ev) => {
           const objMaterial = ev.entry.materialType ?? 'wood';

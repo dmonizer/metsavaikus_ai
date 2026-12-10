@@ -10,6 +10,7 @@ import {
   distToRoadDetail,
   getSwampFactor,
   getTerrainHeight,
+  getWaterSurfaceAt,
 } from '../../terrainMath';
 import type { WorldBlueprint } from '../../worldBlueprint/types';
 import type { InteractiveEntry, PropBuildContext, SpawnPickupOptions } from '../propTypes';
@@ -314,7 +315,21 @@ export function createWoodProps(
     yOverride?: number,
     opts?: SpawnPickupOptions
   ): InteractiveEntry {
-    const y = opts?.yOverride ?? yOverride ?? getTerrainHeight(x, z) + 0.12;
+    const explicitY = opts?.yOverride ?? yOverride;
+    let y: number;
+    let spawnInWater = false;
+    if (explicitY !== undefined) {
+      y = explicitY;
+    } else {
+      const terrainY = getTerrainHeight(x, z);
+      const water = getWaterSurfaceAt(x, z, undefined, terrainY);
+      if (water.hasWater && water.depth > 0.04) {
+        y = water.waterY + 0.02;
+        spawnInWater = true;
+      } else {
+        y = terrainY + 0.12;
+      }
+    }
     const logGroup = new THREE.Group();
     logGroup.position.set(x, y, z);
     logGroup.rotation.y = ctx.rand() * Math.PI;
@@ -337,7 +352,7 @@ export function createWoodProps(
       carryable: false,
       kickable: true,
       isDynamic: true,
-      resting: opts?.resting ?? yOverride === undefined,
+      resting: opts?.resting ?? (explicitY === undefined && !spawnInWater),
       radius: 0.2,
       mass: 0.9,
       onGroundYOffset: 0.12,

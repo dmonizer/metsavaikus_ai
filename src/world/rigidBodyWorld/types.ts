@@ -3,6 +3,7 @@ import type { SurfaceMaterial } from '../../soundscape/types';
 import type { InteractiveEntry } from '../props/propTypes';
 import type { WaterBodyKind, WaterDisturbanceQueue } from '../waterInteraction';
 import type { WaterImpulse } from '../waterSimulationMath';
+import type { WaterSplashWaveBuffer } from '../waterWaveField';
 
 export type RigidBodyPrimitiveShape =
   | { kind: 'cuboid'; hx: number; hy: number; hz: number }
@@ -67,6 +68,9 @@ export interface StepRigidBodyWorldParams {
   playerPos?: THREE.Vector3 | null;
   vegetation?: VegetationColliderQuery | null;
   waterDisturbances?: WaterDisturbanceQueue;
+  splashWaves?: WaterSplashWaveBuffer;
+  windStrength?: number;
+  waterSwellStrength?: number;
   onWaterImpulse?: (impulse: WaterImpulse) => void;
   onWaterEntry?: (event: RigidBodyWaterEntry) => void;
   onContactImpact?: (event: RigidBodyContactImpact) => void;

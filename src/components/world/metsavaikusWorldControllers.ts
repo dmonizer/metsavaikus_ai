@@ -45,6 +45,7 @@ export function attachWorldControllers(runtime: WorldRuntime): void {
     },
     onWaterImpulse: (impulse) => {
       runtime.waterSim?.pushImpulse(impulse);
+      runtime.propsCtx?.rigidBodyWorld?.pushWaterImpulse(impulse, runtime.elapsed);
     },
     waterDisturbances: runtime.waterDisturbances,
   });
@@ -67,6 +68,8 @@ export function attachWorldControllers(runtime: WorldRuntime): void {
     getSurvival: () => runtime.survival,
     getElapsed: () => runtime.elapsed,
     getSimClockMs: () => runtime.simClockMs,
+    getWindStrength: () => runtime.lastWindStrength,
+    getWaterSwellStrength: () => runtime.lastWaterSwellStrength,
     onPromptChange: (prompt) => runtime.callbacksRef.current.onPromptChange(prompt),
     onCarryChange: (label) => runtime.callbacksRef.current.onCarryChange(label),
     onToast: (msg) => runtime.callbacksRef.current.onToast(msg),
@@ -75,6 +78,7 @@ export function attachWorldControllers(runtime: WorldRuntime): void {
     onSyncHudAndSnapshot: () => syncHudAndSnapshot(runtime),
     onWaterImpulse: (impulse) => {
       runtime.waterSim?.pushImpulse(impulse);
+      runtime.propsCtx?.rigidBodyWorld?.pushWaterImpulse(impulse, runtime.elapsed);
     },
     waterDisturbances: runtime.waterDisturbances,
   });

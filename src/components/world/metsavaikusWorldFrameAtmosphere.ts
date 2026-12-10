@@ -62,6 +62,7 @@ export function stepWorldFrameAtmosphere(
   frame.skyTimeLabel = skyInfo.timeLabel;
   frame.skyWindStrength = skyInfo.windStrength;
   runtime.lastWindStrength = skyInfo.windStrength;
+  runtime.lastWaterSwellStrength = skyInfo.waterSwellStrength ?? 0;
   runtime.lastWeatherIntensity =
     runtime.weatherSky.currentWeather === 'storm'
       ? 1.0

@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { InteractiveEntry } from '../props/propTypes';
 import { unfreezeObject } from '../staticTransforms';
-import { getTerrainHeight } from '../terrainMath';
+import { getTerrainHeight, getWaterSurfaceAt } from '../terrainMath';
+import { isHeavySinkingProp } from '../waterInteraction';
+import type { WaterSplashWaveBuffer } from '../waterWaveField';
 import { applyPropWaterInteraction, drainPropContactEvents } from './propEffects';
 import type { RapierModule } from './rapierLoader';
 import { buildPropColliderDescs } from './shapeFactory';
@@ -33,6 +35,7 @@ export interface DynamicPropBodiesDeps {
   updateInteractivePosition: (entry: InteractiveEntry) => void;
   invalidateLightShadows: () => void;
   promoteStreamBoulder: (instanceIndex: number) => InteractiveEntry | null;
+  splashWaves?: WaterSplashWaveBuffer;
 }
 
 export class DynamicPropBodies {
@@ -86,7 +89,14 @@ export class DynamicPropBodies {
       const pos = entry.mesh.position;
       const quat = entry.mesh.quaternion;
       const hasVelocity = entry.vel.lengthSq() > 1e-4 || entry.angVel.lengthSq() > 1e-4;
-      const startSleeping = entry.resting && !hasVelocity;
+      const canFloat = !isHeavySinkingProp(entry.materialType, entry.mass, Boolean(entry.container));
+      let startsInWater = false;
+      if (canFloat) {
+        const water = getWaterSurfaceAt(pos.x, pos.z);
+        startsInWater =
+          water.hasWater && water.depth > 0.02 && pos.y - entry.radius <= water.waterY + 0.08;
+      }
+      const startSleeping = entry.resting && !hasVelocity && !startsInWater;
 
       const spec = entry.rigidBodySpec;
       const desc = rapier.RigidBodyDesc.dynamic()
@@ -188,11 +198,28 @@ export class DynamicPropBodies {
         }
       }
 
-      if (!body.isEnabled() || body.isSleeping()) continue;
+      if (!body.isEnabled()) continue;
+      const splashWaves = params.splashWaves ?? this.deps.splashWaves;
+      if (body.isSleeping()) {
+        const canFloat = !isHeavySinkingProp(entry.materialType, entry.mass, Boolean(entry.container));
+        let wakeForWater = canFloat && rec.inWater;
+        if (!wakeForWater && canFloat && splashWaves && splashWaves.hasActiveWaves(params.elapsed)) {
+          const sp = body.translation();
+          if (splashWaves.hasNearbyWave(sp.x, sp.z, params.elapsed, entry.radius + 1.0)) {
+            const w = getWaterSurfaceAt(sp.x, sp.z);
+            if (w.hasWater && w.depth > 0.02 && sp.y - entry.radius <= w.waterY + 0.08) {
+              wakeForWater = true;
+            }
+          }
+        }
+        if (!wakeForWater) continue;
+        body.wakeUp();
+        entry.resting = false;
+      }
 
       const t = body.translation();
       this.awakeStreamPoints.push({ x: t.x, z: t.z, radius: entry.radius });
-      applyPropWaterInteraction(rec, dt, params);
+      applyPropWaterInteraction(rec, dt, params, splashWaves);
       if (!rec.inWater) {
         this.applyAerodynamicDrag(rec, dt);
       }

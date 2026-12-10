@@ -4,6 +4,8 @@ import type { BoardwalkZone, CampfireEntry, CircleCollider, InteractiveEntry } f
 import type { ShelterGeometry } from './shelterGeometry';
 import type { BoxCollider } from './spatialPhysics';
 import type { StreamBoulderInstanceSpec } from './streamBoulderPromotion';
+import type { WaterImpulse } from './waterSimulationMath';
+import { WaterSplashWaveBuffer } from './waterWaveField';
 import { DynamicPropBodies } from './rigidBodyWorld/propBodies';
 import { getRapier, initRigidBodyPhysics, isRigidBodyPhysicsReady } from './rigidBodyWorld/rapierLoader';
 import { extractGeometryVertices } from './rigidBodyWorld/shapeFactory';
@@ -48,6 +50,7 @@ export class RigidBodyWorld {
   private readonly eventQueue: RAPIER.EventQueue;
   private readonly staticBridge: StaticColliderBridge;
   private readonly propBodies: DynamicPropBodies;
+  private readonly splashWaves = new WaterSplashWaveBuffer();
   private disposed = false;
 
   constructor(options: CreateRigidBodyWorldOptions) {
@@ -76,7 +79,13 @@ export class RigidBodyWorld {
       updateInteractivePosition: options.updateInteractivePosition,
       invalidateLightShadows: options.invalidateLightShadows,
       promoteStreamBoulder: options.promoteStreamBoulder,
+      splashWaves: this.splashWaves,
     });
+  }
+
+  pushWaterImpulse(impulse: WaterImpulse, elapsed: number): boolean {
+    if (this.disposed) return false;
+    return this.splashWaves.pushFromImpulse(impulse, elapsed);
   }
 
   step(params: StepRigidBodyWorldParams): void {
@@ -101,6 +110,7 @@ export class RigidBodyWorld {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.splashWaves.clear();
     this.propBodies.clear();
     this.staticBridge.clear();
     this.eventQueue.free();

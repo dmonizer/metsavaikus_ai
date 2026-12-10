@@ -209,6 +209,7 @@ export class WorldRuntime {
   lastObservedWeather!: WeatherId;
   lastObservedChunkKey = '';
   lastWindStrength = 0.6;
+  lastWaterSwellStrength = 0;
   lastShelterLabel: string | null = null;
   lastNearFire = 0;
   lastWeatherIntensity = 0;
