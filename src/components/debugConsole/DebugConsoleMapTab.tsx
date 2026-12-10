@@ -77,6 +77,48 @@ export const DebugConsoleMapTab: React.FC<DebugConsoleMapTabProps> = ({
             </button>
           </div>
         </div>
+
+        {snapshot.navigationUiStyle === 'realistic' && (
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[11px] text-[#b9cab8]">
+                Always-Visible HUD Compass
+              </div>
+              <div className="text-[10px] text-[#8ca18b]">
+                Off requires opening [M] map table to read your compass
+              </div>
+            </div>
+            <div
+              data-testid="always-show-compass-toggle"
+              className="inline-flex rounded bg-black/45 border border-white/12 p-0.5 gap-0.5 shrink-0"
+            >
+              <button
+                type="button"
+                data-testid="always-show-compass-on"
+                onClick={() => actions.setAlwaysShowCompass(true)}
+                className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer transition-colors ${
+                  snapshot.alwaysShowCompass
+                    ? 'bg-[#2d4a34] text-[#eef5ec] border border-[#729e7a]/55'
+                    : 'text-[#9bb09a] hover:text-[#dce7da]'
+                }`}
+              >
+                On
+              </button>
+              <button
+                type="button"
+                data-testid="always-show-compass-off"
+                onClick={() => actions.setAlwaysShowCompass(false)}
+                className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer transition-colors ${
+                  !snapshot.alwaysShowCompass
+                    ? 'bg-[#2d4a34] text-[#eef5ec] border border-[#729e7a]/55'
+                    : 'text-[#9bb09a] hover:text-[#dce7da]'
+                }`}
+              >
+                Off (Map Table)
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="shrink-0 rounded-md bg-[#0f1712] border border-white/10 p-3 space-y-2">

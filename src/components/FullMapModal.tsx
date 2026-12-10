@@ -2,20 +2,36 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Crosshair, MapPin as MapPinIcon, Maximize2, Minus, Plus, X } from 'lucide-react';
 import { NavigationMode } from '../game/itemCatalog';
 import {
-  computeFullMapViewport,
   DEFAULT_NAVIGATION_UI_STYLE,
   formatCompassLabel,
-  fullMapScreenToWorld,
-  fullMapWorldToScreen,
+  type MapPencilState,
   type NavigationUiStyle,
 } from '../world/minimapMath';
 import { FULL_MAP_MAX_ZOOM } from '../world/minimapMath/fullMapView';
-import { WORLD_HALF, WORLD_SIZE } from '../world/terrainMath';
 import { getNavigationModeLabel, useLanguage } from '../i18n/i18n';
+import { FullMapLegend } from './fullMap/FullMapLegend';
 import { MapPinsOverlay, type PinDraft } from './fullMap/MapPinsOverlay';
+import {
+  RealisticMapToolbar,
+  type RealisticMapTool,
+} from './fullMap/RealisticMapToolbar';
+import { TabletopCompass } from './fullMap/TabletopCompass';
+import {
+  FULL_MAP_MIN_ZOOM,
+  useFullMapInteraction,
+} from './fullMap/useFullMapInteraction';
 import { HoldActionButton } from './HoldActionButton';
 import { LanguageSwitcher } from './LanguageSwitcher';
-import type { MapPin, MapPinsState } from './worldRuntimeContracts';
+import {
+  clearPencilAnnotationsFromState,
+  loadMapPencilState,
+  saveMapPencilState,
+} from './runtime/mapPencilStore';
+import type {
+  MapPin,
+  MapPinsState,
+  RenderFullMapExtraOptions,
+} from './worldRuntimeContracts';
 import type { MapStickInput } from './useGamepadMenu';
 
 interface FullMapModalProps {
@@ -34,19 +50,17 @@ interface FullMapModalProps {
   onRenameMapPin: (id: string, label: string) => MapPinsState;
   onDeleteMapPin: (id: string) => MapPinsState;
   onSelectMapPin: (id: string | null) => MapPinsState;
-  onRenderMap: (canvas: HTMLCanvasElement, zoom: number, panX: number, panZ: number) => void;
+  onRenderMap: (
+    canvas: HTMLCanvasElement,
+    zoom: number,
+    panX: number,
+    panZ: number,
+    extraOpts?: RenderFullMapExtraOptions
+  ) => void;
   onClose: () => void;
 }
 
-const MIN_ZOOM = 1.0;
 const ZOOM_BUTTON_FACTOR = 1.4;
-const STICK_ZOOM_RATE = 1.25;
-const STICK_PAN_RATE = WORLD_SIZE * 0.55;
-const FITTED_VIEW = { zoom: MIN_ZOOM, x: 0, z: 0 };
-
-function clampZoom(zoom: number): number {
-  return Math.max(MIN_ZOOM, Math.min(FULL_MAP_MAX_ZOOM, zoom));
-}
 
 export const FullMapModal: React.FC<FullMapModalProps> = ({
   worldSeed,
@@ -69,50 +83,94 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
 }) => {
   const { t, lang } = useLanguage();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [{ zoom, x: panX, z: panZ }, setView] = useState(FITTED_VIEW);
-  const [isDragging, setIsDragging] = useState<boolean>(false);
   const [viewportTick, setViewportTick] = useState<number>(0);
   const [pinsState, setPinsState] = useState<MapPinsState>(() => getMapPinsState());
   const [pinsOpen, setPinsOpen] = useState<boolean>(false);
   const [pinDraft, setPinDraft] = useState<PinDraft | null>(null);
+  const [realisticTool, setRealisticTool] = useState<RealisticMapTool>('pan');
+  const [rotationDeg, setRotationDeg] = useState<number>(0);
+  const [pencilState, setPencilState] = useState<MapPencilState>(() =>
+    loadMapPencilState(worldSeed)
+  );
 
-  const dragRef = useRef<{
-    active: boolean;
-    moved: boolean;
-    startClientX: number;
-    startClientY: number;
-    startPanX: number;
-    startPanZ: number;
-  }>({
-    active: false,
-    moved: false,
-    startClientX: 0,
-    startClientY: 0,
-    startPanX: 0,
-    startPanZ: 0,
-  });
-
+  const isRealistic = navigationUiStyle === 'realistic';
+  const rotationRad = isRealistic ? (rotationDeg * Math.PI) / 180 : 0;
   const hasPaperMap = navigationMode === 'map' || navigationMode === 'both';
   const hasCompass = navigationMode === 'compass' || navigationMode === 'both';
-  const hasLivePos = navigationMode === 'both';
+  const hasLivePos = !isRealistic && navigationMode === 'both';
 
-  const clampPan = useCallback((px: number, pz: number, z: number) => {
-    const maxPan = WORLD_HALF * Math.max(0, 1 - 1 / z);
-    return {
-      x: Math.max(-maxPan, Math.min(maxPan, px)),
-      z: Math.max(-maxPan, Math.min(maxPan, pz)),
-    };
-  }, []);
+  const commitPencilState = useCallback(
+    (next: MapPencilState) => {
+      setPencilState(next);
+      saveMapPencilState(worldSeed, next);
+    },
+    [worldSeed]
+  );
+
+  const {
+    zoom,
+    panX,
+    panZ,
+    isDragging,
+    draftLine,
+    applyZoom,
+    handleWheel,
+    handleMouseDown,
+    focusOnWorldPoint,
+    resetView,
+  } = useFullMapInteraction({
+    canvasRef,
+    isRealistic,
+    hasPaperMap,
+    realisticTool,
+    rotationRad,
+    pinsState,
+    pencilState,
+    mapStickInput,
+    onSelectMapPin,
+    setPinsState,
+    setPinDraft,
+    commitPencilState,
+  });
 
   useEffect(() => {
     setPinsState(getMapPinsState());
+    setPencilState(loadMapPencilState(worldSeed));
   }, [worldSeed, getMapPinsState]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    onRenderMap(canvas, zoom, panX, panZ);
-  }, [onRenderMap, zoom, panX, panZ, fogVersion, navigationMode, lang, viewportTick, pinsState]);
+    onRenderMap(
+      canvas,
+      zoom,
+      panX,
+      panZ,
+      isRealistic
+        ? {
+            rotationRad,
+            pencilMarks: pencilState.marks,
+            pencilLines: pencilState.lines,
+            pencilDraftLine: draftLine,
+          }
+        : undefined
+    );
+  }, [
+    onRenderMap,
+    zoom,
+    panX,
+    panZ,
+    fogVersion,
+    navigationMode,
+    navigationUiStyle,
+    rotationRad,
+    pencilState,
+    draftLine,
+    isRealistic,
+    lang,
+    viewportTick,
+    pinsState,
+  ]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -124,153 +182,26 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  const handleMapClick = useCallback(
-    (clientX: number, clientY: number) => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const rect = canvas.getBoundingClientRect();
-      const sx = clientX - rect.left;
-      const sy = clientY - rect.top;
-      const vp = computeFullMapViewport(rect.width, rect.height, zoom, panX, panZ);
-      if (
-        sx < vp.topLeftX ||
-        sx > vp.topLeftX + vp.worldDrawSize ||
-        sy < vp.topLeftY ||
-        sy > vp.topLeftY + vp.worldDrawSize
-      ) {
-        return;
-      }
-
-      let hitPin: MapPin | null = null;
-      let hitDist = 16;
-      for (const pin of pinsState.pins) {
-        const pScreen = fullMapWorldToScreen(vp, pin.x, pin.z);
-        const d = Math.hypot(sx - pScreen.sx, sy - (pScreen.sy - 8));
-        if (d < hitDist) {
-          hitDist = d;
-          hitPin = pin;
-        }
-      }
-
-      if (hitPin) {
-        setPinsState(onSelectMapPin(hitPin.id));
-        setPinDraft({
-          mode: 'edit',
-          pinId: hitPin.id,
-          x: hitPin.x,
-          z: hitPin.z,
-          sx,
-          sy,
-          label: hitPin.label,
-        });
-        return;
-      }
-
-      const worldPt = fullMapScreenToWorld(vp, sx, sy);
-      setPinDraft({
-        mode: 'create',
-        x: worldPt.x,
-        z: worldPt.z,
-        sx,
-        sy,
-        label: '',
-      });
-    },
-    [zoom, panX, panZ, pinsState.pins, onSelectMapPin]
-  );
-
   useEffect(() => {
-    const onMouseMove = (e: MouseEvent) => {
-      if (!dragRef.current.active || !canvasRef.current) return;
-      const moveDist = Math.hypot(
-        e.clientX - dragRef.current.startClientX,
-        e.clientY - dragRef.current.startClientY
-      );
-      if (moveDist > 5) {
-        dragRef.current.moved = true;
-      }
-      if (!dragRef.current.moved) return;
-      const rect = canvasRef.current.getBoundingClientRect();
-      const vp = computeFullMapViewport(rect.width, rect.height, zoom, panX, panZ);
-      const dxM = (e.clientX - dragRef.current.startClientX) / vp.pxPerMeter;
-      const dzM = (e.clientY - dragRef.current.startClientY) / vp.pxPerMeter;
-      const { startPanX, startPanZ } = dragRef.current;
-      setView({ zoom, ...clampPan(startPanX - dxM, startPanZ - dzM, zoom) });
-    };
-    const onMouseUp = (e: MouseEvent) => {
-      if (!dragRef.current.active) return;
-      const wasMoved = dragRef.current.moved;
-      dragRef.current.active = false;
-      dragRef.current.moved = false;
-      setIsDragging(false);
-      if (!wasMoved) {
-        handleMapClick(e.clientX, e.clientY);
+    if (!isRealistic || !hasPaperMap) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.code === 'KeyQ') {
+        e.preventDefault();
+        setRotationDeg((deg) => (deg - 15 + 360) % 360);
+      } else if (e.code === 'KeyE') {
+        e.preventDefault();
+        setRotationDeg((deg) => (deg + 15) % 360);
       }
     };
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
-    return () => {
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-    };
-  }, [zoom, panX, panZ, clampPan, handleMapClick]);
-
-  const applyZoom = useCallback(
-    (nextZoom: number) => {
-      const clamped = clampZoom(Math.round(nextZoom * 100) / 100);
-      setView((previous) => ({ zoom: clamped, ...clampPan(previous.x, previous.z, clamped) }));
-    },
-    [clampPan]
-  );
-
-  useEffect(() => {
-    mapStickInput.current = (zoomY, stickX, stickY, deltaSeconds) => {
-      if (dragRef.current.active || deltaSeconds <= 0) return;
-      setView((previous) => {
-        const nextZoom = clampZoom(previous.zoom * Math.exp(-zoomY * STICK_ZOOM_RATE * deltaSeconds));
-        const panStep = STICK_PAN_RATE * deltaSeconds / nextZoom;
-        const { x, z } = clampPan(previous.x + stickX * panStep, previous.z + stickY * panStep, nextZoom);
-        return nextZoom === previous.zoom && x === previous.x && z === previous.z
-          ? previous : { zoom: nextZoom, x, z };
-      });
-    };
-    return () => { mapStickInput.current = null; };
-  }, [clampPan, mapStickInput]);
-
-  const handleWheel = useCallback(
-    (e: React.WheelEvent<HTMLCanvasElement>) => {
-      e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-      applyZoom(zoom * factor);
-    },
-    [zoom, applyZoom]
-  );
-
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent<HTMLCanvasElement>) => {
-      if (e.button !== 0) return;
-      dragRef.current = {
-        active: true,
-        moved: false,
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        startPanX: panX,
-        startPanZ: panZ,
-      };
-      setIsDragging(true);
-    },
-    [panX, panZ]
-  );
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isRealistic, hasPaperMap]);
 
   const handleRecenter = useCallback(() => {
     if (!hasLivePos) return;
-    const nextZoom = Math.max(zoom, 7.2);
-    setView({ zoom: nextZoom, ...clampPan(playerX, playerZ, nextZoom) });
-  }, [hasLivePos, zoom, playerX, playerZ, clampPan]);
-
-  const handleResetView = useCallback(() => {
-    setView(FITTED_VIEW);
-  }, []);
+    focusOnWorldPoint(playerX, playerZ, 7.2);
+  }, [hasLivePos, playerX, playerZ, focusOnWorldPoint]);
 
   const handleSubmitDraft = useCallback(() => {
     if (!pinDraft) return;
@@ -285,8 +216,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
   const handleAddPinAtSpot = useCallback(() => {
     const x = hasLivePos ? playerX : panX;
     const z = hasLivePos ? playerZ : panZ;
-    const canvas = canvasRef.current;
-    const rect = canvas?.getBoundingClientRect();
+    const rect = canvasRef.current?.getBoundingClientRect();
     const sx = rect ? rect.width * 0.5 : 320;
     const sy = rect ? rect.height * 0.5 : 220;
     setPinDraft({ mode: 'create', x, z, sx, sy, label: '' });
@@ -294,10 +224,9 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
 
   const handleCenterOnPin = useCallback(
     (pin: MapPin) => {
-      const nextZoom = Math.max(zoom, 6.0);
-      setView({ zoom: nextZoom, ...clampPan(pin.x, pin.z, nextZoom) });
+      focusOnWorldPoint(pin.x, pin.z, 6.0);
     },
-    [zoom, clampPan]
+    [focusOnWorldPoint]
   );
 
   const canvasRect = canvasRef.current?.getBoundingClientRect();
@@ -324,7 +253,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
               <h2 className="text-lg font-semibold tracking-tight text-[#edf3eb] leading-tight">
                 {hasPaperMap ? t('fullMap.title') : t('fullMap.titleSketch')}
               </h2>
-              {navigationUiStyle === 'realistic' && (
+              {isRealistic && (
                 <span
                   data-testid="full-map-realistic-badge"
                   className="px-2 py-0.5 rounded bg-[#233328] border border-[#729e7a]/45 text-[10px] font-mono uppercase tracking-wider text-[#cfe5cf]"
@@ -342,31 +271,33 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
                 pct: discoveredPercent,
                 nav: getNavigationModeLabel(navigationMode, lang),
               })}
-              {hasCompass ? ` · ${formatCompassLabel(playerYaw)}` : ''}
+              {!isRealistic && hasCompass ? ` · ${formatCompassLabel(playerYaw)}` : ''}
             </p>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <HoldActionButton
-              holdMs={0}
-              data-testid="full-map-pins-toggle"
-              onAction={() => setPinsOpen((open) => !open)}
-              aria-label={t('fullMap.pins.toggleAria')}
-              className={`h-8 px-2.5 flex items-center gap-1.5 rounded-md border text-xs font-medium whitespace-nowrap cursor-pointer ${
-                pinsOpen || pinsState.activePinId
-                  ? 'bg-[#262112] border-[#f4b942]/50 text-[#f8e1a6]'
-                  : 'bg-[#16201a] hover:bg-[#223027] border-white/10 text-[#d4e0d3]'
-              }`}
-            >
-              <MapPinIcon className="w-3.5 h-3.5 text-[#f4b942]" />
-              {t('fullMap.pins.toggle', { count: pinsState.pins.length })}
-            </HoldActionButton>
+            {!isRealistic && (
+              <HoldActionButton
+                holdMs={0}
+                data-testid="full-map-pins-toggle"
+                onAction={() => setPinsOpen((open) => !open)}
+                aria-label={t('fullMap.pins.toggleAria')}
+                className={`h-8 px-2.5 flex items-center gap-1.5 rounded-md border text-xs font-medium whitespace-nowrap cursor-pointer ${
+                  pinsOpen || pinsState.activePinId
+                    ? 'bg-[#262112] border-[#f4b942]/50 text-[#f8e1a6]'
+                    : 'bg-[#16201a] hover:bg-[#223027] border-white/10 text-[#d4e0d3]'
+                }`}
+              >
+                <MapPinIcon className="w-3.5 h-3.5 text-[#f4b942]" />
+                {t('fullMap.pins.toggle', { count: pinsState.pins.length })}
+              </HoldActionButton>
+            )}
 
             <HoldActionButton
               holdMs={0}
               data-testid="full-map-zoom-out"
               onAction={() => applyZoom(zoom / ZOOM_BUTTON_FACTOR)}
-              disabled={zoom <= MIN_ZOOM + 0.01}
+              disabled={zoom <= FULL_MAP_MIN_ZOOM + 0.01}
               aria-label={t('fullMap.zoomOutAria')}
               className="w-8 h-8 flex items-center justify-center rounded-md bg-[#16201a] hover:bg-[#223027] disabled:opacity-40 border border-white/10 text-[#d4e0d3] cursor-pointer disabled:cursor-not-allowed"
             >
@@ -405,7 +336,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
             <HoldActionButton
               holdMs={0}
               data-testid="full-map-reset-btn"
-              onAction={handleResetView}
+              onAction={resetView}
               aria-label={t('fullMap.resetViewAria')}
               className="h-8 px-2.5 flex items-center gap-1.5 rounded-md bg-[#16201a] hover:bg-[#223027] border border-white/10 text-xs text-[#c7d6c6] whitespace-nowrap cursor-pointer"
             >
@@ -429,12 +360,32 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
           </div>
         </div>
 
-        {!hasLivePos && (
+        {isRealistic && (
+          <RealisticMapToolbar
+            tool={realisticTool}
+            rotationDeg={rotationDeg}
+            markCount={pencilState.marks.length}
+            lineCount={pencilState.lines.length}
+            hasPaperMap={hasPaperMap}
+            onSelectTool={setRealisticTool}
+            onRotateBy={(delta) => setRotationDeg((deg) => (deg + delta + 360) % 360)}
+            onResetNorth={() => setRotationDeg(0)}
+            onClearPencil={() => commitPencilState(clearPencilAnnotationsFromState())}
+          />
+        )}
+
+        {((!isRealistic && !hasLivePos) || (isRealistic && !hasPaperMap)) && (
           <div
             data-testid="full-map-mode-notice"
             className="px-5 py-2 bg-[#131c17] border-b border-white/8 text-xs text-[#c6c8b6] shrink-0"
           >
-            {hasPaperMap ? t('fullMap.noticeNoCompass') : t('fullMap.noticeNoMap')}
+            {isRealistic
+              ? hasCompass
+                ? t('fullMap.noticeTableCompassOnly')
+                : t('fullMap.noticeNoMap')
+              : hasPaperMap
+                ? t('fullMap.noticeNoCompass')
+                : t('fullMap.noticeNoMap')}
           </div>
         )}
 
@@ -449,100 +400,44 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
             }`}
           />
 
-          <MapPinsOverlay
-            pinsOpen={pinsOpen}
-            pinsState={pinsState}
-            hasLivePos={hasLivePos}
-            playerX={playerX}
-            playerZ={playerZ}
-            draft={pinDraft}
-            containerW={canvasRect?.width ?? 720}
-            containerH={canvasRect?.height ?? 560}
-            onDraftLabelChange={(label) =>
-              setPinDraft((prev) => (prev ? { ...prev, label } : null))
-            }
-            onSubmitDraft={handleSubmitDraft}
-            onCancelDraft={() => setPinDraft(null)}
-            onStartRenamePin={(pin, sx, sy) =>
-              setPinDraft({
-                mode: 'edit',
-                pinId: pin.id,
-                x: pin.x,
-                z: pin.z,
-                sx,
-                sy,
-                label: pin.label,
-              })
-            }
-            onSelectPin={(id) => setPinsState(onSelectMapPin(id))}
-            onDeletePin={(id) => setPinsState(onDeleteMapPin(id))}
-            onCenterOnPin={handleCenterOnPin}
-            onAddPinAtSpot={handleAddPinAtSpot}
-            onClosePanel={() => setPinsOpen(false)}
-          />
+          {isRealistic && hasCompass && <TabletopCompass playerYaw={playerYaw} />}
+
+          {!isRealistic && (
+            <MapPinsOverlay
+              pinsOpen={pinsOpen}
+              pinsState={pinsState}
+              hasLivePos={hasLivePos}
+              playerX={playerX}
+              playerZ={playerZ}
+              draft={pinDraft}
+              containerW={canvasRect?.width ?? 720}
+              containerH={canvasRect?.height ?? 560}
+              onDraftLabelChange={(label) =>
+                setPinDraft((prev) => (prev ? { ...prev, label } : null))
+              }
+              onSubmitDraft={handleSubmitDraft}
+              onCancelDraft={() => setPinDraft(null)}
+              onStartRenamePin={(pin, sx, sy) =>
+                setPinDraft({
+                  mode: 'edit',
+                  pinId: pin.id,
+                  x: pin.x,
+                  z: pin.z,
+                  sx,
+                  sy,
+                  label: pin.label,
+                })
+              }
+              onSelectPin={(id) => setPinsState(onSelectMapPin(id))}
+              onDeletePin={(id) => setPinsState(onDeleteMapPin(id))}
+              onCenterOnPin={handleCenterOnPin}
+              onAddPinAtSpot={handleAddPinAtSpot}
+              onClosePanel={() => setPinsOpen(false)}
+            />
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 px-5 py-2.5 border-t border-white/10 bg-[#0b110d] text-[11px] text-[#9eb19d] shrink-0">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-[#587c4b] border border-white/25 inline-block" />
-              {t('fullMap.legend.explored')}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-[#131d17] border border-white/20 inline-block" />
-              {t('fullMap.legend.fog')}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-3 h-1 rounded-xs bg-[#d7be92] inline-block" />
-              {t('fullMap.legend.road')}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-3.5 border-t-[1.5px] border-dashed border-[#dac69c] inline-block" />
-              {t('fullMap.legend.boardwalk')}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <svg viewBox="0 0 12 10" className="w-3 h-2.5 shrink-0" aria-hidden="true">
-                <path
-                  d="M1 8.5h10M3.5 8.5 2.5 4M6 8.5V3M8.5 8.5 9.5 4"
-                  stroke="#9ce0f0"
-                  strokeWidth="1.2"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-              </svg>
-              {t('fullMap.legend.wetArea')}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-[#f0ca8a] border border-[#181610] inline-block" />
-              {t('fullMap.legend.village')}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-[#2c4e59] border border-white/20 inline-block" />
-              {t('fullMap.legend.bog')}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#ff9d47] border border-[#121511] inline-block" />
-              {t('fullMap.legend.campfire')}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-0 h-0 border-l-[4.5px] border-l-transparent border-r-[4.5px] border-r-transparent border-b-[8px] border-b-[#8ad192] inline-block" />
-              {t('fullMap.legend.tent')}
-            </span>
-            <span className="inline-flex items-center gap-1.5 text-[#f4dfb0]">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#f4b942] border border-[#121511] inline-block" />
-              {t('fullMap.legend.pin')}
-            </span>
-            {hasLivePos && (
-              <span className="inline-flex items-center gap-1.5 text-[#f4e5bf]">
-                <span className="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-b-[7px] border-b-[#fff5d6] inline-block" />
-                {t('fullMap.legend.player')}
-              </span>
-            )}
-          </div>
-          <span className="font-mono text-[10.5px] text-[#7f937e]">
-            {t(controllerConnected ? 'fullMap.hintController' : 'fullMap.hintPanZoom')}
-          </span>
-        </div>
+        <FullMapLegend navigationUiStyle={navigationUiStyle} hasLivePos={hasLivePos} />
       </div>
     </div>
   );

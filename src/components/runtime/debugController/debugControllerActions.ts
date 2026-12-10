@@ -359,6 +359,25 @@ export function buildDebugActions(host: DebugActionsHost): DebugActions {
       host.pushDebugEvent('debug', 'debug.nav_ui_style', `Navigation UI style: ${style}`, { style });
       host.deps.onPushSurvivalSnapshot();
     },
+    setAlwaysShowCompass: (alwaysShow) => {
+      host.deps.hudBridge.setAlwaysShowCompass(alwaysShow);
+      host.deps.hudBridge.drawMinimapImmediate(
+        host.deps.getMinimap(),
+        host.deps.getInventory(),
+        host.deps.fogOfWar,
+        host.deps.player.pos.x,
+        host.deps.player.pos.z,
+        host.deps.player.yaw,
+        true
+      );
+      host.pushDebugEvent(
+        'debug',
+        'debug.always_show_compass',
+        `Always-visible HUD compass: ${alwaysShow ? 'on' : 'map table only'}`,
+        { alwaysShow }
+      );
+      host.deps.onPushSurvivalSnapshot();
+    },
     teleportTo: (x, z, label) => {
       host.teleportPlayer(x, z, label);
     },

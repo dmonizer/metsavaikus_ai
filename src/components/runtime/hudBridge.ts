@@ -9,6 +9,7 @@ import {
 import { formatGameHour, PlayerSurvivalState } from '../../game/survivalEngine';
 import { getLocalizedBiomeLabel, getWeatherLabel, t } from '../../i18n/i18n';
 import {
+  DEFAULT_ALWAYS_SHOW_COMPASS,
   DEFAULT_NAVIGATION_UI_STYLE,
   FogOfWarMap,
   formatCompassLabel,
@@ -51,6 +52,7 @@ export class HudBridge {
   lastMinimapCanvas: HTMLCanvasElement | null = null;
   lastMinimapMode: NavigationMode = 'none';
   lastMinimapUiStyle: NavigationUiStyle = DEFAULT_NAVIGATION_UI_STYLE;
+  lastMinimapAlwaysShowCompass = DEFAULT_ALWAYS_SHOW_COMPASS;
   lastMinimapYaw = 999;
   lastMinimapX = 999999;
   lastMinimapZ = 999999;
@@ -58,6 +60,7 @@ export class HudBridge {
   lastMinimapPinsKey = '';
   private currentMapPinsState: MapPinsState = emptyMapPinsState();
   private currentNavUiStyle: NavigationUiStyle = DEFAULT_NAVIGATION_UI_STYLE;
+  private currentAlwaysShowCompass = DEFAULT_ALWAYS_SHOW_COMPASS;
 
   setMapPinsState(state: MapPinsState): void {
     this.currentMapPinsState = state;
@@ -69,6 +72,14 @@ export class HudBridge {
 
   getNavigationUiStyle(): NavigationUiStyle {
     return this.currentNavUiStyle;
+  }
+
+  setAlwaysShowCompass(alwaysShow: boolean): void {
+    this.currentAlwaysShowCompass = alwaysShow;
+  }
+
+  getAlwaysShowCompass(): boolean {
+    return this.currentAlwaysShowCompass;
   }
 
   constructor(private readonly hudRefs: WorldHudRefs) {}
@@ -172,6 +183,7 @@ export class HudBridge {
       inventory: cloneInventory(input.inventory),
       navigationMode: getNavigationMode(input.inventory),
       navigationUiStyle: this.currentNavUiStyle,
+      alwaysShowCompass: this.currentAlwaysShowCompass,
       discoveredPercent: input.fogOfWar.getExploredPercent(),
       fogVersion: input.fogOfWar.version,
       playerX: input.playerX,
@@ -223,6 +235,7 @@ export class HudBridge {
     this.lastMinimapCanvas = mmCanvas;
     this.lastMinimapMode = navMode;
     this.lastMinimapUiStyle = this.currentNavUiStyle;
+    this.lastMinimapAlwaysShowCompass = this.currentAlwaysShowCompass;
     this.lastMinimapYaw = playerYaw;
     if (updatePos) {
       this.lastMinimapX = playerX;
@@ -239,9 +252,13 @@ export class HudBridge {
       navMode,
       activePin,
       this.currentMapPinsState.pins,
-      this.currentNavUiStyle
+      this.currentNavUiStyle,
+      this.currentAlwaysShowCompass
     );
-    if (this.hudRefs.compassHeadingEl.current && (navMode === 'compass' || navMode === 'both')) {
+    const showHeading =
+      (navMode === 'compass' || navMode === 'both') &&
+      (this.currentNavUiStyle === 'arcade' || this.currentAlwaysShowCompass);
+    if (this.hudRefs.compassHeadingEl.current && showHeading) {
       this.hudRefs.compassHeadingEl.current.textContent = formatCompassLabel(playerYaw);
     }
   }
@@ -261,8 +278,10 @@ export class HudBridge {
       return { redrew: false, minimapMs: 0 };
     }
     const uiStyle = this.currentNavUiStyle;
+    const alwaysShowCompass = this.currentAlwaysShowCompass;
     const isArcade = uiStyle === 'arcade';
-    const needsYawRedraw = navMode === 'compass' || navMode === 'both';
+    const needsYawRedraw =
+      (navMode === 'compass' || navMode === 'both') && (isArcade || alwaysShowCompass);
     const needsPosRedraw = isArcade && navMode === 'both';
     const needsFogRedraw =
       isArcade &&
@@ -277,7 +296,9 @@ export class HudBridge {
       ? `${activePin?.id ?? ''}:${activePin?.x ?? 0}:${activePin?.z ?? 0}:${this.currentMapPinsState.pins.length}`
       : '';
     const pinsChanged = pinsKey !== this.lastMinimapPinsKey;
-    const uiStyleChanged = uiStyle !== this.lastMinimapUiStyle;
+    const uiStyleChanged =
+      uiStyle !== this.lastMinimapUiStyle ||
+      alwaysShowCompass !== this.lastMinimapAlwaysShowCompass;
     const mmChanged =
       mmCanvas !== this.lastMinimapCanvas ||
       navMode !== this.lastMinimapMode ||
@@ -304,6 +325,7 @@ export class HudBridge {
     this.lastMinimapCanvas = mmCanvas;
     this.lastMinimapMode = navMode;
     this.lastMinimapUiStyle = uiStyle;
+    this.lastMinimapAlwaysShowCompass = alwaysShowCompass;
     this.lastMinimapYaw = playerYaw;
     this.lastMinimapX = playerX;
     this.lastMinimapZ = playerZ;
@@ -317,7 +339,8 @@ export class HudBridge {
       navMode,
       activePin,
       this.currentMapPinsState.pins,
-      uiStyle
+      uiStyle,
+      alwaysShowCompass
     );
     if (this.hudRefs.compassHeadingEl.current && needsYawRedraw) {
       this.hudRefs.compassHeadingEl.current.textContent = formatCompassLabel(playerYaw);

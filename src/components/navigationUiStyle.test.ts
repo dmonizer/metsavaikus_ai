@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createInventoryFromPacking } from '../game/itemCatalog';
 import { createInitialSurvivalState } from '../game/survivalEngine';
 import {
+  DEFAULT_ALWAYS_SHOW_COMPASS,
   DEFAULT_NAVIGATION_UI_STYLE,
   FogOfWarMap,
   type MinimapRenderer,
@@ -39,10 +40,10 @@ describe('navigationUiStyle HudBridge switching', () => {
     assert.equal(DEFAULT_NAVIGATION_UI_STYLE, 'arcade');
     assert.equal(bridge.getNavigationUiStyle(), 'arcade');
 
-    const drawStyles: Array<NavigationUiStyle | undefined> = [];
+    const drawCalls: Array<{ uiStyle?: NavigationUiStyle; alwaysShow?: boolean }> = [];
     const mockMinimap: MinimapRenderer = {
-      draw: (_canvas, _px, _pz, _yaw, _mode, _activePin, _pins, uiStyle) => {
-        drawStyles.push(uiStyle);
+      draw: (_canvas, _px, _pz, _yaw, _mode, _activePin, _pins, uiStyle, alwaysShow) => {
+        drawCalls.push({ uiStyle, alwaysShow });
       },
       drawFullMap: () => {},
       dispose: () => {},
@@ -71,9 +72,11 @@ describe('navigationUiStyle HudBridge switching', () => {
       collapseProgress: 0,
     });
     assert.equal(snapArcade.navigationUiStyle, 'arcade');
+    assert.equal(DEFAULT_ALWAYS_SHOW_COMPASS, true);
+    assert.equal(snapArcade.alwaysShowCompass, true);
 
     bridge.drawMinimapImmediate(mockMinimap, inv, fog, 0, 0, 0, true);
-    assert.deepEqual(drawStyles, ['arcade']);
+    assert.deepEqual(drawCalls, [{ uiStyle: 'arcade', alwaysShow: true }]);
 
     bridge.setNavigationUiStyle('realistic');
     const snapRealistic = bridge.buildSurvivalSnapshot({
@@ -98,14 +101,22 @@ describe('navigationUiStyle HudBridge switching', () => {
 
     const switchedRedraw = bridge.maybeRedrawMinimap(mockMinimap, inv, fog, 0, 0, 0, 0.01);
     assert.equal(switchedRedraw.redrew, true);
-    assert.deepEqual(drawStyles, ['arcade', 'realistic']);
+    assert.deepEqual(drawCalls[1], { uiStyle: 'realistic', alwaysShow: true });
 
     fog.revealAt(100, 100);
     const gpsMoveRedraw = bridge.maybeRedrawMinimap(mockMinimap, inv, fog, 40, 40, 0, 0.2);
     assert.equal(gpsMoveRedraw.redrew, false, 'realistic dial must not redraw purely for GPS movement or fog');
 
     const yawRedraw = bridge.maybeRedrawMinimap(mockMinimap, inv, fog, 40, 40, 0.5, 0.2);
-    assert.equal(yawRedraw.redrew, true, 'realistic compass dial must still track yaw heading');
-    assert.equal(drawStyles[drawStyles.length - 1], 'realistic');
+    assert.equal(yawRedraw.redrew, true, 'realistic compass dial must still track yaw heading when alwaysShowCompass is true');
+    assert.equal(drawCalls[drawCalls.length - 1].uiStyle, 'realistic');
+
+    bridge.setAlwaysShowCompass(false);
+    const hiddenSwitch = bridge.maybeRedrawMinimap(mockMinimap, inv, fog, 40, 40, 0.5, 0.01);
+    assert.equal(hiddenSwitch.redrew, true);
+    assert.deepEqual(drawCalls[drawCalls.length - 1], { uiStyle: 'realistic', alwaysShow: false });
+
+    const yawWhileHidden = bridge.maybeRedrawMinimap(mockMinimap, inv, fog, 40, 40, 1.3, 0.2);
+    assert.equal(yawWhileHidden.redrew, false, 'HUD dial must not update on yaw when always-visible compass is off');
   });
 });

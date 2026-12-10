@@ -67,8 +67,14 @@ export function GameplayOverlays({
   } = modals;
 
   const handleRenderFullMap = useCallback(
-    (canvas: HTMLCanvasElement, zoom: number, panX: number, panZ: number) => {
-      actionsRef.current?.renderFullMap(canvas, zoom, panX, panZ);
+    (
+      canvas: HTMLCanvasElement,
+      zoom: number,
+      panX: number,
+      panZ: number,
+      extraOpts?: import('../worldRuntimeContracts').RenderFullMapExtraOptions
+    ) => {
+      actionsRef.current?.renderFullMap(canvas, zoom, panX, panZ, extraOpts);
     },
     [actionsRef]
   );

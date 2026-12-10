@@ -2,8 +2,19 @@ import { clamp, WORLD_HALF, WORLD_SIZE } from '../terrainMath';
 import { WorldBlueprint } from '../worldBlueprint';
 import type { FogOfWarMap } from './fogOfWar';
 import { drawFullMapLabels, type LabelRect } from './fullMapLabels';
+import {
+  drawArcadeNorthRose,
+  drawCampfireAndTentMarkers,
+  drawMapScaleBar,
+  drawPinGlyph,
+} from './fullMapOverlays';
 import { drawMapVectors } from './mapVectorDraw';
 import type { MapVectorBounds, MapVectorGeometry } from './mapVectors';
+import {
+  drawPencilAnnotations,
+  drawRealisticNorthAndDeclination,
+  drawRealisticPaperGrid,
+} from './navMapSheet';
 import type { FullMapDrawOptions, MapPin } from './types';
 
 export const FULL_MAP_MAX_ZOOM = 14.4;
@@ -14,6 +25,7 @@ export interface FullMapViewportTransform {
   zoom: number;
   panX: number;
   panZ: number;
+  rotationRad: number;
   pxPerMeter: number;
   worldDrawSize: number;
   topLeftX: number;
@@ -25,7 +37,8 @@ export function computeFullMapViewport(
   cssH: number,
   zoomInput: number,
   panXInput: number,
-  panZInput: number
+  panZInput: number,
+  rotationRad = 0
 ): FullMapViewportTransform {
   const safeW = Math.max(240, cssW);
   const safeH = Math.max(240, cssH);
@@ -45,6 +58,7 @@ export function computeFullMapViewport(
     zoom,
     panX,
     panZ,
+    rotationRad: Number.isFinite(rotationRad) ? rotationRad : 0,
     pxPerMeter,
     worldDrawSize,
     topLeftX,
@@ -57,9 +71,19 @@ export function fullMapWorldToScreen(
   wx: number,
   wz: number
 ): { sx: number; sy: number } {
+  const dx = (wx - vp.panX) * vp.pxPerMeter;
+  const dz = (wz - vp.panZ) * vp.pxPerMeter;
+  if (vp.rotationRad === 0) {
+    return {
+      sx: vp.cssW * 0.5 + dx,
+      sy: vp.cssH * 0.5 + dz,
+    };
+  }
+  const cosR = Math.cos(vp.rotationRad);
+  const sinR = Math.sin(vp.rotationRad);
   return {
-    sx: vp.cssW * 0.5 + (wx - vp.panX) * vp.pxPerMeter,
-    sy: vp.cssH * 0.5 + (wz - vp.panZ) * vp.pxPerMeter,
+    sx: vp.cssW * 0.5 + dx * cosR - dz * sinR,
+    sy: vp.cssH * 0.5 + dx * sinR + dz * cosR,
   };
 }
 
@@ -68,9 +92,21 @@ export function fullMapScreenToWorld(
   sx: number,
   sy: number
 ): { x: number; z: number } {
+  const vx = sx - vp.cssW * 0.5;
+  const vy = sy - vp.cssH * 0.5;
+  if (vp.rotationRad === 0) {
+    return {
+      x: clamp(vp.panX + vx / vp.pxPerMeter, -WORLD_HALF, WORLD_HALF),
+      z: clamp(vp.panZ + vy / vp.pxPerMeter, -WORLD_HALF, WORLD_HALF),
+    };
+  }
+  const cosR = Math.cos(vp.rotationRad);
+  const sinR = Math.sin(vp.rotationRad);
+  const dx = (vx * cosR + vy * sinR) / vp.pxPerMeter;
+  const dz = (-vx * sinR + vy * cosR) / vp.pxPerMeter;
   return {
-    x: clamp(vp.panX + (sx - vp.cssW * 0.5) / vp.pxPerMeter, -WORLD_HALF, WORLD_HALF),
-    z: clamp(vp.panZ + (sy - vp.cssH * 0.5) / vp.pxPerMeter, -WORLD_HALF, WORLD_HALF),
+    x: clamp(vp.panX + dx, -WORLD_HALF, WORLD_HALF),
+    z: clamp(vp.panZ + dz, -WORLD_HALF, WORLD_HALF),
   };
 }
 
@@ -84,42 +120,6 @@ export interface FullMapViewInput {
   unexploredCanvas: HTMLCanvasElement;
   fogOfWar?: FogOfWarMap;
   getFogMaskCanvas(): HTMLCanvasElement | null;
-}
-
-function drawPinGlyph(
-  ctx: CanvasRenderingContext2D,
-  sx: number,
-  sy: number,
-  isActive: boolean
-): void {
-  ctx.save();
-  ctx.translate(sx, sy);
-
-  if (isActive) {
-    ctx.strokeStyle = 'rgba(248, 200, 92, 0.72)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(0, -7, 10.5, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  ctx.fillStyle = isActive ? '#f4b942' : '#d6ccb4';
-  ctx.strokeStyle = '#0e130f';
-  ctx.lineWidth = 1.7;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.bezierCurveTo(-5.5, -5.8, -6.4, -10.5, -6.4, -13.2);
-  ctx.arc(0, -13.2, 6.4, Math.PI, 0, false);
-  ctx.bezierCurveTo(6.4, -10.5, 5.5, -5.8, 0, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#111612';
-  ctx.beginPath();
-  ctx.arc(0, -13.2, 2.3, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
 }
 
 export function drawFullMapView(view: FullMapViewInput): void {
@@ -153,95 +153,125 @@ export function drawFullMapView(view: FullMapViewInput): void {
   const vCtx = vectorLayerCanvas.getContext('2d');
   if (!ctx || !vCtx) return;
 
-  const vp = computeFullMapViewport(cssW, cssH, opts.zoom, opts.panX, opts.panZ);
+  const isRealistic = opts.uiStyle === 'realistic';
+  const rotationRad = isRealistic ? (opts.rotationRad ?? 0) : 0;
+  const vp = computeFullMapViewport(cssW, cssH, opts.zoom, opts.panX, opts.panZ, rotationRad);
   const hasPaperMap = opts.mode === 'map' || opts.mode === 'both';
-  const hasLivePos = opts.mode === 'both';
+  const hasLivePos = !isRealistic && opts.mode === 'both';
+  const showPrintedSheet = !isRealistic || hasPaperMap;
+  const activeFog = isRealistic ? undefined : fogOfWar;
   const worldToScreen = (wx: number, wz: number) => fullMapWorldToScreen(vp, wx, wz);
+  const unrotatedToScreen = (wx: number, wz: number) => ({
+    sx: cssW * 0.5 + (wx - vp.panX) * vp.pxPerMeter,
+    sy: cssH * 0.5 + (wz - vp.panZ) * vp.pxPerMeter,
+  });
 
+  const absCos = Math.abs(Math.cos(rotationRad));
+  const absSin = Math.abs(Math.sin(rotationRad));
+  const halfSpanXM = ((absCos * cssW + absSin * cssH) * 0.5) / vp.pxPerMeter;
+  const halfSpanZM = ((absSin * cssW + absCos * cssH) * 0.5) / vp.pxPerMeter;
   const viewBounds: MapVectorBounds = {
-    minX: Math.max(-WORLD_HALF, vp.panX - (cssW * 0.5) / vp.pxPerMeter),
-    maxX: Math.min(WORLD_HALF, vp.panX + (cssW * 0.5) / vp.pxPerMeter),
-    minZ: Math.max(-WORLD_HALF, vp.panZ - (cssH * 0.5) / vp.pxPerMeter),
-    maxZ: Math.min(WORLD_HALF, vp.panZ + (cssH * 0.5) / vp.pxPerMeter),
+    minX: Math.max(-WORLD_HALF, vp.panX - halfSpanXM),
+    maxX: Math.min(WORLD_HALF, vp.panX + halfSpanXM),
+    minZ: Math.max(-WORLD_HALF, vp.panZ - halfSpanZM),
+    maxZ: Math.min(WORLD_HALF, vp.panZ + halfSpanZM),
   };
 
   vCtx.save();
   vCtx.setTransform(1, 0, 0, 1, 0, 0);
   vCtx.clearRect(0, 0, pxW, pxH);
   vCtx.scale(fullDpr, fullDpr);
+  if (rotationRad !== 0) {
+    vCtx.translate(cssW * 0.5, cssH * 0.5);
+    vCtx.rotate(rotationRad);
+    vCtx.translate(-cssW * 0.5, -cssH * 0.5);
+  }
 
   vCtx.beginPath();
   vCtx.rect(vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
   vCtx.clip();
 
-  vCtx.imageSmoothingEnabled = true;
-  vCtx.drawImage(rasterCanvas, vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
+  if (showPrintedSheet) {
+    vCtx.imageSmoothingEnabled = true;
+    vCtx.drawImage(rasterCanvas, vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
 
-  vCtx.fillStyle = 'rgba(232, 218, 184, 0.2)';
-  vCtx.fillRect(vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
+    vCtx.fillStyle = isRealistic ? 'rgba(232, 218, 184, 0.24)' : 'rgba(232, 218, 184, 0.2)';
+    vCtx.fillRect(vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
 
-  if (hasPaperMap) {
-    if (vp.zoom >= 5.5) {
-      vCtx.strokeStyle = 'rgba(228, 220, 194, 0.06)';
-      vCtx.lineWidth = 0.8;
-      for (let m = -WORLD_HALF + 100; m < WORLD_HALF; m += 100) {
-        if (m % 400 === 0) continue;
-        if (m >= viewBounds.minX && m <= viewBounds.maxX) {
-          const vLine = worldToScreen(m, -WORLD_HALF);
-          vCtx.beginPath();
-          vCtx.moveTo(vLine.sx, vp.topLeftY);
-          vCtx.lineTo(vLine.sx, vp.topLeftY + vp.worldDrawSize);
-          vCtx.stroke();
+    if (isRealistic) {
+      drawRealisticPaperGrid({
+        ctx: vCtx,
+        topLeftX: vp.topLeftX,
+        topLeftY: vp.topLeftY,
+        worldDrawSize: vp.worldDrawSize,
+        pxPerMeter: vp.pxPerMeter,
+        zoom: vp.zoom,
+        viewBounds,
+        unrotatedToScreen,
+      });
+    } else if (hasPaperMap) {
+      if (vp.zoom >= 5.5) {
+        vCtx.strokeStyle = 'rgba(228, 220, 194, 0.06)';
+        vCtx.lineWidth = 0.8;
+        for (let m = -WORLD_HALF + 100; m < WORLD_HALF; m += 100) {
+          if (m % 400 === 0) continue;
+          if (m >= viewBounds.minX && m <= viewBounds.maxX) {
+            const vLine = unrotatedToScreen(m, -WORLD_HALF);
+            vCtx.beginPath();
+            vCtx.moveTo(vLine.sx, vp.topLeftY);
+            vCtx.lineTo(vLine.sx, vp.topLeftY + vp.worldDrawSize);
+            vCtx.stroke();
+          }
+          if (m >= viewBounds.minZ && m <= viewBounds.maxZ) {
+            const hLine = unrotatedToScreen(-WORLD_HALF, m);
+            vCtx.beginPath();
+            vCtx.moveTo(vp.topLeftX, hLine.sy);
+            vCtx.lineTo(vp.topLeftX + vp.worldDrawSize, hLine.sy);
+            vCtx.stroke();
+          }
         }
-        if (m >= viewBounds.minZ && m <= viewBounds.maxZ) {
-          const hLine = worldToScreen(-WORLD_HALF, m);
-          vCtx.beginPath();
-          vCtx.moveTo(vp.topLeftX, hLine.sy);
-          vCtx.lineTo(vp.topLeftX + vp.worldDrawSize, hLine.sy);
-          vCtx.stroke();
-        }
+      }
+
+      vCtx.strokeStyle = 'rgba(228, 220, 194, 0.14)';
+      vCtx.lineWidth = 1;
+      for (let m = -WORLD_HALF + 400; m < WORLD_HALF; m += 400) {
+        const vLine = unrotatedToScreen(m, -WORLD_HALF);
+        vCtx.beginPath();
+        vCtx.moveTo(vLine.sx, vp.topLeftY);
+        vCtx.lineTo(vLine.sx, vp.topLeftY + vp.worldDrawSize);
+        vCtx.stroke();
+
+        const hLine = unrotatedToScreen(-WORLD_HALF, m);
+        vCtx.beginPath();
+        vCtx.moveTo(vp.topLeftX, hLine.sy);
+        vCtx.lineTo(vp.topLeftX + vp.worldDrawSize, hLine.sy);
+        vCtx.stroke();
       }
     }
 
-    vCtx.strokeStyle = 'rgba(228, 220, 194, 0.14)';
-    vCtx.lineWidth = 1;
-    for (let m = -WORLD_HALF + 400; m < WORLD_HALF; m += 400) {
-      const vLine = worldToScreen(m, -WORLD_HALF);
-      vCtx.beginPath();
-      vCtx.moveTo(vLine.sx, vp.topLeftY);
-      vCtx.lineTo(vLine.sx, vp.topLeftY + vp.worldDrawSize);
-      vCtx.stroke();
+    const vectorScale = clamp(Math.sqrt(vp.zoom) * 0.88, 0.85, 2.45);
+    const wetSymbolScale = clamp(Math.sqrt(vp.zoom) * 0.82, 0.72, 1.85);
+    drawMapVectors(vCtx, {
+      bp,
+      vectors,
+      project: (wx, wz) => {
+        const s = unrotatedToScreen(wx, wz);
+        return { px: s.sx, pz: s.sy };
+      },
+      pxPerMeter: vp.pxPerMeter,
+      lineScale: vectorScale,
+      viewBounds,
+      showWetMarkers: true,
+      wetSymbolScale,
+    });
 
-      const hLine = worldToScreen(-WORLD_HALF, m);
-      vCtx.beginPath();
-      vCtx.moveTo(vp.topLeftX, hLine.sy);
-      vCtx.lineTo(vp.topLeftX + vp.worldDrawSize, hLine.sy);
-      vCtx.stroke();
+    const fogMaskCanvas = activeFog ? getFogMaskCanvas() : null;
+    if (fogMaskCanvas) {
+      vCtx.globalCompositeOperation = 'destination-in';
+      vCtx.imageSmoothingEnabled = true;
+      vCtx.drawImage(fogMaskCanvas, vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
+      vCtx.globalCompositeOperation = 'source-over';
     }
-  }
-
-  const vectorScale = clamp(Math.sqrt(vp.zoom) * 0.88, 0.85, 2.45);
-  const wetSymbolScale = clamp(Math.sqrt(vp.zoom) * 0.82, 0.72, 1.85);
-  drawMapVectors(vCtx, {
-    bp,
-    vectors,
-    project: (wx, wz) => {
-      const s = worldToScreen(wx, wz);
-      return { px: s.sx, pz: s.sy };
-    },
-    pxPerMeter: vp.pxPerMeter,
-    lineScale: vectorScale,
-    viewBounds,
-    showWetMarkers: true,
-    wetSymbolScale,
-  });
-
-  const fogMaskCanvas = fogOfWar ? getFogMaskCanvas() : null;
-  if (fogMaskCanvas) {
-    vCtx.globalCompositeOperation = 'destination-in';
-    vCtx.imageSmoothingEnabled = true;
-    vCtx.drawImage(fogMaskCanvas, vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
-    vCtx.globalCompositeOperation = 'source-over';
   }
   vCtx.restore();
 
@@ -249,21 +279,37 @@ export function drawFullMapView(view: FullMapViewInput): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.scale(fullDpr, fullDpr);
 
-  ctx.fillStyle = '#090e0b';
+  ctx.fillStyle = isRealistic ? '#111613' : '#090e0b';
   ctx.fillRect(0, 0, cssW, cssH);
 
   ctx.save();
+  if (rotationRad !== 0) {
+    ctx.translate(cssW * 0.5, cssH * 0.5);
+    ctx.rotate(rotationRad);
+    ctx.translate(-cssW * 0.5, -cssH * 0.5);
+  }
   ctx.beginPath();
   ctx.rect(vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
   ctx.clip();
 
-  ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(unexploredCanvas, vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
-  ctx.drawImage(vectorLayerCanvas, 0, 0, cssW, cssH);
+  if (showPrintedSheet && !isRealistic) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(unexploredCanvas, vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
+  }
+  ctx.restore();
 
-  if (!hasPaperMap) {
-    ctx.fillStyle = 'rgba(18, 25, 20, 0.34)';
-    ctx.fillRect(vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
+  if (showPrintedSheet) {
+    ctx.drawImage(vectorLayerCanvas, 0, 0, cssW, cssH);
+
+    if (!hasPaperMap && !isRealistic) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(18, 25, 20, 0.34)';
+      ctx.fillRect(vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
+      ctx.restore();
+    }
   }
 
   const roseX = cssW - 34;
@@ -273,19 +319,27 @@ export function drawFullMapView(view: FullMapViewInput): void {
   const sbX = cssW - 22 - barPx;
   const sbY = cssH - 22;
 
-  const mapBounds: LabelRect = {
-    x0: Math.max(8, vp.topLeftX + 6),
-    y0: Math.max(8, vp.topLeftY + 6),
-    x1: Math.min(cssW - 8, vp.topLeftX + vp.worldDrawSize - 6),
-    y1: Math.min(cssH - 8, vp.topLeftY + vp.worldDrawSize - 6),
-  };
+  const mapBounds: LabelRect =
+    rotationRad === 0
+      ? {
+          x0: Math.max(8, vp.topLeftX + 6),
+          y0: Math.max(8, vp.topLeftY + 6),
+          x1: Math.min(cssW - 8, vp.topLeftX + vp.worldDrawSize - 6),
+          y1: Math.min(cssH - 8, vp.topLeftY + vp.worldDrawSize - 6),
+        }
+      : {
+          x0: 10,
+          y0: 10,
+          x1: cssW - 10,
+          y1: cssH - 10,
+        };
 
   const placedLabels: LabelRect[] = [
-    { x0: roseX - 24, y0: roseY - 34, x1: roseX + 24, y1: roseY + 24 },
+    { x0: roseX - 28, y0: roseY - 34, x1: roseX + 28, y1: roseY + 38 },
     { x0: sbX - 12, y0: sbY - 22, x1: sbX + barPx + 12, y1: sbY + 8 },
   ];
 
-  const pins: readonly MapPin[] = opts.pins ?? [];
+  const pins: readonly MapPin[] = isRealistic ? [] : (opts.pins ?? []);
   const activePin = opts.activePinId ? pins.find((p) => p.id === opts.activePinId) ?? null : null;
 
   if (hasLivePos && activePin) {
@@ -302,54 +356,8 @@ export function drawFullMapView(view: FullMapViewInput): void {
     ctx.restore();
   }
 
-  if (opts.campfires) {
-    for (const cf of opts.campfires) {
-      if (fogOfWar && !fogOfWar.isExploredAt(cf.x, cf.z, 100)) continue;
-      const cp = worldToScreen(cf.x, cf.z);
-      if (cf.lit) {
-        const glow = ctx.createRadialGradient(cp.sx, cp.sy, 1, cp.sx, cp.sy, 10);
-        glow.addColorStop(0, 'rgba(255, 166, 76, 0.75)');
-        glow.addColorStop(1, 'rgba(255, 120, 40, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(cp.sx, cp.sy, 10, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = cf.lit ? '#ff9d47' : '#8c8a80';
-      ctx.strokeStyle = '#121511';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(cp.sx, cp.sy, 3.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
-
-  if (opts.tents) {
-    for (const tent of opts.tents) {
-      if (fogOfWar && !fogOfWar.isExploredAt(tent.x, tent.z, 100)) continue;
-      const tp = worldToScreen(tent.x, tent.z);
-      ctx.save();
-      ctx.translate(tp.sx, tp.sy);
-      ctx.fillStyle = '#8ad192';
-      ctx.strokeStyle = '#101712';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(0, -6.4);
-      ctx.lineTo(6.2, 4.4);
-      ctx.lineTo(-6.2, 4.4);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#18241b';
-      ctx.beginPath();
-      ctx.moveTo(0, -1.2);
-      ctx.lineTo(2.2, 4.4);
-      ctx.lineTo(-2.2, 4.4);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
+  if (!isRealistic) {
+    drawCampfireAndTentMarkers(ctx, opts.campfires, opts.tents, fogOfWar, worldToScreen);
   }
 
   for (const pin of pins) {
@@ -357,18 +365,30 @@ export function drawFullMapView(view: FullMapViewInput): void {
     drawPinGlyph(ctx, pt.sx, pt.sy, pin.id === activePin?.id);
   }
 
-  drawFullMapLabels({
-    ctx,
-    bp,
-    fogOfWar,
-    bogLabel: opts.bogLabel ?? 'Peat Bog',
-    pins,
-    activePinId: activePin?.id ?? null,
-    pxPerMeter: vp.pxPerMeter,
-    mapBounds,
-    placedLabels,
-    worldToScreen,
-  });
+  if (isRealistic && showPrintedSheet) {
+    drawPencilAnnotations(
+      ctx,
+      opts.pencilMarks ?? [],
+      opts.pencilLines ?? [],
+      opts.pencilDraftLine,
+      worldToScreen
+    );
+  }
+
+  if (showPrintedSheet) {
+    drawFullMapLabels({
+      ctx,
+      bp,
+      fogOfWar: activeFog,
+      bogLabel: opts.bogLabel ?? 'Peat Bog',
+      pins,
+      activePinId: activePin?.id ?? null,
+      pxPerMeter: vp.pxPerMeter,
+      mapBounds,
+      placedLabels,
+      worldToScreen,
+    });
+  }
 
   if (hasLivePos) {
     const pp = worldToScreen(opts.playerX, opts.playerZ);
@@ -408,68 +428,32 @@ export function drawFullMapView(view: FullMapViewInput): void {
     ctx.restore();
   }
 
-  ctx.restore();
+  if (showPrintedSheet) {
+    ctx.save();
+    if (rotationRad !== 0) {
+      ctx.translate(cssW * 0.5, cssH * 0.5);
+      ctx.rotate(rotationRad);
+      ctx.translate(-cssW * 0.5, -cssH * 0.5);
+    }
+    ctx.strokeStyle = hasPaperMap
+      ? 'rgba(222, 206, 170, 0.48)'
+      : 'rgba(176, 192, 174, 0.28)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
+    ctx.restore();
+  }
 
-  ctx.strokeStyle = hasPaperMap
-    ? 'rgba(222, 206, 170, 0.42)'
-    : 'rgba(176, 192, 174, 0.28)';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(vp.topLeftX, vp.topLeftY, vp.worldDrawSize, vp.worldDrawSize);
+  if (isRealistic) {
+    if (showPrintedSheet) {
+      drawRealisticNorthAndDeclination(ctx, roseX, roseY, rotationRad, opts.declinationDeg ?? 8.5);
+    }
+  } else {
+    drawArcadeNorthRose(ctx, roseX, roseY);
+  }
 
-  ctx.save();
-  ctx.fillStyle = 'rgba(11, 17, 13, 0.86)';
-  ctx.strokeStyle = 'rgba(210, 224, 202, 0.25)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(roseX, roseY, 20, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#c84b38';
-  ctx.beginPath();
-  ctx.moveTo(roseX, roseY - 13);
-  ctx.lineTo(roseX + 4.5, roseY - 2);
-  ctx.lineTo(roseX - 4.5, roseY - 2);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = '#cfd9cd';
-  ctx.beginPath();
-  ctx.moveTo(roseX, roseY + 12);
-  ctx.lineTo(roseX + 3.8, roseY - 2);
-  ctx.lineTo(roseX - 3.8, roseY - 2);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = '#f5e9cf';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('N', roseX, roseY - 26);
-  ctx.restore();
-
-  ctx.save();
-  ctx.fillStyle = 'rgba(10, 15, 12, 0.84)';
-  ctx.fillRect(sbX - 10, sbY - 19, barPx + 20, 28);
-  ctx.strokeStyle = 'rgba(216, 228, 210, 0.22)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(sbX - 10, sbY - 19, barPx + 20, 28);
-
-  ctx.strokeStyle = '#e8dfc4';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(sbX, sbY - 4);
-  ctx.lineTo(sbX, sbY);
-  ctx.lineTo(sbX + barPx, sbY);
-  ctx.lineTo(sbX + barPx, sbY - 4);
-  ctx.stroke();
-
-  ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = '#e8dfc4';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'bottom';
-  ctx.fillText(`${targetBarMeters} m`, sbX + barPx * 0.5, sbY - 4);
-  ctx.restore();
+  if (showPrintedSheet) {
+    drawMapScaleBar(ctx, sbX, sbY, barPx, targetBarMeters);
+  }
 
   ctx.restore();
 }

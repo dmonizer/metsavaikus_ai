@@ -37,16 +37,20 @@ export {
   type FullMapViewportTransform,
 } from './minimapMath/fullMapView';
 export { buildRoadPolylines } from './minimapMath/mapVectors';
-export { DEFAULT_NAVIGATION_UI_STYLE } from './minimapMath/types';
+export { DEFAULT_ALWAYS_SHOW_COMPASS, DEFAULT_NAVIGATION_UI_STYLE } from './minimapMath/types';
 export type {
   FullMapCampfireMarker,
   FullMapDrawOptions,
+  MapPencilState,
   MapPin,
   MinimapBoardwalkRect,
   MinimapMode,
   MinimapRenderer,
   NavigationUiStyle,
+  PencilLine,
+  PencilMark,
 } from './minimapMath/types';
+export { drawRealisticTabletopCompass } from './minimapMath/navMapSheet';
 export { BASE_MAP_RASTER_PX, buildMinimapTerrainPixels } from './minimapMath/terrainPixels';
 
 export function createMinimapRenderer(
@@ -72,7 +76,8 @@ export function createMinimapRenderer(
       mode: MinimapMode = 'both',
       activePin: MapPin | null = null,
       pins?: readonly MapPin[],
-      uiStyle: NavigationUiStyle = 'arcade'
+      uiStyle: NavigationUiStyle = 'arcade',
+      alwaysShowCompass = true
     ): void {
       const targetPx = Math.round(cssSize * dpr);
       if (targetCanvas.width !== targetPx || targetCanvas.height !== targetPx) {
@@ -91,6 +96,7 @@ export function createMinimapRenderer(
         playerYaw,
         mode,
         uiStyle,
+        alwaysShowCompass,
         activePin,
         pins,
         getMapSource: () => fogComposite.getActiveMonochromeMapCanvas(),

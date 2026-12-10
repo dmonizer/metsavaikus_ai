@@ -8,8 +8,15 @@ import type { PlayerSurvivalState } from '../game/survivalEngine';
 import type { DebugActions, DebugSnapshot } from '../game/debugTypes';
 import type { DiagnosticsSnapshot, ValidationIssue } from '../soundscape/types';
 import type { CampfireInfo, SleepSpotInfo, TentInfo } from '../world/architectureAndProps';
-import type { NavigationUiStyle } from '../world/minimapMath';
+import type { NavigationUiStyle, PencilLine, PencilMark } from '../world/minimapMath';
 import type { WeatherId } from '../world/weatherAndSky';
+
+export interface RenderFullMapExtraOptions {
+  rotationRad?: number;
+  pencilMarks?: readonly PencilMark[];
+  pencilLines?: readonly PencilLine[];
+  pencilDraftLine?: { x0: number; z0: number; x1: number; z1: number } | null;
+}
 
 export type WorldLoadingStage = 'starting' | 'textures' | 'audio' | 'map' | 'landscape' | 'rendering';
 
@@ -59,6 +66,7 @@ export interface WorldSurvivalSnapshot {
   inventory: import('../game/itemCatalog').InventoryState;
   navigationMode: NavigationMode;
   navigationUiStyle: NavigationUiStyle;
+  alwaysShowCompass: boolean;
   discoveredPercent: number;
   fogVersion: number;
   playerX: number;
@@ -160,7 +168,13 @@ export interface WorldActions {
   boilBottle: (campfireId: string, uid: string) => void;
   startSleep: (spot: SleepSpotInfo, hours: number) => void;
   wakeEarly: () => void;
-  renderFullMap: (canvas: HTMLCanvasElement, zoom: number, panX: number, panZ: number) => void;
+  renderFullMap: (
+    canvas: HTMLCanvasElement,
+    zoom: number,
+    panX: number,
+    panZ: number,
+    extraOpts?: RenderFullMapExtraOptions
+  ) => void;
   getMapPinsState: () => MapPinsState;
   addMapPin: (x: number, z: number, label: string, selectForNav?: boolean) => MapPinsState;
   renameMapPin: (id: string, label: string) => MapPinsState;

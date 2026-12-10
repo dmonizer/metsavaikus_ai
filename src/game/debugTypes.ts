@@ -271,6 +271,7 @@ export interface DebugSnapshot {
   waterDebugMode: WaterDebugMode;
   waterSim: WaterSimDebugSnapshot | null;
   navigationUiStyle: NavigationUiStyle;
+  alwaysShowCompass: boolean;
   teleportLocations: TeleportLocation[];
 }
 
@@ -330,6 +331,7 @@ export interface DebugActions {
   ) => { ok: boolean; message: string };
   revealFullMap: () => void;
   setNavigationUiStyle: (style: NavigationUiStyle) => void;
+  setAlwaysShowCompass: (alwaysShow: boolean) => void;
   teleportTo: (x: number, z: number, label?: string) => void;
   clearEvents: () => void;
   emitDebugEvent: (type: string, payload?: Record<string, unknown>, intensity?: number) => void;

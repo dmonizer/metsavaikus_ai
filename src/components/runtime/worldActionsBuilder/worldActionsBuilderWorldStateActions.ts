@@ -189,7 +189,13 @@ export function buildWorldStateActions(
     stopSoundscapeVoice: (instanceId: string) => deps.soundscape.engine.stopVoice(instanceId),
     reloadSoundscapeConfigJson: (json: string) => deps.soundscape.engine.reloadConfigFromJson(json),
     getSoundscapeConfigJson: () => JSON.stringify(deps.soundscape.engine.getRawConfig(), null, 2),
-    renderFullMap: (canvas: HTMLCanvasElement, zoom: number, panX: number, panZ: number) => {
+    renderFullMap: (
+      canvas: HTMLCanvasElement,
+      zoom: number,
+      panX: number,
+      panZ: number,
+      extraOpts?: import('../../worldRuntimeContracts').RenderFullMapExtraOptions
+    ) => {
       const minimap = deps.getMinimap();
       if (!minimap) return;
       const propsCtx = deps.getPropsCtx();
@@ -209,6 +215,10 @@ export function buildWorldStateActions(
         zoom,
         panX,
         panZ,
+        rotationRad: extraOpts?.rotationRad,
+        pencilMarks: extraOpts?.pencilMarks,
+        pencilLines: extraOpts?.pencilLines,
+        pencilDraftLine: extraOpts?.pencilDraftLine,
         campfires,
         tents,
         pins: pinsState.pins,

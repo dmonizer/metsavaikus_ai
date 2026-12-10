@@ -184,6 +184,7 @@ export class DebugController {
         };
       })(),
       navigationUiStyle: this.deps.hudBridge.getNavigationUiStyle(),
+      alwaysShowCompass: this.deps.hudBridge.getAlwaysShowCompass(),
       teleportLocations: collectTeleportLocations(this),
     };
   }

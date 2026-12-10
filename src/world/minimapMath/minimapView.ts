@@ -12,6 +12,7 @@ export interface MinimapViewInput {
   playerYaw: number;
   mode: MinimapMode;
   uiStyle?: NavigationUiStyle;
+  alwaysShowCompass?: boolean;
   activePin?: MapPin | null;
   pins?: readonly MapPin[];
   getMapSource(): HTMLCanvasElement;
@@ -226,6 +227,7 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
     playerYaw,
     mode,
     uiStyle = 'arcade',
+    alwaysShowCompass = true,
     activePin,
     pins,
     getMapSource,
@@ -244,8 +246,11 @@ export function drawMinimapView(ctx: CanvasRenderingContext2D, view: MinimapView
   const outerR = cssSize * 0.5 - 2;
 
   if (uiStyle === 'realistic') {
-    if (mode === 'map') {
+    if (mode === 'map' || (!alwaysShowCompass && mode === 'both')) {
       drawRealisticPaperMapDial(ctx, cx, cy, outerR);
+    } else if (!alwaysShowCompass && mode === 'compass') {
+      ctx.restore();
+      return;
     } else {
       drawRealisticCompassDial(ctx, cx, cy, outerR, playerYaw, mode === 'both');
     }

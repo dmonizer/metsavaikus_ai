@@ -64,8 +64,15 @@ export function GameplayHud({
     .replaceAll('[R]', `[R · ${button('inspect')}]`) : text;
   const navMode = snapshot?.navigationMode ?? 'both';
   const navUiStyle = snapshot?.navigationUiStyle ?? 'arcade';
+  const alwaysShowCompass = snapshot?.alwaysShowCompass ?? true;
   const showNavCanvas = navMode !== 'none';
-  const showCompassHeading = navMode === 'compass' || navMode === 'both';
+  const isCompassPocketOnly =
+    navUiStyle === 'realistic' && !alwaysShowCompass && navMode === 'compass';
+  const showCompassHeading =
+    (navMode === 'compass' || navMode === 'both') &&
+    (navUiStyle === 'arcade' || alwaysShowCompass);
+  const canOpenMapFromHud =
+    navMode === 'map' || navMode === 'both' || (navUiStyle === 'realistic' && navMode === 'compass');
 
   return (
     <div
@@ -319,61 +326,78 @@ export function GameplayHud({
         {/* Diegetic Navigation Widget (none | compass | map | both) */}
         {showNavCanvas && (
           <div className="flex flex-col items-center gap-1">
-            <div
-              ref={hudRefs.minimapHoldEl}
-              data-testid="minimap-compass"
-              data-nav-mode={navMode}
-              data-nav-ui-style={navUiStyle}
-              role={navMode === 'map' || navMode === 'both' ? 'button' : undefined}
-              tabIndex={navMode === 'map' || navMode === 'both' ? -1 : undefined}
-              onClick={navMode === 'map' || navMode === 'both' ? onToggleFullMap : undefined}
-              title={
-                navMode === 'map' || navMode === 'both' ? t('hud.minimapClickHint') : undefined
-              }
-              aria-label={
-                navUiStyle === 'realistic'
-                  ? navMode === 'compass'
-                    ? t('hud.navAria.realisticCompass')
-                    : navMode === 'map'
-                      ? t('hud.navAria.realisticMap')
-                      : t('hud.navAria.realisticBoth')
-                  : navMode === 'compass'
-                    ? t('hud.navAria.compass')
-                    : navMode === 'map'
-                      ? t('hud.navAria.map')
-                      : t('hud.navAria.both')
-              }
-              className={`hold-feedback relative w-[148px] h-[148px] rounded-full bg-[#0e100f]/88 border shadow-[0_6px_22px_rgba(0,0,0,0.55)] flex items-center justify-center transition-colors ${
-                navMode === 'map' || navMode === 'both'
-                  ? 'pointer-events-auto cursor-pointer border-white/20 hover:border-white/50'
-                  : 'border-white/15'
-              }`}
-            >
-              <canvas
-                ref={hudRefs.minimapCanvasEl}
-                data-testid="minimap-canvas"
-                width={148}
-                height={148}
-                className="w-[148px] h-[148px] rounded-full block"
-              />
-            </div>
-            {showCompassHeading ? (
-              <div
-                ref={hudRefs.compassHeadingEl}
-                data-testid="compass-heading"
-                className="px-2.5 py-0.5 rounded bg-[#0c120e]/90 border border-white/12 font-mono tabular-nums text-[10px] tracking-wider text-[#e5ede3] whitespace-nowrap"
+            {isCompassPocketOnly ? (
+              <button
+                type="button"
+                data-testid="minimap-compass"
+                data-nav-mode={navMode}
+                data-nav-ui-style={navUiStyle}
+                data-compass-hidden="true"
+                onClick={onToggleFullMap}
+                title={t('hud.compassInPackHint')}
+                aria-label={t('hud.compassInPackAria')}
+                className="pointer-events-auto cursor-pointer px-3 py-2 rounded-md bg-[#0e100f]/88 border border-white/20 hover:border-white/50 shadow-[0_6px_18px_rgba(0,0,0,0.5)] text-[11px] font-mono tracking-wider text-[#dce6dc] flex items-center gap-2 transition-colors"
               >
-                N · 357°
-              </div>
+                <span className="w-2 h-2 rounded-full bg-[#d94d3f] inline-block shrink-0" />
+                {t('hud.compassInPackLabel')}
+              </button>
             ) : (
-              <div
-                data-testid="map-mode-caption"
-                className="px-2 py-0.5 font-mono text-[10px] tracking-wider text-[#c9d4c4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
-              >
-                {navUiStyle === 'realistic'
-                  ? t('hud.realisticPaperMapCaption')
-                  : t('hud.paperMapCaption')}
-              </div>
+              <>
+                <div
+                  ref={hudRefs.minimapHoldEl}
+                  data-testid="minimap-compass"
+                  data-nav-mode={navMode}
+                  data-nav-ui-style={navUiStyle}
+                  role={canOpenMapFromHud ? 'button' : undefined}
+                  tabIndex={canOpenMapFromHud ? -1 : undefined}
+                  onClick={canOpenMapFromHud ? onToggleFullMap : undefined}
+                  title={canOpenMapFromHud ? t('hud.minimapClickHint') : undefined}
+                  aria-label={
+                    navUiStyle === 'realistic'
+                      ? navMode === 'compass'
+                        ? t('hud.navAria.realisticCompass')
+                        : navMode === 'map' || !alwaysShowCompass
+                          ? t('hud.navAria.realisticMap')
+                          : t('hud.navAria.realisticBoth')
+                      : navMode === 'compass'
+                        ? t('hud.navAria.compass')
+                        : navMode === 'map'
+                          ? t('hud.navAria.map')
+                          : t('hud.navAria.both')
+                  }
+                  className={`hold-feedback relative w-[148px] h-[148px] rounded-full bg-[#0e100f]/88 border shadow-[0_6px_22px_rgba(0,0,0,0.55)] flex items-center justify-center transition-colors ${
+                    canOpenMapFromHud
+                      ? 'pointer-events-auto cursor-pointer border-white/20 hover:border-white/50'
+                      : 'border-white/15'
+                  }`}
+                >
+                  <canvas
+                    ref={hudRefs.minimapCanvasEl}
+                    data-testid="minimap-canvas"
+                    width={148}
+                    height={148}
+                    className="w-[148px] h-[148px] rounded-full block"
+                  />
+                </div>
+                {showCompassHeading ? (
+                  <div
+                    ref={hudRefs.compassHeadingEl}
+                    data-testid="compass-heading"
+                    className="px-2.5 py-0.5 rounded bg-[#0c120e]/90 border border-white/12 font-mono tabular-nums text-[10px] tracking-wider text-[#e5ede3] whitespace-nowrap"
+                  >
+                    N · 357°
+                  </div>
+                ) : (
+                  <div
+                    data-testid="map-mode-caption"
+                    className="px-2 py-0.5 font-mono text-[10px] tracking-wider text-[#c9d4c4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                  >
+                    {navUiStyle === 'realistic'
+                      ? t('hud.realisticPaperMapCaption')
+                      : t('hud.paperMapCaption')}
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
