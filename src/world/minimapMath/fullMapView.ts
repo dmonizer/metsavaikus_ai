@@ -12,6 +12,7 @@ import { drawMapVectors } from './mapVectorDraw';
 import type { MapVectorBounds, MapVectorGeometry } from './mapVectors';
 import {
   drawPencilAnnotations,
+  drawRealisticGridEdgeLabels,
   drawRealisticNorthAndDeclination,
   drawRealisticPaperGrid,
 } from './navMapSheet';
@@ -445,6 +446,17 @@ export function drawFullMapView(view: FullMapViewInput): void {
 
   if (isRealistic) {
     if (showPrintedSheet) {
+      drawRealisticGridEdgeLabels({
+        ctx,
+        cssW,
+        cssH,
+        roseX,
+        roseY,
+        sbX,
+        sbY,
+        barPx,
+        worldToScreen,
+      });
       drawRealisticNorthAndDeclination(ctx, roseX, roseY, rotationRad, opts.declinationDeg ?? 8.5);
     }
   } else {

@@ -15,6 +15,7 @@ import { buildMapVectorGeometry } from './minimapMath/mapVectors';
 import { drawMinimapView } from './minimapMath/minimapView';
 import {
   drawPencilAnnotations,
+  drawRealisticGridEdgeLabels,
   drawRealisticPaperGrid,
   drawRealisticTabletopCompass,
 } from './minimapMath/navMapSheet';
@@ -325,11 +326,13 @@ describe('Map vectors, labels, resolution, and monochrome minimap', () => {
 
     const fills: string[] = [];
     const texts: string[] = [];
+    const textPositions: Array<{ txt: string; x: number; y: number }> = [];
     const mockGrad = { addColorStop: () => {} };
     const ctx = {
       save: () => {},
       restore: () => {},
       scale: () => {},
+      setTransform: () => {},
       clearRect: () => {},
       beginPath: () => {},
       closePath: () => {},
@@ -349,8 +352,9 @@ describe('Map vectors, labels, resolution, and monochrome minimap', () => {
         fills.push(this.fillStyle);
       },
       stroke: () => {},
-      fillText: (txt: string) => {
+      fillText: (txt: string, x: number, y: number) => {
         texts.push(txt);
+        textPositions.push({ txt, x, y });
       },
       createRadialGradient: () => mockGrad,
       fillStyle: '#000000',
@@ -362,11 +366,12 @@ describe('Map vectors, labels, resolution, and monochrome minimap', () => {
       textBaseline: 'alphabetic',
     } as unknown as CanvasRenderingContext2D;
 
-    drawRealisticTabletopCompass(ctx, 126, 2, 0.5, 8.5);
+    drawRealisticTabletopCompass(ctx, 252, 2, 0.5, 8.5);
     assert.ok(fills.includes('#d94d3f'), 'tabletop compass draws red North magnetic needle');
     assert.ok(texts.includes('N'));
 
     texts.length = 0;
+    textPositions.length = 0;
     drawRealisticPaperGrid({
       ctx,
       topLeftX: vp.topLeftX,
@@ -380,8 +385,23 @@ describe('Map vectors, labels, resolution, and monochrome minimap', () => {
         sy: 300 + (wz - vp.panZ) * vp.pxPerMeter,
       }),
     });
-    assert.ok(texts.includes('A') || texts.includes('E'));
-    assert.ok(texts.includes('5'));
+
+    const zoomedVp = computeFullMapViewport(800, 600, 4.5, 100, -100, 0);
+    drawRealisticGridEdgeLabels({
+      ctx,
+      cssW: 800,
+      cssH: 600,
+      roseX: 766,
+      roseY: 36,
+      sbX: 700,
+      sbY: 578,
+      barPx: 70,
+      worldToScreen: (wx, wz) => fullMapWorldToScreen(zoomedVp, wx, wz),
+    });
+    const letterPos = textPositions.filter((p) => ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].includes(p.txt));
+    const numPos = textPositions.filter((p) => ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'].includes(p.txt));
+    assert.ok(letterPos.length > 0 && letterPos.every((p) => Math.abs(p.y - 21.5) < 2), 'zoomed grid letters pin strictly to top edge');
+    assert.ok(numPos.length > 0 && numPos.every((p) => Math.abs(p.x - 21) < 2), 'zoomed grid numbers pin strictly to left edge');
 
     texts.length = 0;
     drawPencilAnnotations(

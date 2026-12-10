@@ -246,7 +246,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-5xl h-[min(86vh,780px)] rounded-xl bg-[#0d1410]/96 border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.72)] flex flex-col overflow-hidden">
+      <div className="w-[85vw] h-[85vh] min-w-[300px] min-h-[320px] rounded-xl bg-[#0d1410]/96 border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.72)] flex flex-col overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-white/10 shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -389,7 +389,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
           </div>
         )}
 
-        <div className="relative flex-1 min-h-0 bg-[#090e0b]">
+        <div className="relative flex-1 min-h-0 bg-[#090e0b] overflow-hidden">
           <canvas
             ref={canvasRef}
             data-testid="full-map-canvas"

@@ -14,7 +14,66 @@ export interface PaperGridInput {
   unrotatedToScreen: (wx: number, wz: number) => { sx: number; sy: number };
 }
 
+export interface GridEdgeLabelsInput {
+  ctx: CanvasRenderingContext2D;
+  cssW: number;
+  cssH: number;
+  roseX: number;
+  roseY: number;
+  sbX: number;
+  sbY: number;
+  barPx: number;
+  worldToScreen: (wx: number, wz: number) => { sx: number; sy: number };
+}
+
 const GRID_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+
+function clipSegmentToRect(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number
+): { sx: number; sy: number; dirX: number; dirY: number } | null {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let t0 = 0;
+  let t1 = 1;
+
+  const clipTest = (p: number, q: number): boolean => {
+    if (p === 0) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+
+  if (
+    !clipTest(-dx, x0 - minX) ||
+    !clipTest(dx, maxX - x0) ||
+    !clipTest(-dy, y0 - minY) ||
+    !clipTest(dy, maxY - y0)
+  ) {
+    return null;
+  }
+
+  const len = Math.hypot(dx, dy);
+  if (len < 12) return null;
+  return {
+    sx: x0 + t0 * dx,
+    sy: y0 + t0 * dy,
+    dirX: dx / len,
+    dirY: dy / len,
+  };
+}
 
 export function drawRealisticPaperGrid(input: PaperGridInput): void {
   const {
@@ -51,10 +110,8 @@ export function drawRealisticPaperGrid(input: PaperGridInput): void {
 
   ctx.strokeStyle = 'rgba(222, 232, 226, 0.24)';
   ctx.lineWidth = 1.05;
-  ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = 'rgba(240, 234, 214, 0.72)';
 
-  for (let offset = 500, idx = 0; offset < WORLD_HALF * 2; offset += 500, idx++) {
+  for (let offset = 500; offset < WORLD_HALF * 2; offset += 500) {
     const m = -WORLD_HALF + offset;
     const vPt = unrotatedToScreen(m, -WORLD_HALF);
     ctx.beginPath();
@@ -67,24 +124,79 @@ export function drawRealisticPaperGrid(input: PaperGridInput): void {
     ctx.moveTo(topLeftX, hPt.sy);
     ctx.lineTo(topLeftX + worldDrawSize, hPt.sy);
     ctx.stroke();
+  }
+}
 
-    const cellPrevX = unrotatedToScreen(m - 250, -WORLD_HALF).sx;
-    const topLabelY = Math.max(18, topLeftY + 11);
-    if (cellPrevX > topLeftX + 8 && cellPrevX < topLeftX + worldDrawSize - 8) {
-      const letter = GRID_LETTERS[idx] ?? String(idx + 1);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(letter, cellPrevX, topLabelY);
+export function drawRealisticGridEdgeLabels(input: GridEdgeLabelsInput): void {
+  const { ctx, cssW, cssH, roseX, roseY, sbX, sbY, barPx, worldToScreen } = input;
+  const pad = 10;
+  const inset = 11;
+
+  const drawBadge = (x: number, y: number, label: string): void => {
+    if (Math.hypot(x - roseX, y - roseY) < 34) return;
+    if (x >= sbX - 18 && x <= sbX + barPx + 18 && y >= sbY - 26 && y <= sbY + 14) return;
+    ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const w = Math.max(17, ctx.measureText(label).width + 8);
+    ctx.fillStyle = 'rgba(13, 19, 15, 0.84)';
+    ctx.strokeStyle = 'rgba(222, 230, 218, 0.28)';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.roundRect(x - w * 0.5, y - 8, w, 16, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#efe6cb';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x, y + 0.5);
+  };
+
+  ctx.save();
+  for (let idx = 0; idx < 10; idx++) {
+    const start = -WORLD_HALF + idx * 500;
+    const end = Math.min(WORLD_HALF, start + 500);
+    const mid = (start + end) * 0.5;
+
+    const colTop = worldToScreen(mid, -WORLD_HALF);
+    const colBot = worldToScreen(mid, WORLD_HALF);
+    const colEdge = clipSegmentToRect(
+      colTop.sx,
+      colTop.sy,
+      colBot.sx,
+      colBot.sy,
+      pad,
+      pad,
+      cssW - pad,
+      cssH - pad
+    );
+    if (colEdge) {
+      drawBadge(
+        colEdge.sx + colEdge.dirX * inset,
+        colEdge.sy + colEdge.dirY * inset,
+        GRID_LETTERS[idx] ?? String(idx + 1)
+      );
     }
 
-    const cellPrevY = unrotatedToScreen(-WORLD_HALF, m - 250).sy;
-    const leftLabelX = Math.max(16, topLeftX + 12);
-    if (cellPrevY > topLeftY + 10 && cellPrevY < topLeftY + worldDrawSize - 10) {
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(idx + 1), leftLabelX, cellPrevY);
+    const rowLeft = worldToScreen(-WORLD_HALF, mid);
+    const rowRight = worldToScreen(WORLD_HALF, mid);
+    const rowEdge = clipSegmentToRect(
+      rowLeft.sx,
+      rowLeft.sy,
+      rowRight.sx,
+      rowRight.sy,
+      pad,
+      pad,
+      cssW - pad,
+      cssH - pad
+    );
+    if (rowEdge) {
+      drawBadge(
+        rowEdge.sx + rowEdge.dirX * inset,
+        rowEdge.sy + rowEdge.dirY * inset,
+        String(idx + 1)
+      );
     }
   }
+  ctx.restore();
 }
 
 export function drawRealisticNorthAndDeclination(
@@ -246,26 +358,30 @@ export function drawRealisticTabletopCompass(
   playerYaw: number,
   declinationDeg = 0
 ): void {
+  const baseSize = 126;
+  const unitScale = cssSize / baseSize;
   ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, cssSize, cssSize);
+  ctx.scale(unitScale, unitScale);
 
-  const cx = cssSize * 0.5;
-  const cy = cssSize * 0.56;
-  const plateW = cssSize * 0.72;
-  const plateH = cssSize * 0.88;
+  const cx = baseSize * 0.5;
+  const cy = baseSize * 0.56;
+  const plateW = baseSize * 0.72;
+  const plateH = baseSize * 0.88;
   const plateX = cx - plateW * 0.5;
-  const plateY = cssSize * 0.5 - plateH * 0.5;
+  const plateY = baseSize * 0.5 - plateH * 0.5;
 
-  ctx.fillStyle = 'rgba(218, 228, 222, 0.08)';
-  ctx.strokeStyle = 'rgba(220, 230, 222, 0.34)';
+  ctx.fillStyle = 'rgba(226, 236, 230, 0.05)';
+  ctx.strokeStyle = 'rgba(228, 238, 230, 0.56)';
   ctx.lineWidth = 1.2;
   ctx.beginPath();
   ctx.roundRect(plateX, plateY, plateW, plateH, 8);
   ctx.fill();
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(226, 234, 228, 0.25)';
+  ctx.strokeStyle = 'rgba(232, 240, 234, 0.42)';
   ctx.lineWidth = 1;
   for (let i = 1; i <= 7; i++) {
     const ry = plateY + (plateH * i) / 8;
@@ -275,7 +391,7 @@ export function drawRealisticTabletopCompass(
     ctx.stroke();
   }
 
-  ctx.strokeStyle = '#e5ece6';
+  ctx.strokeStyle = 'rgba(242, 248, 244, 0.88)';
   ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.moveTo(cx, plateY + 18);
@@ -288,61 +404,74 @@ export function drawRealisticTabletopCompass(
   const housingR = plateW * 0.44;
   const dialR = housingR - 12;
 
-  ctx.fillStyle = '#0d110e';
+  ctx.fillStyle = 'rgba(10, 14, 12, 0.08)';
   ctx.beginPath();
   ctx.arc(cx, cy, housingR, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(212, 222, 214, 0.32)';
-  ctx.lineWidth = 1.1;
+  ctx.strokeStyle = 'rgba(224, 234, 226, 0.54)';
+  ctx.lineWidth = 1.15;
   ctx.stroke();
 
-  const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, dialR);
-  grad.addColorStop(0, '#1d231f');
-  grad.addColorStop(1, '#0b0e0c');
-  ctx.fillStyle = grad;
+  ctx.fillStyle = 'rgba(12, 16, 14, 0.06)';
   ctx.beginPath();
   ctx.arc(cx, cy, dialR, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(216, 108, 92, 0.65)';
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = 'rgba(228, 102, 86, 0.42)';
+  ctx.lineWidth = 0.85;
+  for (let i = -2; i <= 2; i++) {
+    const mx = cx + i * (dialR * 0.28);
+    const halfSpan = Math.sqrt(Math.max(0, dialR * dialR * 0.78 - (i * dialR * 0.28) ** 2));
+    ctx.beginPath();
+    ctx.moveTo(mx, cy - halfSpan);
+    ctx.lineTo(mx, cy + halfSpan);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = 'rgba(224, 92, 76, 0.72)';
+  ctx.lineWidth = 1.35;
   ctx.beginPath();
   ctx.moveTo(cx, cy - dialR + 2);
   ctx.lineTo(cx, cy - dialR * 0.35);
   ctx.stroke();
 
   const magAngle = -Math.PI * 0.5 + playerYaw + (declinationDeg * Math.PI) / 180;
-  const needleLen = dialR * 0.72;
+  const needleLen = dialR * 0.74;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(magAngle + Math.PI * 0.5);
 
+  ctx.strokeStyle = 'rgba(10, 14, 12, 0.72)';
+  ctx.lineWidth = 1;
+
   ctx.fillStyle = '#d94d3f';
   ctx.beginPath();
   ctx.moveTo(0, -needleLen);
-  ctx.lineTo(5.2, 0);
-  ctx.lineTo(-5.2, 0);
+  ctx.lineTo(4.2, 0);
+  ctx.lineTo(-4.2, 0);
   ctx.closePath();
   ctx.fill();
+  ctx.stroke();
 
-  ctx.fillStyle = '#d6dcd8';
+  ctx.fillStyle = '#e8eeea';
   ctx.beginPath();
-  ctx.moveTo(0, needleLen * 0.8);
-  ctx.lineTo(4.4, 0);
-  ctx.lineTo(-4.4, 0);
+  ctx.moveTo(0, needleLen * 0.82);
+  ctx.lineTo(3.6, 0);
+  ctx.lineTo(-3.6, 0);
   ctx.closePath();
   ctx.fill();
+  ctx.stroke();
 
   ctx.fillStyle = '#1b201d';
-  ctx.strokeStyle = '#d6dcd8';
-  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = '#e5ebe7';
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+  ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
   ctx.restore();
 
-  ctx.strokeStyle = 'rgba(218, 226, 220, 0.32)';
+  ctx.strokeStyle = 'rgba(224, 234, 226, 0.5)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.arc(cx, cy, dialR, 0, Math.PI * 2);
