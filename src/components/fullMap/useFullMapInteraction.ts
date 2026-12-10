@@ -21,11 +21,50 @@ const STICK_ZOOM_RATE = 1.25;
 const STICK_PAN_RATE = WORLD_SIZE * 0.55;
 const FITTED_VIEW = { zoom: FULL_MAP_MIN_ZOOM, x: 0, z: 0 };
 
+export interface FullMapViewState {
+  zoom: number;
+  x: number;
+  z: number;
+}
+
+const persistedMapViews = new Map<number, FullMapViewState>();
+
 function clampZoom(zoom: number): number {
   return Math.max(FULL_MAP_MIN_ZOOM, Math.min(FULL_MAP_MAX_ZOOM, zoom));
 }
 
+function clampPanCoords(px: number, pz: number, z: number): { x: number; z: number } {
+  const maxPan = WORLD_HALF * Math.max(0, 1 - 1 / z);
+  return {
+    x: Math.max(-maxPan, Math.min(maxPan, px)),
+    z: Math.max(-maxPan, Math.min(maxPan, pz)),
+  };
+}
+
+export function getSavedFullMapView(seed: number): FullMapViewState {
+  const saved = persistedMapViews.get(seed);
+  if (!saved || !Number.isFinite(saved.zoom)) return FITTED_VIEW;
+  const zoom = clampZoom(saved.zoom);
+  const clamped = clampPanCoords(
+    Number.isFinite(saved.x) ? saved.x : 0,
+    Number.isFinite(saved.z) ? saved.z : 0,
+    zoom
+  );
+  return { zoom, x: clamped.x, z: clamped.z };
+}
+
+export function saveFullMapView(seed: number, view: FullMapViewState): void {
+  const zoom = clampZoom(view.zoom);
+  const clamped = clampPanCoords(view.x, view.z, zoom);
+  persistedMapViews.set(seed, { zoom, x: clamped.x, z: clamped.z });
+}
+
+export function clearSavedFullMapViews(): void {
+  persistedMapViews.clear();
+}
+
 export interface UseFullMapInteractionParams {
+  worldSeed: number;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   isRealistic: boolean;
   hasPaperMap: boolean;
@@ -42,6 +81,7 @@ export interface UseFullMapInteractionParams {
 
 export function useFullMapInteraction(params: UseFullMapInteractionParams) {
   const {
+    worldSeed,
     canvasRef,
     isRealistic,
     hasPaperMap,
@@ -56,7 +96,9 @@ export function useFullMapInteraction(params: UseFullMapInteractionParams) {
     commitPencilState,
   } = params;
 
-  const [{ zoom, x: panX, z: panZ }, setView] = useState(FITTED_VIEW);
+  const [{ zoom, x: panX, z: panZ }, setView] = useState<FullMapViewState>(() =>
+    getSavedFullMapView(worldSeed)
+  );
   const [isDragging, setIsDragging] = useState(false);
   const [draftLine, setDraftLine] = useState<{
     x0: number;
@@ -87,13 +129,15 @@ export function useFullMapInteraction(params: UseFullMapInteractionParams) {
     lineStartZ: 0,
   });
 
-  const clampPan = useCallback((px: number, pz: number, z: number) => {
-    const maxPan = WORLD_HALF * Math.max(0, 1 - 1 / z);
-    return {
-      x: Math.max(-maxPan, Math.min(maxPan, px)),
-      z: Math.max(-maxPan, Math.min(maxPan, pz)),
-    };
-  }, []);
+  const clampPan = useCallback((px: number, pz: number, z: number) => clampPanCoords(px, pz, z), []);
+
+  useEffect(() => {
+    setView(getSavedFullMapView(worldSeed));
+  }, [worldSeed]);
+
+  useEffect(() => {
+    saveFullMapView(worldSeed, { zoom, x: panX, z: panZ });
+  }, [worldSeed, zoom, panX, panZ]);
 
   const handleMapClick = useCallback(
     (clientX: number, clientY: number) => {

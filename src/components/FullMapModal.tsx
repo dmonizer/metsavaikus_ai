@@ -145,6 +145,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
     focusOnWorldPoint,
     resetView,
   } = useFullMapInteraction({
+    worldSeed,
     canvasRef,
     isRealistic,
     hasPaperMap,
