@@ -1,4 +1,9 @@
-import { getNearestWaterFeatureDistances, getWaterSurfaceAt, worldToVirtualChunk } from '../../world/terrainMath';
+import {
+  getNearestWaterFeatureDistances,
+  getWaterSurfaceAt,
+  isPointNearAnyLakeDisc,
+  worldToVirtualChunk,
+} from '../../world/terrainMath';
 import { computeFogCullDistance } from '../../world/forestFrustumCuller';
 import { collectDynamicWaterObstacles } from '../../world/streamBoulderPromotion';
 import { BASE_GAME_HOURS_PER_SEC } from '../../world/weatherAndSky';
@@ -190,7 +195,8 @@ export function stepWorldFrameScene(
     const waterReach = win.span * 0.9 + 16;
     const nearWater =
       runtime.waterSim.getTestObstacle() !== null ||
-      getNearestWaterFeatureDistances(runtime.player.pos.x, runtime.player.pos.z).waterM <= waterReach;
+      getNearestWaterFeatureDistances(runtime.player.pos.x, runtime.player.pos.z).waterM <= waterReach ||
+      isPointNearAnyLakeDisc(runtime.player.pos.x, runtime.player.pos.z, waterReach);
     runtime.waterSim.setWaterPresent(nearWater);
     if (nearWater && win.enabled && runtime.streamBaseFlow && runtime.propsCtx) {
       const flowRes = runtime.streamBaseFlow.update(
@@ -248,7 +254,8 @@ export function stepWorldFrameScene(
     if (
       runtime.lastWeatherIntensity > 0.25 &&
       runtime.propsCtx &&
-      getNearestWaterFeatureDistances(runtime.camera.position.x, runtime.camera.position.z).waterM <= 18
+      (getNearestWaterFeatureDistances(runtime.camera.position.x, runtime.camera.position.z).waterM <= 18 ||
+        isPointNearAnyLakeDisc(runtime.camera.position.x, runtime.camera.position.z, 18))
     ) {
       const shelters = runtime.propsCtx.shelters;
       runtime.waterSplashVfx.stepRainSplashes(

@@ -154,6 +154,15 @@ export function getNearestWaterFeatureDistances(
   return hydrography.getNearestWaterFeatureDistances(x, z, bp);
 }
 
+export function isPointNearAnyLakeDisc(
+  x: number,
+  z: number,
+  marginM: number,
+  bp: WorldBlueprint = getActiveBlueprint()
+): boolean {
+  return hydrography.isPointNearAnyLakeDisc(x, z, marginM, bp);
+}
+
 export function evaluateTerrainFromNoise(
   x: number,
   z: number,

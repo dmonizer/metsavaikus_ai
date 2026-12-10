@@ -3,6 +3,49 @@ export const WORLD_HALF = WORLD_SIZE / 2;
 export const WORLD_LAYOUT_SCALE = WORLD_SIZE / 1200;
 export const SWAMP_WATER_Y = -1.2;
 export const MIN_BOG_ISLAND_HUT_RADIUS = 26;
+export const WATER_DEPTH_ENCODE_MIN = -0.65;
+export const WATER_DEPTH_ENCODE_RANGE = 2.55;
+
+export interface LakeDiscMetrics {
+  radius: number;
+  rimFadeMargin: number;
+  rimOuterMargin: number;
+  rimStart: number;
+  rimSpan: number;
+}
+
+export function computeFreshwaterLakeRadius(lake: {
+  rx: number;
+  rz: number;
+  wobbleAmp: number;
+}): number {
+  return Math.max(lake.rx, lake.rz) * (1.22 + lake.wobbleAmp * 1.65);
+}
+
+export function computeFreshwaterLakeRimMetrics(lake: {
+  rx: number;
+  rz: number;
+  wobbleAmp: number;
+}): LakeDiscMetrics {
+  const radius = computeFreshwaterLakeRadius(lake);
+  const rimFadeMargin = Math.min(8, Math.max(2.5, radius * 0.16));
+  const rimOuterMargin = Math.min(1.5, radius * 0.04);
+  const rimStart = Math.max(0, radius - rimFadeMargin);
+  const rimSpan = Math.max(1, radius - rimOuterMargin - rimStart);
+  return { radius, rimFadeMargin, rimOuterMargin, rimStart, rimSpan };
+}
+
+export function evaluateWaterRimDepth(
+  rawDepth: number,
+  distFromCenter: number,
+  rimStart: number,
+  rimSpan: number
+): number {
+  if (distFromCenter <= rimStart) return rawDepth;
+  const t = Math.min(1, (distFromCenter - rimStart) / rimSpan);
+  const rimFade = 1 - t * t * (3 - 2 * t);
+  return WATER_DEPTH_ENCODE_MIN + (rawDepth - WATER_DEPTH_ENCODE_MIN) * rimFade;
+}
 
 export interface BogLobeBlueprint {
   x: number;

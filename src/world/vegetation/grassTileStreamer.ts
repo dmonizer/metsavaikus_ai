@@ -26,6 +26,7 @@ import {
   getWaterSurfaceAt,
   sampleTerrainSurface,
   smoothNoise,
+  type WaterSurfaceSample,
 } from '../terrainMath';
 import {
   BakedSlab,
@@ -44,6 +45,15 @@ const _upVec = new THREE.Vector3(0, 1, 0);
 const _tmpQuat = new THREE.Quaternion();
 const _yawQuat = new THREE.Quaternion();
 const _slopeNormal = new THREE.Vector3();
+
+function shouldSkipGrassInWater(
+  water: WaterSurfaceSample | null,
+  maxLakeFloodDepthM: number
+): boolean {
+  if (!water || !water.hasWater || water.kind === 'stream') return false;
+  if (water.kind === 'lake' && water.depth <= maxLakeFloodDepthM) return false;
+  return true;
+}
 
 // The baker runs synchronously. Only shuffled, independently owned slabs leave it.
 function createLayerScratch(count: number) {
@@ -125,7 +135,7 @@ export function bakeGrassTile(
     const py = surf.y;
     if (py < SWAMP_WATER_Y + 0.12) continue;
     const water = tileOverlapsFreshwater ? getWaterSurfaceAt(px, pz, bp, py) : null;
-    if (water && water.hasWater && water.kind !== 'stream') continue;
+    if (shouldSkipGrassInWater(water, 0.28)) continue;
     if (tileOverlapsStreams) {
       const st = getStreamSampleAt(px, pz, bp);
       if (st) {
@@ -216,7 +226,7 @@ export function bakeGrassTile(
     const py = surf.y;
     if (py < SWAMP_WATER_Y + 0.1) continue;
     const water = tileOverlapsFreshwater ? getWaterSurfaceAt(px, pz, bp, py) : null;
-    if (water && water.hasWater && water.kind !== 'stream') continue;
+    if (shouldSkipGrassInWater(water, 0.14)) continue;
     if (tileOverlapsStreams) {
       const st = getStreamSampleAt(px, pz, bp);
       if (st) {
@@ -395,7 +405,7 @@ export function bakeGrassTile(
     const py = surf.y;
     if (py < SWAMP_WATER_Y + 0.16) continue;
     const water = tileOverlapsFreshwater ? getWaterSurfaceAt(px, pz, bp, py) : null;
-    if (water && water.hasWater && water.kind !== 'stream') continue;
+    if (shouldSkipGrassInWater(water, 0.42)) continue;
     let inSlowBrookSedge = false;
     if (tileOverlapsStreams) {
       const st = getStreamSampleAt(px, pz, bp);

@@ -1,10 +1,18 @@
 import * as THREE from 'three';
 import { getStreamSampleAt, getTerrainHeight, SWAMP_WATER_Y } from './terrainMath';
-import { smoothstep } from './terrainRelief';
+import {
+  WATER_DEPTH_ENCODE_MIN,
+  WATER_DEPTH_ENCODE_RANGE,
+  computeFreshwaterLakeRadius,
+  computeFreshwaterLakeRimMetrics,
+  evaluateWaterRimDepth,
+  smoothstep,
+} from './terrainRelief';
 import type { LakeBlueprint } from './worldBlueprint';
 
-export const DEPTH_ENCODE_MIN = -0.65;
-export const DEPTH_ENCODE_RANGE = 2.55;
+export const DEPTH_ENCODE_MIN = WATER_DEPTH_ENCODE_MIN;
+export const DEPTH_ENCODE_RANGE = WATER_DEPTH_ENCODE_RANGE;
+export { computeFreshwaterLakeRadius };
 
 export interface SmoothDepthTextureOptions {
   centerX: number;
@@ -89,12 +97,7 @@ export function buildSmoothWaterDepthTexture(
       const dx = wx - centerX;
       let d = sampleDepth(wx, wz);
       const r = Math.hypot(dx, dz);
-      if (r > rimStart) {
-        const t = Math.min(1, (r - rimStart) / rimSpan);
-        const rimFade = 1 - t * t * (3 - 2 * t);
-        d = DEPTH_ENCODE_MIN + (d - DEPTH_ENCODE_MIN) * rimFade;
-      }
-      raw[row + ix] = d;
+      raw[row + ix] = evaluateWaterRimDepth(d, r, rimStart, rimSpan);
     }
   }
 
@@ -240,10 +243,6 @@ export function buildSmoothBogDepthTexture(
   });
 }
 
-export function computeFreshwaterLakeRadius(lake: LakeBlueprint): number {
-  return Math.max(lake.rx, lake.rz) * (1.22 + lake.wobbleAmp * 1.65);
-}
-
 /**
  * Bakes a smooth signed-depth texture for a freshwater lake while preserving exact
  * stream-mouth depth continuity where incoming woodland brooks merge into the shoreline.
@@ -252,11 +251,9 @@ export function buildSmoothLakeDepthTexture(
   lake: LakeBlueprint,
   isSoftwareGl = false
 ): { texture: THREE.DataTexture; radius: number; size: number } {
-  const radius = computeFreshwaterLakeRadius(lake);
+  const { radius, rimFadeMargin, rimOuterMargin } = computeFreshwaterLakeRimMetrics(lake);
   // Higher shoreline resolution prevents coarse texels from letting raw terrain triangles Z-clip lake water
   const size = isSoftwareGl ? 128 : radius <= 45 ? 256 : 384;
-  const rimFadeMargin = Math.min(8, Math.max(2.5, radius * 0.16));
-  const rimOuterMargin = Math.min(1.5, radius * 0.04);
 
   const texture = buildSmoothWaterDepthTexture({
     centerX: lake.x,

@@ -5,7 +5,13 @@ import type {
   WorldBlueprint,
 } from '../worldBlueprint';
 import { STREAM_SAMPLE_MARGIN } from '../worldBlueprint';
-import { clamp01, evaluateRawBogMask, smoothstep, SWAMP_WATER_Y } from '../terrainRelief';
+import {
+  clamp01,
+  computeFreshwaterLakeRadius,
+  evaluateRawBogMask,
+  smoothstep,
+  SWAMP_WATER_Y,
+} from '../terrainRelief';
 import { getGridCell, pointToSegmentDistance } from './blueprintGrid';
 
 export interface LakeSample {
@@ -194,8 +200,17 @@ export function getNearestWaterFeatureDistances(
 
   for (let i = 0; i < bp.lakes.length; i++) {
     const lk = bp.lakes[i];
-    const approxR = (lk.rx + lk.rz) * 0.5;
-    const d = Math.max(0, Math.hypot(x - lk.x, z - lk.z) - approxR);
+    const dx = x - lk.x;
+    const dz = z - lk.z;
+    const centerDist = Math.hypot(dx, dz);
+    let d = 0;
+    if (centerDist > 1e-4) {
+      const lx = dx * lk.cosRot + dz * lk.sinRot;
+      const lz = -dx * lk.sinRot + dz * lk.cosRot;
+      const invEdge = Math.hypot(lx / lk.rx, lz / lk.rz);
+      const approxEdgeDist = invEdge > 1e-4 ? centerDist / invEdge : (lk.rx + lk.rz) * 0.5;
+      d = Math.max(0, centerDist - approxEdgeDist);
+    }
     if (d < lakeM) lakeM = d;
     if (d < waterM) waterM = d;
   }
@@ -228,4 +243,20 @@ export function getNearestWaterFeatureDistances(
   }
 
   return { waterM, streamM, lakeM, bogPoolM };
+}
+
+export function isPointNearAnyLakeDisc(
+  x: number,
+  z: number,
+  marginM: number,
+  bp: WorldBlueprint
+): boolean {
+  for (let i = 0; i < bp.lakes.length; i++) {
+    const lk = bp.lakes[i];
+    const reach = computeFreshwaterLakeRadius(lk) + marginM;
+    const dx = x - lk.x;
+    const dz = z - lk.z;
+    if (dx * dx + dz * dz <= reach * reach) return true;
+  }
+  return false;
 }
