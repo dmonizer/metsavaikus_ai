@@ -133,6 +133,16 @@ export function useWorldCallbacks(deps: WorldCallbackDeps): WorldCallbacks {
         setActiveContainer(null);
         setFullMapOpen((prev) => !prev);
       },
+      onOpenCourseDebrief: () => {
+        if (document.pointerLockElement) {
+          document.exitPointerLock?.();
+        }
+        setBackpackOpen(false);
+        setActiveSleepSpot(null);
+        setActiveCampfire(null);
+        setActiveContainer(null);
+        setFullMapOpen(true);
+      },
       onCloseModals: closeAllModals,
       onToggleDiagnostics: () => {
         setDiagnosticsOpen((prev) => !prev);

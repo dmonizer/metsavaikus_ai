@@ -1,6 +1,7 @@
 import React from 'react';
 import { MapPin } from 'lucide-react';
 import { DebugActions, DebugSnapshot } from '../../game/debugTypes';
+import { NAVIGATION_COURSE_PRESETS } from '../../game/navigationCourseConfig';
 
 interface DebugConsoleMapTabProps {
   snapshot: DebugSnapshot;
@@ -197,6 +198,116 @@ export const DebugConsoleMapTab: React.FC<DebugConsoleMapTabProps> = ({
             </div>
           </div>
         )}
+      </div>
+
+      <div className="shrink-0 rounded-md bg-[#0f1712] border border-white/10 p-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#f2a6d4]">
+              Orienteering Training (Phase 5)
+            </div>
+            <div className="text-[10.5px] text-[#9eb19d]">
+              {snapshot.navigationCourse.active
+                ? snapshot.navigationCourse.completed
+                  ? 'Course completed'
+                  : `Active · Leg ${snapshot.navigationCourse.activeLegIndex + 1}/${snapshot.navigationCourse.totalLegs} (#${snapshot.navigationCourse.currentLeg?.targetCode ?? '—'})`
+                : 'Inactive — start preset or quick-jump to a leg'}
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="debug-nav-course-toggle"
+            onClick={() =>
+              snapshot.navigationCourse.active
+                ? actions.stopNavigationCourse()
+                : actions.startNavigationCourse(snapshot.navigationCourse.difficulty)
+            }
+            className={`px-2.5 py-1 rounded text-[11px] font-medium border cursor-pointer ${
+              snapshot.navigationCourse.active
+                ? 'bg-[#46252b] hover:bg-[#5c3037] border-[#c26b79]/55 text-[#f7e7e9]'
+                : 'bg-[#2d4a34] hover:bg-[#3a6043] border-[#729e7a]/55 text-[#eef5ec]'
+            }`}
+          >
+            {snapshot.navigationCourse.active ? 'Exit Course' : 'Start Course'}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded bg-black/45 border border-white/12 p-0.5 gap-0.5">
+            {(
+              [
+                { id: 'easy', label: 'Easy' },
+                { id: 'easy_plus', label: 'Easy+' },
+                { id: 'manual', label: 'Manual' },
+              ] as const
+            ).map((diff) => (
+              <button
+                key={diff.id}
+                type="button"
+                data-testid={`debug-nav-diff-${diff.id}`}
+                onClick={() => actions.setNavigationDifficulty(diff.id)}
+                className={`px-2 py-0.5 rounded text-[10.5px] cursor-pointer ${
+                  snapshot.navigationCourse.difficulty === diff.id
+                    ? 'bg-[#2d4a34] text-[#eef5ec] border border-[#729e7a]/55'
+                    : 'text-[#9bb09a] hover:text-[#dce7da]'
+                }`}
+              >
+                {diff.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1">
+            {NAVIGATION_COURSE_PRESETS.map((preset) => {
+              const activePreset = snapshot.navigationCourse.config.presetId === preset.presetId;
+              return (
+                <button
+                  key={preset.presetId}
+                  type="button"
+                  data-testid={`debug-nav-preset-${preset.presetId}`}
+                  onClick={() =>
+                    actions.startNavigationCourse(snapshot.navigationCourse.difficulty, preset)
+                  }
+                  className={`px-2 py-0.5 rounded text-[10px] font-mono border cursor-pointer ${
+                    activePreset
+                      ? 'bg-[#2c4734] border-[#78a882]/60 text-[#eef5ec]'
+                      : 'bg-[#17211b] hover:bg-[#233229] border-white/12 text-[#b9cab8]'
+                  }`}
+                >
+                  {preset.pointCount}p / {preset.maxLegDistanceM}m
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1">
+            {Array.from({ length: snapshot.navigationCourse.totalLegs }, (_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                data-testid={`debug-nav-leg-${idx + 1}`}
+                onClick={() => actions.jumpToNavigationCourseLeg(idx)}
+                className={`px-2 py-0.5 rounded text-[10.5px] font-mono border cursor-pointer ${
+                  snapshot.navigationCourse.active && snapshot.navigationCourse.activeLegIndex === idx
+                    ? 'bg-[#47253b] border-[#ea68b6]/65 text-[#ffd9f0]'
+                    : 'bg-[#17211b] hover:bg-[#233229] border-white/12 text-[#c8d8c6]'
+                }`}
+              >
+                L{idx + 1}
+              </button>
+            ))}
+            {snapshot.navigationCourse.active && (
+              <button
+                type="button"
+                data-testid="debug-nav-debrief-btn"
+                onClick={() => actions.openNavigationDebriefCheck()}
+                className="px-2 py-0.5 rounded text-[10.5px] bg-[#1b2e33] hover:bg-[#244047] border border-[#6cb8ce]/50 text-[#d3f2fa] cursor-pointer"
+              >
+                Debrief
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       <div className="shrink-0 rounded-md bg-[#0f1712] border border-white/10 p-3 space-y-2">

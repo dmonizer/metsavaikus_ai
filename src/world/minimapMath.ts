@@ -41,6 +41,7 @@ export { DEFAULT_ALWAYS_SHOW_COMPASS, DEFAULT_NAVIGATION_UI_STYLE } from './mini
 export type {
   CompassDialParams,
   FullMapCampfireMarker,
+  FullMapCourseOverlay,
   FullMapDrawOptions,
   MapPencilState,
   MapPin,

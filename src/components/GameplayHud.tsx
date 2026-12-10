@@ -139,6 +139,38 @@ export function GameplayHud({
         </div>
       </div>
 
+      {snapshot?.navigationCourse?.active && snapshot.navigationCourse.currentLeg && (
+        <div
+          data-testid="nav-course-hud-banner"
+          className="absolute top-4 left-1/2 -translate-x-1/2 rounded-md bg-[#0c1410]/88 border border-[#ea68b6]/40 px-3.5 py-2 text-center shadow-[0_8px_22px_rgba(0,0,0,0.45)] max-w-sm"
+        >
+          <div className="font-mono text-[11px] font-semibold text-[#f5e8cf]">
+            {t('navCourse.hudBanner', {
+              leg: snapshot.navigationCourse.activeLegIndex + 1,
+              total: snapshot.navigationCourse.totalLegs,
+              title: t(`navCourse.legTitle.${snapshot.navigationCourse.currentLeg.id}` as never),
+              code: snapshot.navigationCourse.currentLeg.targetCode,
+            })}
+          </div>
+          <div className="mt-0.5 flex items-center justify-center gap-2 text-[10.5px] text-[#b8cbb6]">
+            {snapshot.navigationCourse.difficulty === 'manual' ? (
+              <span className="font-mono text-[#f4d7a0]">
+                {t('navCourse.hudGridHint', {
+                  grid: snapshot.navigationCourse.currentLeg.targetGridRef,
+                })}
+              </span>
+            ) : (
+              <span>{snapshot.navigationCourse.currentLeg.featureLabel}</span>
+            )}
+            {snapshot.navigationCourse.wrongDecoyPunches > 0 && (
+              <span className="font-mono text-[#f08b78]">
+                · {t('navCourse.hudDecoys', { count: snapshot.navigationCourse.wrongDecoyPunches })}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Top-Right: Mushroom Basket Counter & Utility Controls */}
       <div className="absolute top-4 right-5 flex items-start gap-2.5">
         <div

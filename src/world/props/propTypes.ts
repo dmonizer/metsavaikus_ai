@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { MushroomSpecies } from '../../game/gameLogic';
+import type { OrienteeringLeg } from '../../game/navigationCourse';
 import type { ContainerLootItem, PropContainerState } from '../../game/containerState';
 import type { ItemId, WaterBottleInstance } from '../../game/itemCatalog';
 import type { ShelterQuality } from '../../game/survivalEngine';
@@ -176,6 +177,7 @@ export interface WorldInteractionHandlers {
   onThrowFirewoodAtCampfire?: (campfire: CampfireInfo) => void;
   onCampfireLogImpact?: (campfire: CampfireInfo, lit: boolean, x: number, y: number, z: number) => void;
   onCampfireLogCaughtFire?: (campfire: CampfireInfo) => void;
+  onPunchOrienteeringControl?: (code: string, x: number, z: number) => void;
 }
 
 export interface WorldEnvironmentAtPoint {
@@ -315,6 +317,8 @@ export interface WorldPropsContext {
   spawnCrateAt: (x: number, z: number, opts?: SpawnCrateOptions) => InteractiveEntry;
   getContainerEntryById: (containerId: string) => InteractiveEntry | null;
   getInspectableMeshes: () => THREE.Object3D[];
+  setNavigationCourseVisible: (visible: boolean) => void;
+  setNavigationCourseLegs: (legs: OrienteeringLeg[]) => void;
   rigidBodyWorld: RigidBodyWorld | null;
   dispose: () => void;
 }

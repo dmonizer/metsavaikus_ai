@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import {
+  DEFAULT_NAVIGATION_DIFFICULTY,
+  type NavigationCourseSnapshot,
+} from '../../game/navigationCourse';
+import { DEFAULT_NAVIGATION_COURSE_CONFIG } from '../../game/navigationCourseConfig';
+import {
   createInitialCompassInstrumentState,
   getActiveDeclinationDeg,
   normalizeDegrees,
@@ -71,6 +76,18 @@ export class HudBridge {
   private currentMapPinsState: MapPinsState = emptyMapPinsState();
   private currentNavUiStyle: NavigationUiStyle = DEFAULT_NAVIGATION_UI_STYLE;
   private currentAlwaysShowCompass = DEFAULT_ALWAYS_SHOW_COMPASS;
+  private currentNavigationCourse: NavigationCourseSnapshot = {
+    active: false,
+    difficulty: DEFAULT_NAVIGATION_DIFFICULTY,
+    config: { ...DEFAULT_NAVIGATION_COURSE_CONFIG },
+    completed: false,
+    activeLegIndex: 0,
+    totalLegs: 5,
+    currentLeg: null,
+    wrongDecoyPunches: 0,
+    completedLegsCount: 0,
+    activeDebrief: null,
+  };
   readonly compassInstrument: CompassInstrumentState = createInitialCompassInstrumentState();
 
   setMapPinsState(state: MapPinsState): void {
@@ -91,6 +108,14 @@ export class HudBridge {
 
   getAlwaysShowCompass(): boolean {
     return this.currentAlwaysShowCompass;
+  }
+
+  setNavigationCourseSnapshot(snapshot: NavigationCourseSnapshot): void {
+    this.currentNavigationCourse = snapshot;
+  }
+
+  getNavigationCourseSnapshot(): NavigationCourseSnapshot {
+    return this.currentNavigationCourse;
   }
 
   setCompassBezelBearing(deg: number): void {
@@ -263,6 +288,7 @@ export class HudBridge {
       waterDepthM: input.waterDepthM,
       sleepProgress: input.sleepProgress,
       collapseProgress: input.collapseProgress,
+      navigationCourse: this.currentNavigationCourse,
     };
   }
 

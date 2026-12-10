@@ -188,6 +188,9 @@ export class DebugController {
       compassDeclinationEnabled: this.deps.hudBridge.compassInstrument.declinationEnabled,
       compassShowNumericBearing: this.deps.hudBridge.compassInstrument.showNumericBearing,
       compassBezelDeg: this.deps.hudBridge.compassInstrument.bezelBearingDeg,
+      navigationCourse:
+        this.deps.getNavigationCourseCtrl?.()?.getSnapshot() ??
+        this.deps.hudBridge.getNavigationCourseSnapshot(),
       teleportLocations: collectTeleportLocations(this),
     };
   }

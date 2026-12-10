@@ -1,7 +1,9 @@
-import type { RefObject } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import type { GamepadAction, GamepadSettings } from '../../game/gamepadInput';
 import type { MushroomBasket } from '../../game/gameLogic';
 import type { PackingSelection } from '../../game/itemCatalog';
+import type { NavigationDifficulty } from '../../game/navigationCourse';
+import type { NavigationCourseConfig } from '../../game/navigationCourseConfig';
 import { GamepadSettingsDialog } from '../GamepadSettingsDialog';
 import {
   LazyChunkBoundary,
@@ -19,6 +21,9 @@ const LazyPackingModal = makeLazyComponent(() =>
 );
 const LazyCollapseOverlay = makeLazyComponent(() =>
   import('../CollapseOverlay').then((m) => ({ default: m.CollapseOverlay }))
+);
+const LazyNavigationTrainingModal = makeLazyComponent(() =>
+  import('../NavigationTrainingModal').then((m) => ({ default: m.NavigationTrainingModal }))
 );
 
 export interface PhaseViewsProps {
@@ -42,6 +47,7 @@ export interface PhaseViewsProps {
   onOpenControls: () => void;
   onCloseControls: () => void;
   onStartPacking: () => void;
+  onStartNavigationTraining: (difficulty: NavigationDifficulty, config: NavigationCourseConfig) => void;
   onBeginFromPacking: () => void;
   onResume: () => void;
   onNewMap: () => void;
@@ -72,6 +78,7 @@ export function PhaseViews({
   onOpenControls,
   onCloseControls,
   onStartPacking,
+  onStartNavigationTraining,
   onBeginFromPacking,
   onResume,
   onNewMap,
@@ -91,6 +98,13 @@ export function PhaseViews({
     handleResolutionAutoReset,
     handleQualityModeChange,
   } = display;
+  const [navSetupOpen, setNavSetupOpen] = useState(false);
+
+  useEffect(() => {
+    if (phase !== 'title') {
+      setNavSetupOpen(false);
+    }
+  }, [phase]);
 
   return (
     <>
@@ -151,7 +165,25 @@ export function PhaseViews({
           onQualityModeChange={handleQualityModeChange}
           onOpenControls={onOpenControls}
           onStartPacking={onStartPacking}
+          onOpenNavigationTraining={() => setNavSetupOpen(true)}
         />
+      )}
+
+      {phase === 'title' && navSetupOpen && (
+        <LazyChunkBoundary
+          fallback={<LazyOverlayLoadingFallback />}
+          onRetry={() => LazyNavigationTrainingModal.reset()}
+          onClose={() => setNavSetupOpen(false)}
+        >
+          <LazyNavigationTrainingModal.Component
+            loadingDisabled={loadingStage !== null}
+            onStart={(diff, cfg) => {
+              setNavSetupOpen(false);
+              onStartNavigationTraining(diff, cfg);
+            }}
+            onClose={() => setNavSetupOpen(false)}
+          />
+        </LazyChunkBoundary>
       )}
 
       {phase === 'paused' && (

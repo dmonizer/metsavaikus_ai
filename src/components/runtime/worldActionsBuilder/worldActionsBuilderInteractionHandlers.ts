@@ -21,6 +21,7 @@ export function buildWorldInteractionHandlers(
       deps.getCallbacks().onOpenSleepModal(spot);
     },
     onToggleCampfire: deps.onToggleCampfire,
+    onPunchOrienteeringControl: deps.onPunchOrienteeringControl,
     onOpenCampfire: (campfire) => {
       deps.setUiModalOpen(true);
       deps.player.resetIdleMotionFlags();

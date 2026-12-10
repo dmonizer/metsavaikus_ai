@@ -3,6 +3,8 @@ import type { ContainerSnapshot } from '../game/containerState';
 import type React from 'react';
 import type { InteractionPromptData, MushroomSpecies } from '../game/gameLogic';
 import type { ItemId, NavigationMode, PackingSelection } from '../game/itemCatalog';
+import type { NavigationCourseSnapshot, NavigationDifficulty } from '../game/navigationCourse';
+import type { NavigationCourseConfig } from '../game/navigationCourseConfig';
 import type { QualityMode, QualityTier, QualityTierName } from '../game/qualityGovernor';
 import type { PlayerSurvivalState } from '../game/survivalEngine';
 import type { DebugActions, DebugSnapshot } from '../game/debugTypes';
@@ -88,6 +90,7 @@ export interface WorldSurvivalSnapshot {
   waterDepthM: number;
   sleepProgress: { elapsedHours: number; totalHours: number; spotLabel: string } | null;
   collapseProgress: number;
+  navigationCourse: NavigationCourseSnapshot;
 }
 
 export interface WorldCallbacks {
@@ -112,6 +115,7 @@ export interface WorldCallbacks {
   onOpenContainerModal?: (container: ContainerSnapshot) => void;
   onToggleBackpack: () => void;
   onToggleFullMap: () => void;
+  onOpenCourseDebrief?: () => void;
   onCloseModals: () => void;
   onToggleDiagnostics?: () => void;
   onToggleDebugPanel?: () => void;
@@ -182,6 +186,17 @@ export interface WorldActions {
   ) => void;
   setCompassBezelBearing: (deg: number) => void;
   adjustCompassBezelBearing: (deltaDeg: number) => void;
+  startNavigationCourse: (
+    difficulty: NavigationDifficulty,
+    config?: Partial<NavigationCourseConfig>
+  ) => void;
+  stopNavigationCourse: () => void;
+  setNavigationDifficulty: (difficulty: NavigationDifficulty) => void;
+  advanceNavigationCourseLeg: () => void;
+  retryNavigationCourseLeg: () => void;
+  jumpToNavigationCourseLeg: (legIndex: number) => void;
+  openNavigationDebriefCheck: () => void;
+  dismissNavigationDebrief: () => void;
   getMapPinsState: () => MapPinsState;
   addMapPin: (x: number, z: number, label: string, selectForNav?: boolean) => MapPinsState;
   renameMapPin: (id: string, label: string) => MapPinsState;

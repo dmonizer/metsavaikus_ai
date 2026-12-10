@@ -42,6 +42,7 @@ export function buildWorldSessionActions(
       deps.onSetLastFogReveal(player.pos.x, player.pos.z);
       deps.setFlashlight(false);
       deps.setUiModalOpen(false);
+      deps.navigationCourseCtrl.resetInactive();
       deps.setSleepSession(null);
       player.seatedTent = null;
       deps.setCollapseTimer(0);
@@ -98,6 +99,7 @@ export function buildWorldSessionActions(
       deps.onSetLastFogReveal(player.pos.x, player.pos.z);
       deps.setFlashlight(false);
       deps.setUiModalOpen(false);
+      deps.navigationCourseCtrl.resetInactive();
       deps.setSleepSession(null);
       deps.setCollapseTimer(0);
       hudBridge.invalidateBars();

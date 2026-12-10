@@ -46,6 +46,7 @@ import {
 import type { GpuInfo, QualityAndDrsController } from '../runtime/gpuAndQuality';
 import { HudBridge } from '../runtime/hudBridge';
 import type { InteractionController } from '../runtime/interactionController';
+import type { NavigationCourseController } from '../runtime/navigationCourseController';
 import type { PlayerController } from '../runtime/playerController';
 import type { buildWorldInteractionHandlers, SleepSession } from '../runtime/worldActionsBuilder';
 import type {
@@ -150,6 +151,7 @@ export class WorldRuntime {
 
   player!: PlayerController;
   interaction!: InteractionController;
+  navigationCourseCtrl!: NavigationCourseController;
   debugCtrl!: DebugController;
   perfCapture!: PerfCapture;
   waterSim: WaterSimulationController | null = null;

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Crosshair, MapPin as MapPinIcon, Maximize2, Minus, Plus, X } from 'lucide-react';
 import { NavigationMode } from '../game/itemCatalog';
+import type { NavigationCourseSnapshot, NavigationDifficulty } from '../game/navigationCourse';
 import {
   DEFAULT_NAVIGATION_UI_STYLE,
   formatCompassLabel,
@@ -9,6 +10,7 @@ import {
 } from '../world/minimapMath';
 import { FULL_MAP_MAX_ZOOM } from '../world/minimapMath/fullMapView';
 import { getNavigationModeLabel, useLanguage } from '../i18n/i18n';
+import { CourseDebriefCard } from './fullMap/CourseDebriefCard';
 import { FullMapLegend } from './fullMap/FullMapLegend';
 import { MapPinsOverlay, type PinDraft } from './fullMap/MapPinsOverlay';
 import {
@@ -55,6 +57,13 @@ interface FullMapModalProps {
   onDeleteMapPin: (id: string) => MapPinsState;
   onSelectMapPin: (id: string | null) => MapPinsState;
   onSetCompassBezelBearing?: (deg: number) => void;
+  navigationCourse?: NavigationCourseSnapshot;
+  onAdvanceCourseLeg?: () => void;
+  onRetryCourseLeg?: () => void;
+  onCheckCourseDebrief?: () => void;
+  onDismissCourseDebrief?: () => void;
+  onStopCourse?: () => void;
+  onChangeCourseDifficulty?: (difficulty: NavigationDifficulty) => void;
   onRenderMap: (
     canvas: HTMLCanvasElement,
     zoom: number,
@@ -88,6 +97,13 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
   onDeleteMapPin,
   onSelectMapPin,
   onSetCompassBezelBearing,
+  navigationCourse,
+  onAdvanceCourseLeg,
+  onRetryCourseLeg,
+  onCheckCourseDebrief,
+  onDismissCourseDebrief,
+  onStopCourse,
+  onChangeCourseDifficulty,
   onRenderMap,
   onClose,
 }) => {
@@ -148,6 +164,14 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
     setPencilState(loadMapPencilState(worldSeed));
   }, [worldSeed, getMapPinsState]);
 
+  const activeDebrief = navigationCourse?.activeDebrief;
+  useEffect(() => {
+    if (!activeDebrief) return;
+    const midX = (activeDebrief.startX + activeDebrief.targetX) * 0.5;
+    const midZ = (activeDebrief.startZ + activeDebrief.targetZ) * 0.5;
+    focusOnWorldPoint(midX, midZ, 5.2);
+  }, [activeDebrief, focusOnWorldPoint]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -181,6 +205,7 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
     lang,
     viewportTick,
     pinsState,
+    navigationCourse,
   ]);
 
   useEffect(() => {
@@ -421,6 +446,18 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
               showNumericBearing={compassShowNumericBearing}
               hasPaperMap={hasPaperMap}
               onBezelChange={onSetCompassBezelBearing}
+            />
+          )}
+
+          {navigationCourse?.active && (
+            <CourseDebriefCard
+              course={navigationCourse}
+              onAdvanceLeg={onAdvanceCourseLeg}
+              onRetryLeg={onRetryCourseLeg}
+              onCheckDebrief={onCheckCourseDebrief}
+              onDismissDebrief={onDismissCourseDebrief}
+              onStopCourse={onStopCourse}
+              onChangeDifficulty={onChangeCourseDifficulty}
             />
           )}
 

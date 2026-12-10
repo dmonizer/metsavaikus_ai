@@ -1,6 +1,7 @@
 import { clamp, WORLD_HALF, WORLD_SIZE } from '../terrainMath';
 import { WorldBlueprint } from '../worldBlueprint';
 import type { FogOfWarMap } from './fogOfWar';
+import { drawCourseMapOverlay } from './courseMapOverlay';
 import { drawFullMapLabels, type LabelRect } from './fullMapLabels';
 import {
   drawArcadeNorthRose,
@@ -367,6 +368,7 @@ export function drawFullMapView(view: FullMapViewInput): void {
   }
 
   if (isRealistic && showPrintedSheet) {
+    drawCourseMapOverlay(ctx, opts.courseOverlay, worldToScreen);
     drawPencilAnnotations(
       ctx,
       opts.pencilMarks ?? [],

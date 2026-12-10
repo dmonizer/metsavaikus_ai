@@ -213,6 +213,7 @@ export default function App() {
   const {
     handleOpenPacking,
     handleBeginFromPacking,
+    handleStartNavigationTraining,
     handleResumeClick,
     handleRespawnAtHomestead,
     handleRetryWorldInit,
@@ -455,6 +456,7 @@ export default function App() {
         onOpenControls={() => setControlsOpen(true)}
         onCloseControls={closeControls}
         onStartPacking={handleOpenPacking}
+        onStartNavigationTraining={handleStartNavigationTraining}
         onBeginFromPacking={handleBeginFromPacking}
         onResume={handleResumeClick}
         onNewMap={handleNewProceduralMap}

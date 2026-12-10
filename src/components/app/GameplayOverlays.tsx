@@ -232,6 +232,13 @@ export function GameplayOverlays({
             onDeleteMapPin={handleDeleteMapPin}
             onSelectMapPin={handleSelectMapPin}
             onSetCompassBezelBearing={handleSetCompassBezelBearing}
+            navigationCourse={snapshot.navigationCourse}
+            onAdvanceCourseLeg={() => actionsRef.current?.advanceNavigationCourseLeg()}
+            onRetryCourseLeg={() => actionsRef.current?.retryNavigationCourseLeg()}
+            onCheckCourseDebrief={() => actionsRef.current?.openNavigationDebriefCheck()}
+            onDismissCourseDebrief={() => actionsRef.current?.dismissNavigationDebrief()}
+            onStopCourse={() => actionsRef.current?.stopNavigationCourse()}
+            onChangeCourseDifficulty={(diff) => actionsRef.current?.setNavigationDifficulty(diff)}
             onRenderMap={handleRenderFullMap}
             onClose={() => setFullMapOpen(false)}
           />

@@ -18,6 +18,7 @@ import { buildBuildingsAndWells } from './props/buildingsAndWells';
 import { createCampfiresSystem, createTentsSystem } from './props/campfiresAndTents';
 import { createDynamicPropsSystem } from './props/dynamicPropsBuilder';
 import { createMushroomSystem, MushroomSystem } from './props/mushroomBuilder';
+import { createNavigationPropsSystem } from './props/navigationProps';
 import { createPropSharedAssets } from './props/propMaterials';
 import {
   BoardwalkZone,
@@ -170,6 +171,7 @@ export function buildArchitectureAndProps(
   );
   mushroomSystem = createMushroomSystem(buildCtx);
   const tentsSys = createTentsSystem(buildCtx, assets, campfiresSys);
+  const navPropsSys = createNavigationPropsSystem(buildCtx, assets.timberTrimMat);
 
   const updateDynamicProps = createDynamicPropsUpdater({
     campfires: campfiresSys,
@@ -359,6 +361,8 @@ export function buildArchitectureAndProps(
       }
       return out;
     },
+    setNavigationCourseVisible: navPropsSys.setVisible,
+    setNavigationCourseLegs: navPropsSys.setLegs,
     rigidBodyWorld,
     dispose: () => {
       rigidBodyWorld?.dispose();

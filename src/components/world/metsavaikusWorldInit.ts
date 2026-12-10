@@ -37,6 +37,9 @@ export function startWorldInitialization(
       if (lit) runtime.instanceActions.bankCampfire(id);
       else runtime.instanceActions.igniteCampfire(id);
     },
+    onPunchOrienteeringControl: (code, x, z) => {
+      runtime.navigationCourseCtrl.handlePunchControl(code, x, z);
+    },
     getPropsCtx: () => runtime.propsCtx,
     getInventory: () => runtime.inventory,
     getElapsed: () => runtime.elapsed,

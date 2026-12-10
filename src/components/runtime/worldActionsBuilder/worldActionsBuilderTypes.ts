@@ -12,6 +12,7 @@ import type { MapPinsState, WorldCallbacks } from '../../worldRuntimeContracts';
 import type { DebugController } from '../debugController';
 import type { QualityAndDrsController } from '../gpuAndQuality';
 import type { HudBridge } from '../hudBridge';
+import type { NavigationCourseController } from '../navigationCourseController';
 import type { PlayerController } from '../playerController';
 
 export interface SleepSession {
@@ -34,6 +35,7 @@ export interface WorldActionsBuilderDeps {
   perfLogger: FpsDropLogger;
   player: PlayerController;
   hudBridge: HudBridge;
+  navigationCourseCtrl: NavigationCourseController;
   debugCtrl: DebugController;
   discovery: DiscoveryTracker;
   fogOfWar: FogOfWarMap;
@@ -76,6 +78,7 @@ export interface WorldActionsBuilderDeps {
 
 export interface WorldInteractionHandlerDeps {
   onToggleCampfire: (campfire: CampfireInfo) => void;
+  onPunchOrienteeringControl?: (code: string, x: number, z: number) => void;
   player: PlayerController;
   camera: THREE.PerspectiveCamera;
   sound: SoundEngine;

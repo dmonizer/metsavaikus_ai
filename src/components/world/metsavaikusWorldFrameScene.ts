@@ -56,6 +56,16 @@ export function stepWorldFrameScene(
       runtime.tickEvents
     );
 
+    if (runtime.navigationCourseCtrl.isActive()) {
+      runtime.survival.health = Math.max(runtime.survival.health, 100);
+      runtime.survival.stomachFullness = Math.max(runtime.survival.stomachFullness, 80);
+      runtime.survival.hydration = Math.max(runtime.survival.hydration, 85);
+      runtime.survival.bodyTempC = Math.max(runtime.survival.bodyTempC, 36.8);
+      runtime.survival.hypothermiaStage = 'normal';
+      runtime.survival.deathCause = null;
+      runtime.navigationCourseCtrl.recordBreadcrumbIfMoved();
+    }
+
     if (runtime.tickEvents.flashlightDepleted && runtime.flashlightOn) {
       setFlashlightState(runtime, false);
       runtime.callbacksRef.current.onToast(t('toast.batteryDied'));

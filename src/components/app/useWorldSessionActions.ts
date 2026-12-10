@@ -1,7 +1,9 @@
 import { useCallback } from 'react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { createEmptyBasket, type InteractionPromptData, type MushroomBasket } from '../../game/gameLogic';
-import type { PackingSelection } from '../../game/itemCatalog';
+import { createDefaultPackingSelection, type PackingSelection } from '../../game/itemCatalog';
+import type { NavigationDifficulty } from '../../game/navigationCourse';
+import type { NavigationCourseConfig } from '../../game/navigationCourseConfig';
 import { t as translate } from '../../i18n/i18n';
 import type {
   GamePhase,
@@ -33,6 +35,10 @@ export interface WorldSessionDeps {
 export interface WorldSessionActions {
   handleOpenPacking: () => void;
   handleBeginFromPacking: () => void;
+  handleStartNavigationTraining: (
+    difficulty: NavigationDifficulty,
+    config: NavigationCourseConfig
+  ) => void;
   handleResumeClick: () => void;
   handleRespawnAtHomestead: () => void;
   handleRetryWorldInit: () => void;
@@ -90,6 +96,39 @@ export function useWorldSessionActions(deps: WorldSessionDeps): WorldSessionActi
     closeAllModals,
     setPhase,
   ]);
+
+  const handleStartNavigationTraining = useCallback(
+    (difficulty: NavigationDifficulty, config: NavigationCourseConfig) => {
+      if (loadingStage !== null || worldError) return;
+      const trainingPacking: PackingSelection = {
+        ...createDefaultPackingSelection(),
+        paper_map: 1,
+        compass: 1,
+        rain_jacket: 1,
+      };
+      setBasket(createEmptyBasket());
+      setCarryLabel('');
+      setPrompt(null);
+      closeAllModals();
+      document.body.dataset.state = 'playing';
+      setPhase('playing');
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      actionsRef.current?.startPlaying(trainingPacking);
+      actionsRef.current?.startNavigationCourse(difficulty, config);
+    },
+    [
+      loadingStage,
+      worldError,
+      actionsRef,
+      setBasket,
+      setCarryLabel,
+      setPrompt,
+      closeAllModals,
+      setPhase,
+    ]
+  );
 
   const handleResumeClick = useCallback(() => {
     document.body.dataset.state = 'playing';
@@ -194,6 +233,7 @@ export function useWorldSessionActions(deps: WorldSessionDeps): WorldSessionActi
   return {
     handleOpenPacking,
     handleBeginFromPacking,
+    handleStartNavigationTraining,
     handleResumeClick,
     handleRespawnAtHomestead,
     handleRetryWorldInit,

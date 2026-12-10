@@ -1,4 +1,6 @@
 import { getNavigationMode, hasFlashlight } from '../../../game/itemCatalog';
+import type { NavigationDifficulty } from '../../../game/navigationCourse';
+import type { NavigationCourseConfig } from '../../../game/navigationCourseConfig';
 import type { QualityMode } from '../../../game/qualityGovernor';
 import { t } from '../../../i18n/i18n';
 import { saveSoundscapeSnapshotToStorage } from '../../../world/soundscapeAdapter';
@@ -42,6 +44,14 @@ export function buildWorldStateActions(
   | 'renderFullMap'
   | 'setCompassBezelBearing'
   | 'adjustCompassBezelBearing'
+  | 'startNavigationCourse'
+  | 'stopNavigationCourse'
+  | 'setNavigationDifficulty'
+  | 'advanceNavigationCourseLeg'
+  | 'retryNavigationCourseLeg'
+  | 'jumpToNavigationCourseLeg'
+  | 'openNavigationDebriefCheck'
+  | 'dismissNavigationDebrief'
   | 'getMapPinsState'
   | 'addMapPin'
   | 'renameMapPin'
@@ -222,6 +232,7 @@ export function buildWorldStateActions(
         pencilMarks: extraOpts?.pencilMarks,
         pencilLines: extraOpts?.pencilLines,
         pencilDraftLine: extraOpts?.pencilDraftLine,
+        courseOverlay: deps.navigationCourseCtrl.getMapOverlay(),
         campfires,
         tents,
         pins: pinsState.pins,
@@ -254,6 +265,33 @@ export function buildWorldStateActions(
         true
       );
       deps.onPushSurvivalSnapshot();
+    },
+    startNavigationCourse: (
+      difficulty: NavigationDifficulty,
+      config?: Partial<NavigationCourseConfig>
+    ) => {
+      deps.navigationCourseCtrl.startCourse(difficulty, config);
+    },
+    stopNavigationCourse: () => {
+      deps.navigationCourseCtrl.stopCourse();
+    },
+    setNavigationDifficulty: (difficulty: NavigationDifficulty) => {
+      deps.navigationCourseCtrl.setDifficulty(difficulty);
+    },
+    advanceNavigationCourseLeg: () => {
+      deps.navigationCourseCtrl.advanceLeg();
+    },
+    retryNavigationCourseLeg: () => {
+      deps.navigationCourseCtrl.retryLeg();
+    },
+    jumpToNavigationCourseLeg: (legIndex: number) => {
+      deps.navigationCourseCtrl.jumpToLeg(legIndex);
+    },
+    openNavigationDebriefCheck: () => {
+      deps.navigationCourseCtrl.openDebriefCheck();
+    },
+    dismissNavigationDebrief: () => {
+      deps.navigationCourseCtrl.dismissDebrief();
     },
     getMapPinsState: () => deps.getMapPinsState(),
     addMapPin: (x: number, z: number, label: string, selectForNav = true) =>

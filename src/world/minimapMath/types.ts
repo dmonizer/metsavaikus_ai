@@ -1,5 +1,18 @@
+import type {
+  LegDebriefSummary,
+  NavigationDifficulty,
+  OrienteeringLeg,
+} from '../../game/navigationCourse';
+
 export type MinimapMode = 'none' | 'compass' | 'map' | 'both';
 export type NavigationUiStyle = 'arcade' | 'realistic';
+
+export interface FullMapCourseOverlay {
+  difficulty: NavigationDifficulty;
+  activeLegIndex: number;
+  legs: readonly OrienteeringLeg[];
+  debrief: LegDebriefSummary | null;
+}
 
 export const DEFAULT_NAVIGATION_UI_STYLE: NavigationUiStyle = 'arcade';
 export const DEFAULT_ALWAYS_SHOW_COMPASS = true;
@@ -62,6 +75,7 @@ export interface FullMapDrawOptions {
   pencilMarks?: readonly PencilMark[];
   pencilLines?: readonly PencilLine[];
   pencilDraftLine?: { x0: number; z0: number; x1: number; z1: number } | null;
+  courseOverlay?: FullMapCourseOverlay | null;
   bogLabel?: string;
 }
 

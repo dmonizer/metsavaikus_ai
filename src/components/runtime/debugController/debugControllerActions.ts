@@ -429,6 +429,21 @@ export function buildDebugActions(host: DebugActionsHost): DebugActions {
       );
       host.deps.onPushSurvivalSnapshot();
     },
+    startNavigationCourse: (difficulty, config) => {
+      host.deps.getNavigationCourseCtrl?.()?.startCourse(difficulty, config);
+    },
+    stopNavigationCourse: () => {
+      host.deps.getNavigationCourseCtrl?.()?.stopCourse();
+    },
+    setNavigationDifficulty: (difficulty) => {
+      host.deps.getNavigationCourseCtrl?.()?.setDifficulty(difficulty);
+    },
+    jumpToNavigationCourseLeg: (legIndex) => {
+      host.deps.getNavigationCourseCtrl?.()?.jumpToLeg(legIndex);
+    },
+    openNavigationDebriefCheck: () => {
+      host.deps.getNavigationCourseCtrl?.()?.openDebriefCheck();
+    },
     teleportTo: (x, z, label) => {
       host.teleportPlayer(x, z, label);
     },

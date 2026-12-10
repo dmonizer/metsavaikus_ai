@@ -12,6 +12,8 @@ import {
 import type { DynamicFloraKind } from '../world/foliageFactory';
 import type { WeatherId } from '../world/weatherAndSky';
 import type { NavigationUiStyle } from '../world/minimapMath';
+import type { NavigationCourseSnapshot, NavigationDifficulty } from './navigationCourse';
+import type { NavigationCourseConfig } from './navigationCourseConfig';
 import type { HutDecayState } from '../world/worldBlueprint';
 import type { PerfCaptureStatus } from './perfCapture';
 
@@ -275,6 +277,7 @@ export interface DebugSnapshot {
   compassDeclinationEnabled: boolean;
   compassShowNumericBearing: boolean;
   compassBezelDeg: number;
+  navigationCourse: NavigationCourseSnapshot;
   teleportLocations: TeleportLocation[];
 }
 
@@ -338,6 +341,14 @@ export interface DebugActions {
   setCompassDeclinationEnabled: (enabled: boolean) => void;
   setCompassShowNumericBearing: (show: boolean) => void;
   setCompassBezelBearing: (deg: number) => void;
+  startNavigationCourse: (
+    difficulty: NavigationDifficulty,
+    config?: Partial<NavigationCourseConfig>
+  ) => void;
+  stopNavigationCourse: () => void;
+  setNavigationDifficulty: (difficulty: NavigationDifficulty) => void;
+  jumpToNavigationCourseLeg: (legIndex: number) => void;
+  openNavigationDebriefCheck: () => void;
   teleportTo: (x: number, z: number, label?: string) => void;
   clearEvents: () => void;
   emitDebugEvent: (type: string, payload?: Record<string, unknown>, intensity?: number) => void;

@@ -15,6 +15,7 @@ import type { WeatherAndSkySystem, WeatherId } from '../../../world/weatherAndSk
 import type { GamePhase, WorldActions, WorldCallbacks } from '../../worldRuntimeContracts';
 import type { HudBridge } from '../hudBridge';
 import type { InteractionController } from '../interactionController';
+import type { NavigationCourseController } from '../navigationCourseController';
 import type { PlayerController, ReplayWalkingInput } from '../playerController';
 import type { ReplayProbe } from '../replayProbe';
 
@@ -129,6 +130,7 @@ export interface DebugControllerDeps {
   getWaterSim: () => WaterSimulationController | null;
   getWaterSimMs?: () => number;
   getWaterSplashParticles?: () => number;
+  getNavigationCourseCtrl?: () => NavigationCourseController | null;
   onUpdatePropCircleColliders: (colliders: CircleCollider[]) => void;
   onFinishInventoryChange: (beforePublish?: () => void) => void;
   onSyncHudAndSnapshot: () => void;

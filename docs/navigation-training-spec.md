@@ -14,7 +14,7 @@ Introduce realistic Estonian wilderness map-and-compass navigation (`nav_trainin
 | **Phase 2** | Realistic Paper Map Mode | Pre-printed no-GPS full topo sheet (`500 m` grid, scale bar, legend, declination diagram, map rotation, manual pencil marks/lines) |
 | **Phase 3** | Handheld Baseplate & Map Plotting | Full interactive Silva baseplate overlay on `FullMapModal` + damped magnetic needle, manually rotated bezel (*"Red in the Shed"*), RMB sighting, and Estonian declination (`+8.5° E`) |
 | **Phase 4** | Distance Estimation & Pace Beads | Ground double-pace counter, `100 m` calibration posts, tactile ranger pace-beads HUD widget, and map ruler distance scale |
-| **Phase 5** | Orienteering Props, Course & Debrief | Orange-and-white control prism props (+ decoys), deterministic 5-leg training course, and post-leg GPS breadcrumb debrief overlay |
+| **Phase 5** | Orienteering Props, Course & Debrief | Orange-and-white control prism props (+ decoys), deterministic 5-leg training course with Easy / Easy+ / Manual map-marking difficulty levels, and post-leg GPS breadcrumb debrief overlay |
 | **Phase 6** | Handedness Prompt & Subtle Stride Drift | Initial *"Right-handed or left-handed?"* question + subtle distance-coupled circular stride veering (`R ≈ 238 m`) integrated into walking & debrief |
 
 ---
@@ -104,9 +104,13 @@ Goal: Wrap the tools into a structured, self-paced learning scenario with ground
     3. **Pace & Catching Feature (`440 m`)**: Navigate dense spruce woods using calibrated pacing + deliberate aim-off toward a stream bend handrail.
     4. **Box the Bog (`380 m`)**: Detour around an impassable wet bog margin under overcast sky using `90°` turns + equal pace counts (`+8.5°` Estonian declination active).
     5. **Lost & Resection (`520 m`)**: Unknown start in mist; take back-bearings to two visible landmarks, intersect pencil lines on the map to pinpoint location, then navigate to final finish hut.
+- **3 Difficulty Levels for Map Markings**:
+  - **Easy (`'easy'`)**: Classic IOF magenta orienteering overprint showing Start `△`, all numbered control circles (`①`–`⑤` / `◎` finish), and trimmed leg lines (omitting Leg 5 start when active since it is unknown start; decoys never marked).
+  - **Easy+ (`'easy_plus'`)**: Current-leg circle and start/target line only (Start `△` omitted on Leg 5).
+  - **Manual (`'manual'`)**: Blank unmarked paper sheet — player plots target coordinates (`targetGridRef`) and back-bearings using pencil & tabletop compass.
 - **Post-Leg GPS Breadcrumb Debrief**:
   - Record player coordinates every `2 m` silently while hiding all GPS output during the leg.
-  - On punching the target control (or selecting *"Check Position / End Leg"*), open the debrief view inside `FullMapModal` comparing **planned straight bearing** vs **actual GPS breadcrumb trail**, plus `Route efficiency (%)`, `Max lateral drift (m)`, `Mean bearing error (°)`, and `Pace accuracy`.
+  - On punching the target control (or selecting *"Check Position / End Leg"*), open the debrief view inside `FullMapModal` comparing **planned straight bearing** vs **actual GPS breadcrumb trail**, plus `Route efficiency (%)`, `Max lateral drift (m)`, `Mean bearing error (°)`, and `Wrong Decoys` / elapsed time.
 
 ---
 

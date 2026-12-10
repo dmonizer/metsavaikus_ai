@@ -4,6 +4,7 @@ import { StreamBaseFlowField } from '../../world/waterFlow';
 import { DebugController, type MetsavaikusDebugApi } from '../runtime/debugController';
 import { InteractionController } from '../runtime/interactionController';
 import { loadMapPinsState } from '../runtime/mapPinStore';
+import { NavigationCourseController } from '../runtime/navigationCourseController';
 import { PlayerController } from '../runtime/playerController';
 import { buildWorldActions } from '../runtime/worldActionsBuilder';
 import {
@@ -83,6 +84,22 @@ export function attachWorldControllers(runtime: WorldRuntime): void {
     waterDisturbances: runtime.waterDisturbances,
   });
 
+  runtime.navigationCourseCtrl = new NavigationCourseController({
+    player: runtime.player,
+    weatherSky: runtime.weatherSky,
+    sound: runtime.sound,
+    hudBridge: runtime.hudBridge,
+    getPropsCtx: () => runtime.propsCtx,
+    getInventory: () => runtime.inventory,
+    getSimElapsed: () => runtime.simElapsed,
+    getCallbacks: () => runtime.callbacksRef.current,
+    onFinishInventoryChange: () => finishInventoryChange(runtime),
+    onSyncHudAndSnapshot: () => syncHudAndSnapshot(runtime),
+    onSetObservedWeather: (w) => {
+      runtime.lastObservedWeather = w;
+    },
+  });
+
   runtime.waterSim = createWaterSimulation({
     renderer: runtime.renderer,
     initialTier: runtime.qualityCtrl.governor.getProfile().tier,
@@ -131,6 +148,7 @@ export function attachWorldControllers(runtime: WorldRuntime): void {
     getWaterSim: () => runtime.waterSim,
     getWaterSimMs: () => runtime.lastWaterSimMs,
     getWaterSplashParticles: () => runtime.waterSplashVfx?.activeParticleCount ?? 0,
+    getNavigationCourseCtrl: () => runtime.navigationCourseCtrl,
     onUpdatePropCircleColliders: (colliders) => {
       runtime.propCircleColliders = colliders;
     },
@@ -197,6 +215,7 @@ export function attachWorldControllers(runtime: WorldRuntime): void {
     perfLogger: runtime.perfLogger,
     player: runtime.player,
     hudBridge: runtime.hudBridge,
+    navigationCourseCtrl: runtime.navigationCourseCtrl,
     debugCtrl: runtime.debugCtrl,
     discovery: runtime.discovery,
     fogOfWar: runtime.fogOfWar,
