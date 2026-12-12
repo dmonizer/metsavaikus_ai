@@ -420,6 +420,7 @@ export default function App() {
           onPause={handlePauseBtn}
           onOpenSleepForSeatedTent={handleOpenSleepForSeatedTent}
           onStandUpFromTent={handleStandUpFromTent}
+          onPaceAction={(action) => actionsRef.current?.paceAction(action)}
           onAdjustCompassBezel={handleAdjustCompassBezel}
         />
       )}

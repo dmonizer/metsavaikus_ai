@@ -11,6 +11,7 @@ import {
 import { useLanguage } from '../../i18n/i18n';
 
 interface TabletopCompassProps {
+  metersPerPixel?: number;
   playerYaw: number;
   needleYawRad?: number;
   bezelBearingDeg?: number;
@@ -31,6 +32,7 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 export const TabletopCompass: React.FC<TabletopCompassProps> = ({
+  metersPerPixel,
   playerYaw,
   needleYawRad = 0,
   bezelBearingDeg = 0,
@@ -92,9 +94,10 @@ export const TabletopCompass: React.FC<TabletopCompassProps> = ({
       declinationDeg,
       bezelBearingDeg,
       plateRotationDeg,
-      needleYawRad
+      needleYawRad,
+      hasPaperMap ? metersPerPixel : undefined
     );
-  }, [playerYaw, declinationDeg, bezelBearingDeg, plateRotationDeg, needleYawRad]);
+  }, [metersPerPixel, hasPaperMap, playerYaw, declinationDeg, bezelBearingDeg, plateRotationDeg, needleYawRad]);
 
   useEffect(() => {
     const onMouseMove = (e: MouseEvent) => {

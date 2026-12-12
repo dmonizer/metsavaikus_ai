@@ -1,3 +1,5 @@
+import { PaceBeadsWidget } from './navTraining/PaceBeadsWidget';
+import type { PaceAction } from '../game/paceTracker';
 import { Backpack, Map as MapIcon, Moon, Pause, Tent, Volume2, VolumeX } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { GAMEPAD_BUTTONS, type GamepadAction, type GamepadSettings } from '../game/gamepadInput';
@@ -30,6 +32,7 @@ export interface GameplayHudProps {
   onPause: (e?: MouseEvent<HTMLButtonElement>) => void;
   onOpenSleepForSeatedTent: () => void;
   onStandUpFromTent: () => void;
+  onPaceAction?: (action: PaceAction) => void;
   onAdjustCompassBezel?: (deltaDeg: number) => void;
 }
 
@@ -56,6 +59,7 @@ export function GameplayHud({
   onPause,
   onOpenSleepForSeatedTent,
   onStandUpFromTent,
+  onPaceAction,
   onAdjustCompassBezel,
 }: GameplayHudProps) {
   const { t } = useLanguage();
@@ -382,6 +386,7 @@ export function GameplayHud({
         )}
 
         {/* Diegetic Navigation Widget (none | compass | map | both) */}
+        <div className={navUiStyle === 'realistic' ? 'flex items-end gap-2' : 'contents'}>
         {showNavCanvas && (
           <div className="flex flex-col items-center gap-1">
             {isCompassPocketOnly ? (
@@ -492,6 +497,11 @@ export function GameplayHud({
             )}
           </div>
         )}
+
+        {navUiStyle === 'realistic' && onPaceAction && (
+          <PaceBeadsWidget pace={snapshot?.pace ?? { assisted: false, doublePaces: 0, hundreds: 0 }} onAction={onPaceAction} />
+        )}
+        </div>
 
         {/* Quiet 5-Bar Vitals Stack + Core Temp + Unboxed Inline Conditions */}
         <div

@@ -69,6 +69,7 @@ export interface WorldSurvivalSnapshot {
   navigationMode: NavigationMode;
   navigationUiStyle: NavigationUiStyle;
   alwaysShowCompass: boolean;
+  pace?: import('../game/paceTracker').PaceSnapshot;
   compassBezelDeg: number;
   compassDeclinationEnabled: boolean;
   compassShowNumericBearing: boolean;
@@ -185,6 +186,7 @@ export interface WorldActions {
     extraOpts?: RenderFullMapExtraOptions
   ) => void;
   setCompassBezelBearing: (deg: number) => void;
+  paceAction: (action: import('../game/paceTracker').PaceAction) => void;
   adjustCompassBezelBearing: (deltaDeg: number) => void;
   startNavigationCourse: (
     difficulty: NavigationDifficulty,

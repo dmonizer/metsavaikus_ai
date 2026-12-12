@@ -2,7 +2,7 @@ const GAMEPLAY_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'ShiftLeft', 'ShiftRight', 'Space',
   'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
   'KeyE', 'KeyF', 'KeyR', 'KeyL', 'KeyJ', 'KeyT', 'KeyY', 'KeyG', 'KeyH',
-  'BracketLeft', 'BracketRight',
+  'KeyN', 'KeyV', 'BracketLeft', 'BracketRight',
 ]);
 const OVERLAY_KEYS = new Set(['Tab', 'KeyB', 'KeyM', 'KeyP', 'Escape', 'F8', 'F9']);
 const PAUSED_KEYS = new Set(['KeyP', 'Escape', 'F8', 'F9']);

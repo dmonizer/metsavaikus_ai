@@ -1,7 +1,9 @@
+import { WALK_STEP_LENGTH_M } from './paceTracker';
+
 export type DominantHand = 'right' | 'left' | 'off';
 
 export const STRIDE_CURVATURE_RAD_PER_M = 0.0042;
-export const STRIDE_CYCLE_M = 1.54;
+export const STRIDE_CYCLE_M = WALK_STEP_LENGTH_M * 2;
 
 export function computeStrideVeerDeltaYaw(
   hand: DominantHand,

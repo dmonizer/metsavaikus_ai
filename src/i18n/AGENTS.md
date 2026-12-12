@@ -17,3 +17,5 @@ Controller settings and actions use the English and Estonian `gamepad.*` keys. B
 Hearth actions and tent shortcut hints use `overlays.ts`. Campfire recipe and water refill feedback use `messages.ts`. Cooked item names belong in `itemCopy.ts`.
 
 Navigation handedness setup, debug options and stride debrief feedback use `navTraining.*` keys in `overlays.ts`.
+
+Pace beads, assisted counting and calibration instructions use `pace.*` keys in `overlays.ts`, with English and Estonian parity.

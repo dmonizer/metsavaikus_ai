@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PaceTracker } from '../../game/paceTracker';
 import { LocomotionState, PlayerSurvivalState, WeightTierThresholds } from '../../game/survivalEngine';
 import { t } from '../../i18n/i18n';
 import type { SurfaceMaterial } from '../../soundscape/types';
@@ -69,6 +70,7 @@ export type ReplayWalkingInput = (dt: number, x: number, z: number, yaw: number)
 };
 
 export class PlayerController {
+  readonly paceTracker = new PaceTracker();
   replayWalkingInput?: ReplayWalkingInput;
   spawnZ = 6;
   spawnX = 0;

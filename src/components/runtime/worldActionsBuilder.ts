@@ -72,6 +72,7 @@ export function buildWorldActions(deps: WorldActionsBuilderDeps): WorldActions {
     wakeEarly: session.wakeEarly,
     renderFullMap: worldState.renderFullMap,
     setCompassBezelBearing: worldState.setCompassBezelBearing,
+    paceAction: worldState.paceAction,
     adjustCompassBezelBearing: worldState.adjustCompassBezelBearing,
     startNavigationCourse: worldState.startNavigationCourse,
     stopNavigationCourse: worldState.stopNavigationCourse,

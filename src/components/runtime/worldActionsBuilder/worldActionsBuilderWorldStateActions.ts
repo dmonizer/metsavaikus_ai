@@ -43,6 +43,7 @@ export function buildWorldStateActions(
   | 'getSoundscapeConfigJson'
   | 'renderFullMap'
   | 'setCompassBezelBearing'
+  | 'paceAction'
   | 'adjustCompassBezelBearing'
   | 'startNavigationCourse'
   | 'stopNavigationCourse'
@@ -251,6 +252,10 @@ export function buildWorldStateActions(
         deps.player.yaw,
         true
       );
+      deps.onPushSurvivalSnapshot();
+    },
+    paceAction: (action) => {
+      deps.player.paceTracker.act(action);
       deps.onPushSurvivalSnapshot();
     },
     adjustCompassBezelBearing: (deltaDeg: number) => {

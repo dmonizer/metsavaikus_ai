@@ -1,4 +1,17 @@
 const en = {
+  "pace.title": "Pace beads",
+  "pace.manual": "Manual",
+  "pace.assisted": "Assisted",
+  "pace.kilometerBeads": "{count} kilometer beads pulled",
+  "pace.hundredBeads": "{count} hundred-meter beads pulled",
+  "pace.moveBead": "Pull a bead for 100 m and reset the pace count",
+  "pace.moveBeadShort": "+100 m",
+  "pace.reset": "Reset",
+  "pace.doublePaces": "{count} dp",
+  "pace.hint": "Pull beads yourself; ten hundreds move one kilometer bead.",
+  "pace.calibrationMap": "Pacing: 0–100 m",
+  "pace.calibrationBrief": "Calibrate between the painted 0 m and 100 m stakes near spawn, marked in gold on your paper map. Assisted mode shows double-paces; manual beads move only when you pull them. N resets; V pulls a bead.",
+
   "navTraining.handQuestion": "Right-handed or left-handed?",
   "navTraining.dominantHand": "Dominant Hand",
   "navTraining.hand.right": "Right",
@@ -108,6 +121,19 @@ const en = {
 };
 
 const et: Record<keyof typeof en, string> = {
+  "pace.title": "Sammupärlid",
+  "pace.manual": "Käsitsi",
+  "pace.assisted": "Abiga",
+  "pace.kilometerBeads": "Liigutatud {count} kilomeetripärlit",
+  "pace.hundredBeads": "Liigutatud {count} saja meetri pärlit",
+  "pace.moveBead": "Liiguta 100 m pärlit ja nulli sammuloendur",
+  "pace.moveBeadShort": "+100 m",
+  "pace.reset": "Nulli",
+  "pace.doublePaces": "{count} topeltsammu",
+  "pace.hint": "Liiguta pärleid ise; kümme sajameetrist liigutavad ühe kilomeetripärli.",
+  "pace.calibrationMap": "Sammumõõt: 0–100 m",
+  "pace.calibrationBrief": "Mõõda oma sammupikkust stardiala lähedal värvitud 0 m ja 100 m postide vahel, mis on paberkaardil kuldselt märgitud. Abirežiim näitab topeltsamme; käsipärleid liigutad ise. N nullib; V liigutab pärlit.",
+
   "navTraining.handQuestion": "Kas oled parema- või vasakukäeline?",
   "navTraining.dominantHand": "Juhtiv käsi",
   "navTraining.hand.right": "Parem",

@@ -117,6 +117,7 @@ export interface WorldContext {
     surfaceMaterial: SurfaceMaterial;
     surfaceWetness: number; // 0..1
     distanceMovedTotal: number;
+    groundFootstepsTotal?: number;
     nearLitCampfireFactor: number; // 0..1
     nearestCampfirePos?: Vector3;
   };

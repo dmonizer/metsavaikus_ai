@@ -61,6 +61,7 @@ export interface SimulatorSoundscapeInput {
   seatedInTent: boolean;
   isSleeping?: boolean;
   distanceMovedTotal: number;
+  groundFootstepsTotal?: number;
   nearLitCampfireFactor: number;
   nearestCampfirePos?: Vector3;
   structure: StructureAcousticsInfo;
@@ -465,6 +466,7 @@ export function buildWorldContextFromSimulator(
       surfaceMaterial,
       surfaceWetness: precipitation === 'rain' ? 0.9 : input.waterDepthM > 0 ? 1.0 : 0.2,
       distanceMovedTotal: input.distanceMovedTotal,
+      groundFootstepsTotal: input.groundFootstepsTotal,
       nearLitCampfireFactor: input.nearLitCampfireFactor,
       nearestCampfirePos: input.nearestCampfirePos,
     },

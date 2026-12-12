@@ -95,3 +95,5 @@ Terrain chunk results carry the builder's elapsed wall time from the thread that
 Regenerate the embedded module with `npm run build:wasm` after editing Rust. The [kernel build and benchmark guide](../../wasm/README.md) covers the toolchain and byte-parity checks.
 
 Course debrief tracks render stride-affected breadcrumb segments in orange; these annotations are hidden during the active navigation leg.
+
+`props/calibrationPosts.ts` builds painted, labelled 0 m / 100 m calibration stakes on the shared `navigationCalibration` corridor. World resources own the geometry/materials/textures and the stakes stay visible independently of course controls. `minimapMath/calibrationMapOverlay.ts` prints that static corridor in gold on realistic paper maps without exposing GPS. The tabletop baseplate ruler uses viewport metres per CSS pixel and rotates with the baseplate.

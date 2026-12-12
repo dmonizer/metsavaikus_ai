@@ -1,3 +1,4 @@
+import { drawCalibrationMapOverlay } from './calibrationMapOverlay';
 import { clamp, WORLD_HALF, WORLD_SIZE } from '../terrainMath';
 import { WorldBlueprint } from '../worldBlueprint';
 import type { FogOfWarMap } from './fogOfWar';
@@ -368,6 +369,7 @@ export function drawFullMapView(view: FullMapViewInput): void {
   }
 
   if (isRealistic && showPrintedSheet) {
+    drawCalibrationMapOverlay(ctx, bp, worldToScreen);
     drawCourseMapOverlay(ctx, opts.courseOverlay, worldToScreen);
     drawPencilAnnotations(
       ctx,

@@ -105,6 +105,7 @@ export class NavigationCourseController {
     player.seatedTent = null;
     player.pos.set(leg.startX, y, leg.startZ);
     player.vel.set(0, 0, 0);
+    player.paceTracker.act('reset');
     player.onGround = true;
     player.prevOnGround = true;
     player.fallPeakY = y;

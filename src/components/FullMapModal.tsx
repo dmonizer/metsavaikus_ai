@@ -3,6 +3,7 @@ import { Crosshair, MapPin as MapPinIcon, Maximize2, Minus, Plus, X } from 'luci
 import { NavigationMode } from '../game/itemCatalog';
 import type { NavigationCourseSnapshot, NavigationDifficulty } from '../game/navigationCourse';
 import {
+  computeFullMapViewport,
   DEFAULT_NAVIGATION_UI_STYLE,
   formatCompassLabel,
   type MapPencilState,
@@ -439,6 +440,10 @@ export const FullMapModal: React.FC<FullMapModalProps> = ({
 
           {isRealistic && hasCompass && (
             <TabletopCompass
+              metersPerPixel={1 / computeFullMapViewport(
+                canvasRef.current?.clientWidth ?? 800, canvasRef.current?.clientHeight ?? 600,
+                zoom, panX, panZ, rotationRad
+              ).pxPerMeter}
               playerYaw={playerYaw}
               needleYawRad={compassNeedleYawRad}
               bezelBearingDeg={compassBezelDeg}

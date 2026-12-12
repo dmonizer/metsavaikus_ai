@@ -1,3 +1,5 @@
+import { findCalibrationStretch } from '../../game/navigationCalibration';
+import { createCalibrationPosts } from './calibrationPosts';
 import * as THREE from 'three';
 import type { OrienteeringLeg } from '../../game/navigationCourse';
 import { t } from '../../i18n/i18n';
@@ -80,6 +82,8 @@ export function createNavigationPropsSystem(
 
   const root = new THREE.Group();
   root.visible = false;
+  const calibration = findCalibrationStretch(bp);
+  if (calibration) ctx.resources.add(createCalibrationPosts(ctx, timberMat, calibration));
 
   const prismTex = createPrismFaceTexture();
   const prismMat = new THREE.MeshStandardMaterial({

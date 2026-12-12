@@ -1,3 +1,4 @@
+import { stepVerticalMotion } from './verticalMotion';
 import { computeStrideVeerDeltaYaw, getStrideTerrainScale } from '../../../game/strideVeer';
 import type { NEUTRAL_GAMEPAD_INPUT } from '../../../game/gamepadInput';
 import * as THREE from 'three';
@@ -5,14 +6,13 @@ import { computeWeightBurden, LocomotionState } from '../../../game/survivalEngi
 import { getGroundMovementSpeedMps, getSwimmingSpeedMps } from '../../../game/playerMovementSpeed';
 import { evaluatePlayerWaterState, SWIM_EYE_ABOVE_WATER } from '../../../game/waterPhysics';
 import type { FootstepSurface } from '../../../world/soundEngine';
-import { computeSwimIdleSway, emitPlayerPlungeDisturbance } from '../../../world/waterInteraction';
+import { computeSwimIdleSway } from '../../../world/waterInteraction';
 import {
   distToRoadDetail,
   getActiveBlueprint,
   getSwampFactor,
   getTerrainHeight,
   getWaterSurfaceAt,
-  SWAMP_WATER_Y,
   WORLD_HALF,
 } from '../../../world/terrainMath';
 import type { PlayerController, PlayerControllerDeps } from '../playerController';
@@ -295,153 +295,16 @@ export function stepPlayerLocomotion(
     controller.fallPeakY = Math.max(controller.fallPeakY, controller.pos.y);
   }
 
-  const preLandVelY = controller.vel.y;
-  if (!controller.climbingOutOfWater) {
-    controller.vel.y -= 16.5 * dt;
-    controller.pos.y += controller.vel.y * dt;
-  }
+  const { newOnBoardwalk, newRawGroundY, postWater, activeWaterY, postWaterState } = stepVerticalMotion(
+    controller, deps, dt, activeBpNow, crouching, isSwimming
+  );
 
-  const newOnBoardwalk = controller.isOnBoardwalk(controller.pos.x, controller.pos.z);
-  const newRawGroundY = getTerrainHeight(controller.pos.x, controller.pos.z);
-  const newSurfaceY = controller.getSurfaceHeightAt(controller.pos.x, controller.pos.z);
-  const postWater = getWaterSurfaceAt(controller.pos.x, controller.pos.z, activeBpNow, newRawGroundY);
-  const activeWaterY = postWater.hasWater ? postWater.waterY : SWAMP_WATER_Y;
-  controller.lastWaterY = activeWaterY;
-  const postWaterState = evaluatePlayerWaterState({
-    rawGroundY: newRawGroundY,
-    surfaceY: newSurfaceY,
-    onBoardwalk: newOnBoardwalk,
-    swampFactor: getSwampFactor(controller.pos.x, controller.pos.z),
-    crouching,
-    wasSwimming: isSwimming,
-    eyeHeight: controller.eyeHeight,
-    crouchEyeHeight: controller.crouchEyeHeight,
-    inWaterBasin: postWater.hasWater,
-    waterY: activeWaterY,
-  });
-
-  const minFloorY = postWaterState.minFloorY;
-
-  if (
-    postWaterState.isInWater &&
-    !controller.waterFallEmitted &&
-    (controller.pos.y <= activeWaterY + 0.08 || controller.pos.y <= minFloorY)
-  ) {
-    const dropToWaterM = Math.max(0, controller.fallPeakY - activeWaterY);
-    if (dropToWaterM >= 0.2 || (!controller.prevInWater && preLandVelY < -1.6) || controller.fallFromJump) {
-      const distanceM = Math.max(0.2, Math.round(dropToWaterM * 100) / 100);
-      const impactSpeed = Math.max(Math.abs(preLandVelY), Math.sqrt(2 * 16.5 * distanceM));
-      soundscape.engine.emitEvent({
-        type: 'player.fall',
-        origin: 'player',
-        simulationTimestamp: simClockMs,
-        position: { x: controller.pos.x, y: activeWaterY, z: controller.pos.z },
-        intensity: THREE.MathUtils.clamp(0.48 + distanceM * 0.45, 0.48, 1.35),
-        payload: {
-          distanceM,
-          surface: 'water',
-          material: 'water',
-          impactSpeed: Math.round(impactSpeed * 100) / 100,
-          fromJump: controller.fallFromJump,
-          waterDepthM: Math.round(postWaterState.waterDepth * 100) / 100,
-        },
-      });
-      emitPlayerPlungeDisturbance(
-        controller.pos.x,
-        activeWaterY,
-        controller.pos.z,
-        impactSpeed,
-        postWaterState.waterDepth,
-        postWater.kind,
-        deps.onWaterImpulse,
-        deps.waterDisturbances
-      );
-      if (controller.vel.y < 0) controller.vel.y *= 0.42;
-      controller.waterFallEmitted = true;
-      controller.fallFromJump = false;
-    }
-  }
-
-  if (controller.prevInWater && !postWaterState.isInWater && minFloorY - controller.pos.y > 0.16) {
-    controller.climbingOutOfWater = true;
-  }
-  if (postWaterState.isInWater) {
-    controller.climbingOutOfWater = false;
-  }
-
-  if (controller.climbingOutOfWater) {
-    controller.pos.y = THREE.MathUtils.lerp(controller.pos.y, minFloorY, Math.min(1, dt * 11.5));
-    if (Math.abs(minFloorY - controller.pos.y) < 0.025) {
-      controller.pos.y = minFloorY;
-      controller.climbingOutOfWater = false;
-    }
-    controller.vel.y = 0;
-    controller.onGround = true;
-    controller.fallPeakY = controller.pos.y;
-    controller.fallFromJump = false;
-    controller.waterFallEmitted = false;
-  } else if (controller.pos.y <= minFloorY) {
-    if (postWaterState.isSwimming && controller.pos.y < minFloorY - 0.01) {
-      controller.pos.y = THREE.MathUtils.lerp(controller.pos.y, minFloorY, Math.min(1, dt * 8));
-    } else {
-      controller.pos.y = minFloorY;
-    }
-    controller.vel.y = 0;
-    controller.onGround = true;
-
-    if (!controller.prevOnGround && !postWaterState.isInWater) {
-      const landingSurface = controller.resolveSurfaceMaterialAt(
-        controller.pos.x,
-        controller.pos.z,
-        newOnBoardwalk,
-        false,
-        postWaterState.isSwampWading
-      );
-      const fallDistanceM = Math.max(0, controller.fallPeakY - controller.pos.y);
-      if (fallDistanceM >= 0.25 || preLandVelY < -2.4) {
-        const roundedDist = Math.round(fallDistanceM * 100) / 100;
-        soundscape.engine.emitEvent({
-          type: 'player.fall',
-          origin: 'player',
-          simulationTimestamp: simClockMs,
-          position: { x: controller.pos.x, y: controller.pos.y, z: controller.pos.z },
-          intensity: THREE.MathUtils.clamp(0.4 + roundedDist * 0.42, 0.4, 1.35),
-          payload: {
-            distanceM: roundedDist,
-            surface: landingSurface,
-            material: landingSurface,
-            impactSpeed: Math.round(Math.abs(preLandVelY) * 100) / 100,
-            fromJump: controller.fallFromJump,
-            waterDepthM: 0,
-          },
-        });
-      }
-      if (preLandVelY < -2.4) {
-        soundscape.engine.emitEvent({
-          type: 'player.land',
-          origin: 'player',
-          simulationTimestamp: simClockMs,
-          position: { x: controller.pos.x, y: controller.pos.y, z: controller.pos.z },
-          intensity: Math.min(1.2, Math.abs(preLandVelY) / 8),
-          payload: {
-            impactSpeed: Math.abs(preLandVelY),
-            surface: landingSurface,
-            material: landingSurface,
-          },
-        });
-      }
-    }
-
-    if (!postWaterState.isInWater) {
-      controller.waterFallEmitted = false;
-      controller.fallPeakY = controller.pos.y;
-      controller.fallFromJump = false;
-    }
-  } else {
-    controller.onGround = false;
-  }
-  controller.prevOnGround = controller.onGround;
-  controller.prevInWater = postWaterState.isInWater;
+  const groundedTravel = moving && wasGrounded && controller.onGround && !jumped &&
+    !isSwimming && !postWaterState.isSwimming;
+  const groundSteps = groundedTravel ? controller.paceTracker.recordGroundTravel(frameMovedM, {
+    running: wantRun, crouching, wet: postWaterState.isWadingWater || postWaterState.isSwampWading,
+    grade: uphillGrade,
+  }) : 0;
 
   if (moving && wasGrounded && controller.onGround && !jumped && !isSwimming && !postWaterState.isSwimming && !replayInput) {
     const road = distToRoadDetail(controller.pos.x, controller.pos.z);
@@ -520,9 +383,7 @@ export function stepPlayerLocomotion(
     const freq = wantRun ? 13 : 8.5;
     controller.bobPhase += dt * freq;
     bobY = Math.sin(controller.bobPhase) * (wantRun ? 0.065 : 0.038);
-    controller.stepTimer += dt * (wantRun ? 2.4 : 1.55);
-    if (controller.stepTimer >= 1) {
-      controller.stepTimer = 0;
+    if (groundSteps > 0) {
       let surf: FootstepSurface = 'grass';
       if (onBoardwalk) surf = 'wood';
       else if (waterState.isWadingWater) surf = 'water';

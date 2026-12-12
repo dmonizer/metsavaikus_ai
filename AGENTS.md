@@ -42,3 +42,5 @@ Ground-cover draw culling preserves seeded selection and covers both the player 
 Terrain compute kernel changes use the [Rust build and benchmark guide](wasm/README.md).
 
 Navigation training phase status and verification are tracked in `docs/navigation-training-spec.md`; realistic navigation owns stride veering while arcade movement retains its existing behavior.
+
+`npm run test:navigation` checks handedness persistence/localization, manual and assisted pace controls, map baseplate drawing and calibration stakes in Chrome/WebGL.

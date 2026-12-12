@@ -27,6 +27,7 @@ export function pushSurvivalSnapshot(runtime: WorldRuntime): void {
       playerX: runtime.player.pos.x,
       playerZ: runtime.player.pos.z,
       playerYaw: runtime.player.yaw,
+      pace: runtime.player.paceTracker.getSnapshot(),
       hourOfDay: runtime.weatherSky.timeOfDay,
       weather: runtime.weatherSky.currentWeather,
       windStrength: runtime.lastWindStrength,

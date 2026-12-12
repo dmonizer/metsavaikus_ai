@@ -8,6 +8,7 @@ export interface MovementPhysiologyContext extends SoundLayerContext {
 
 export class MovementAndPhysiologyController {
   private prevDistanceMoved = 0;
+  private prevGroundFootsteps = 0;
   private stepAccumM = 0;
   private activeGaitSoundId: string | null = null;
   private prevLocomotionMoving = false;
@@ -19,6 +20,10 @@ export class MovementAndPhysiologyController {
   step(world: WorldContext, nowSimMs: number, nowRealMs: number): void {
     const movedDelta = Math.max(0, world.player.distanceMovedTotal - this.prevDistanceMoved);
     this.prevDistanceMoved = world.player.distanceMovedTotal;
+
+    const footsteps = world.player.groundFootstepsTotal;
+    const groundSteps = footsteps === undefined ? null : Math.max(0, footsteps - this.prevGroundFootsteps);
+    this.prevGroundFootsteps = footsteps ?? 0;
 
     const activity = world.player.activity;
     const locomotionActivity =
@@ -102,8 +107,9 @@ export class MovementAndPhysiologyController {
     if (isMoving) {
       const strideLengthM = gait === 'run' || activity === 'sprinting' ? 1.85 : gait === 'crouch' ? 1.15 : 1.5;
       this.stepAccumM += movedDelta;
-      if (this.stepAccumM >= strideLengthM) {
-        this.stepAccumM %= strideLengthM;
+      const steps = groundSteps !== null && gait !== 'swim' ? groundSteps : Math.floor(this.stepAccumM / strideLengthM);
+      this.stepAccumM %= strideLengthM;
+      for (let i = 0; i < Math.min(8, steps); i++) {
         this.ctx.emit({
           type: 'player.step',
           origin: 'player',

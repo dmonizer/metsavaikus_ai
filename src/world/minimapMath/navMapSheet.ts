@@ -1,3 +1,4 @@
+import { computeMetricRulerTicks } from '../../game/mapRuler';
 import { WORLD_HALF } from '../terrainMath';
 import { drawSilvaBezelAndNeedle } from './compassRing';
 import type { MapVectorBounds } from './mapVectors';
@@ -359,7 +360,8 @@ export function drawRealisticTabletopCompass(
   declinationDeg = 0,
   bezelBearingDeg = 0,
   plateRotationDeg = 0,
-  needleYawRad?: number
+  needleYawRad?: number,
+  metersPerCssPixel?: number
 ): void {
   const canvasLogicalSize = 152;
   const compassSpan = 126;
@@ -396,12 +398,19 @@ export function drawRealisticTabletopCompass(
 
   ctx.strokeStyle = 'rgba(232, 240, 234, 0.42)';
   ctx.lineWidth = 1;
-  for (let i = 1; i <= 7; i++) {
-    const ry = plateY + (plateH * i) / 8;
-    ctx.beginPath();
-    ctx.moveTo(plateX + 2, ry);
-    ctx.lineTo(plateX + (i % 2 === 0 ? 7 : 4.5), ry);
-    ctx.stroke();
+  if (metersPerCssPixel !== undefined) {
+    ctx.font = '6px ui-monospace, monospace';
+    ctx.fillStyle = '#e8f0ea';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    for (const tick of computeMetricRulerTicks(plateH * unitScale, metersPerCssPixel)) {
+      const ry = plateY + tick.offsetPx / unitScale;
+      ctx.beginPath();
+      ctx.moveTo(plateX, ry);
+      ctx.lineTo(plateX + 5, ry);
+      ctx.stroke();
+      ctx.fillText(`${tick.distanceM} m`, plateX - 2, ry);
+    }
   }
 
   ctx.strokeStyle = 'rgba(242, 248, 244, 0.88)';

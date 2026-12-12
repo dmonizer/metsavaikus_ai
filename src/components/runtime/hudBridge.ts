@@ -42,6 +42,7 @@ export interface HudSnapshotInput {
   playerX: number;
   playerZ: number;
   playerYaw: number;
+  pace?: import('../../game/paceTracker').PaceSnapshot;
   hourOfDay: number;
   weather: WeatherId;
   windStrength: number;
@@ -276,6 +277,7 @@ export class HudBridge {
       navigationMode: getNavigationMode(input.inventory),
       navigationUiStyle: this.currentNavUiStyle,
       alwaysShowCompass: this.currentAlwaysShowCompass,
+      pace: input.pace ?? { assisted: false, doublePaces: 0, hundreds: 0 },
       compassBezelDeg: this.compassInstrument.bezelBearingDeg,
       compassDeclinationEnabled: this.compassInstrument.declinationEnabled,
       compassShowNumericBearing: this.compassInstrument.showNumericBearing,

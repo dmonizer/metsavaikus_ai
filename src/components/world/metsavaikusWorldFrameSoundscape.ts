@@ -119,6 +119,7 @@ export function stepWorldFrameSoundscape(
         wearingRainJacket: isWearingRainJacket(runtime.inventory),
         seatedInTent: runtime.player.seatedTent !== null,
         isSleeping: frame.curPhase === 'sleeping',
+        groundFootstepsTotal: runtime.player.paceTracker.groundFootstepsTotal,
         distanceMovedTotal: runtime.player.totalDistanceMoved,
         nearLitCampfireFactor: atmosphere.curEnvState?.nearLitCampfireFactor ?? 0,
         nearestCampfirePos: campfirePos,

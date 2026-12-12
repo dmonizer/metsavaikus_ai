@@ -14,6 +14,7 @@
     "test:rendering": "node scripts/check-shelter-rendering.mjs",
     "test:water": "node scripts/check-water-sim-core.mjs && node scripts/check-water-stream-rendering.mjs && node scripts/check-water-standing-rendering.mjs && node scripts/check-water-splashes-rendering.mjs",
     "test:audio": "node scripts/check-soundscape-audio.mjs",
+    "test:navigation": "node scripts/check-navigation-training.mjs",
     "test:keyboard": "node scripts/check-keyboard-input.mjs",
     "perf:run": "node scripts/perf/run.mjs run",
     "perf:compare": "node scripts/perf/run.mjs compare",

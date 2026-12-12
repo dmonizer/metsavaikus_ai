@@ -150,3 +150,12 @@ Goal: Add the authentic blind-walking circular veering biomechanic last, once al
 
 - Phase 6 implemented: persisted handedness setup, live F8 Right/Left/Off override, grounded distance-integrated terrain-scaled yaw, and orange stride-affected debrief segments with applied-angle feedback. Drift applies to realistic navigation only.
 - Phase 6 verification: automated curvature/sign/terrain/frame-partition/circle tests; full checks recorded in the phase commit. Physical controller and live GPU/gameplay checks remain separate from these checks.
+
+- Phase 4 implemented: grounded terrain-aware double-paces shared with discrete footstep audio, nine lower/four upper manual ranger beads, assisted count, N reset/V pull shortcuts, painted 0 m / 100 m stakes on a deterministic nearly level existing path, a printed calibration map marker and zoom-scaled rotating baseplate ruler. Calibration paths allow at most 3 m elevation variation over 100 m and 10% local grade; no world generation changes are made.
+- Verification: `npm run test:navigation` exercises setup/localization, pace controls, baseplate canvas and WebGL stake rendering. Unit coverage includes real locomotion guards, step-pair counting, terrain/grade, partitioned travel, bead rollover, ruler scaling, deterministic multi-seed calibration and shared audio footfalls. Human listening and physical-controller checks are not automated by this fixture.
+
+Validation completed for these implementations:
+
+- Phase 6: 500/500 Node tests, TypeScript checking and production build passed before its commit.
+- Phase 4: 508/508 Node tests, TypeScript checking, production build, navigation browser fixture, shelter/terrain rendering, audio waveform, all water GPU fixtures and Firefox keyboard checks passed. Firefox used geckodriver from `/tmp` without a system installation.
+- A running-game Chrome smoke check passed: Learn Navigation launch, assisted pace increments while walking, counter pause with the full map open, N reset, V manual bead advancement and bead placement beside the compass. Physical-controller handling and human listening were not checked.

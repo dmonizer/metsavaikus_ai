@@ -169,6 +169,7 @@ export const NavigationTrainingModal: React.FC<NavigationTrainingModalProps> = (
           </div>
         </div>
 
+        <p className="text-xs text-[#b8cbb7]">{t('pace.calibrationBrief')}</p>
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="text-xs font-semibold uppercase tracking-wider text-[#f2a6d4] flex items-center gap-1.5">

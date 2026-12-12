@@ -175,6 +175,8 @@ export function createWorldInput(runtime: WorldRuntime): WorldInput {
       return;
     }
 
+    if ((code === 'KeyN' || code === 'KeyV') && e.repeat) return;
+
     if (code === 'F8') {
       if (runtime.phaseRef.current === 'playing' || runtime.phaseRef.current === 'paused') {
         if (document.pointerLockElement) document.exitPointerLock?.();
@@ -215,6 +217,10 @@ export function createWorldInput(runtime: WorldRuntime): WorldInput {
   };
 
   const handleGameplayControl = (code: string) => {
+    if (runtime.hudBridge.getNavigationUiStyle() === 'realistic') {
+      if (code === 'KeyN') runtime.actionsRef.current?.paceAction('reset');
+      if (code === 'KeyV') runtime.actionsRef.current?.paceAction('bead');
+    }
     if (code === 'KeyL') runtime.actionsRef.current?.toggleFlashlight();
     if (code === 'KeyJ') runtime.actionsRef.current?.toggleWearItem('rain_jacket');
     if (code === 'KeyT') runtime.actionsRef.current?.advanceTime();
