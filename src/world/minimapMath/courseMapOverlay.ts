@@ -140,6 +140,18 @@ export function drawCourseMapOverlay(
       ctx.lineWidth = 2.4;
       ctx.stroke();
 
+      ctx.strokeStyle = '#ffb454';
+      for (let i = 1; i < db.breadcrumbs.length; i++) {
+        const a = db.breadcrumbs[i - 1];
+        const b = db.breadcrumbs[i];
+        if (Math.abs((b.strideVeerRad ?? 0) - (a.strideVeerRad ?? 0)) < 0.0001) continue;
+        const from = worldToScreen(a.x, a.z);
+        const to = worldToScreen(b.x, b.z);
+        ctx.beginPath();
+        ctx.moveTo(from.sx, from.sy);
+        ctx.lineTo(to.sx, to.sy);
+        ctx.stroke();
+      }
       const last = db.breadcrumbs[db.breadcrumbs.length - 1];
       const lp = worldToScreen(last.x, last.z);
       ctx.fillStyle = '#fff4c8';

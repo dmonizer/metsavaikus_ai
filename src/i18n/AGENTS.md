@@ -15,3 +15,5 @@ The title spinner uses the English and Estonian `title.loading.*` keys selected 
 Controller settings and actions use the English and Estonian `gamepad.*` keys. Button legends come from the standard mapping in `gamepadInput.ts`.
 
 Hearth actions and tent shortcut hints use `overlays.ts`. Campfire recipe and water refill feedback use `messages.ts`. Cooked item names belong in `itemCopy.ts`.
+
+Navigation handedness setup, debug options and stride debrief feedback use `navTraining.*` keys in `overlays.ts`.

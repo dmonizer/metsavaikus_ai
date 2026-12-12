@@ -51,6 +51,7 @@ export interface PlayerControllerDeps {
   getWeightThresholds: () => WeightTierThresholds;
   getElapsed: () => number;
   getSimClockMs: () => number;
+  getStrideHand?: () => import('../../game/strideVeer').DominantHand;
   getUiModalOpen: () => boolean;
   setUiModalOpen: (open: boolean) => void;
   onCloseModals: () => void;
@@ -85,6 +86,8 @@ export class PlayerController {
   stepTimer = 0;
   bobPhase = 0;
 
+  strideDistanceM = 0;
+  strideVeerTotalRad = 0;
   totalDistanceMoved = 0;
   playerExertion = 0;
   prevOnGround = true;

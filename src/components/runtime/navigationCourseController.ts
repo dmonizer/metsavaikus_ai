@@ -20,6 +20,7 @@ import {
   type NavigationCourseConfig,
 } from '../../game/navigationCourseConfig';
 import { generateNavigationCourse } from '../../game/navigationCourseGenerator';
+import { getStoredDominantHand } from '../app/appSettings';
 import { t } from '../../i18n/i18n';
 import type { WorldPropsContext } from '../../world/architectureAndProps';
 import type { FullMapCourseOverlay } from '../../world/minimapMath';
@@ -45,6 +46,7 @@ export interface NavigationCourseControllerDeps {
 }
 
 export class NavigationCourseController {
+  private legStrideStartRad = 0;
   private readonly state: NavigationCourseState;
 
   constructor(private readonly deps: NavigationCourseControllerDeps) {
@@ -53,6 +55,10 @@ export class NavigationCourseController {
     const legs = generateNavigationCourse(bp, config);
     this.state = createNavigationCourseState(legs, false, DEFAULT_NAVIGATION_DIFFICULTY, 0, config);
     this.syncHudBridge();
+  }
+
+  private getLegStrideYaw(): number {
+    return this.deps.player.strideVeerTotalRad - this.legStrideStartRad;
   }
 
   private syncHudBridge(): void {
@@ -126,6 +132,7 @@ export class NavigationCourseController {
     legIndex: number,
     configInput?: Partial<NavigationCourseConfig>
   ): void {
+    this.deps.hudBridge.setDominantHand(getStoredDominantHand());
     this.deps.hudBridge.setNavigationUiStyle('realistic');
     this.deps.hudBridge.setCompassDeclinationEnabled(true);
     this.ensureTrainingKit();
@@ -135,6 +142,7 @@ export class NavigationCourseController {
       this.deps.getPropsCtx()?.setNavigationCourseLegs(this.state.legs);
     }
     this.state.difficulty = difficulty;
+    this.legStrideStartRad = this.deps.player.strideVeerTotalRad;
     const leg = resetActiveLegRun(this.state, legIndex, this.deps.getSimElapsed());
     this.deps.getPropsCtx()?.setNavigationCourseVisible(true);
     if (leg) {
@@ -185,6 +193,7 @@ export class NavigationCourseController {
 
   advanceLeg(): void {
     const simSec = this.deps.getSimElapsed();
+    this.legStrideStartRad = this.deps.player.strideVeerTotalRad;
     const { finishedCourse, nextLeg } = advanceCourseToNextLeg(this.state, simSec);
     if (finishedCourse) {
       this.deps.getPropsCtx()?.setNavigationCourseVisible(false);
@@ -210,6 +219,7 @@ export class NavigationCourseController {
 
   retryLeg(): void {
     const simSec = this.deps.getSimElapsed();
+    this.legStrideStartRad = this.deps.player.strideVeerTotalRad;
     const leg = resetActiveLegRun(this.state, this.state.activeLegIndex, simSec);
     if (leg) {
       this.movePlayerToLegStart(leg, true);
@@ -221,7 +231,7 @@ export class NavigationCourseController {
   openDebriefCheck(): void {
     if (!this.state.active) return;
     const { pos } = this.deps.player;
-    openCurrentLegDebrief(this.state, pos.x, pos.z, this.deps.getSimElapsed());
+    openCurrentLegDebrief(this.state, pos.x, pos.z, this.deps.getSimElapsed(), this.getLegStrideYaw());
     this.syncHudBridge();
     this.deps.onSyncHudAndSnapshot();
     this.deps.getCallbacks().onOpenCourseDebrief?.();
@@ -237,11 +247,11 @@ export class NavigationCourseController {
   recordBreadcrumbIfMoved(): void {
     if (!this.state.active) return;
     const { pos } = this.deps.player;
-    recordCourseBreadcrumb(this.state, pos.x, pos.z, this.deps.getSimElapsed(), false);
+    recordCourseBreadcrumb(this.state, pos.x, pos.z, this.deps.getSimElapsed(), false, this.getLegStrideYaw());
   }
 
   handlePunchControl(code: string, x: number, z: number): void {
-    const outcome = punchCourseControl(this.state, code, x, z, this.deps.getSimElapsed());
+    const outcome = punchCourseControl(this.state, code, x, z, this.deps.getSimElapsed(), this.getLegStrideYaw());
     if (outcome.kind === 'target') {
       this.deps.sound.playImpact(0.7);
       this.syncHudBridge();

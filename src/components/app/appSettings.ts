@@ -1,3 +1,4 @@
+import type { DominantHand } from '../../game/strideVeer';
 import { clampResolutionScale } from '../../game/gameLogic';
 import { parseQualityMode, type QualityMode } from '../../game/qualityGovernor';
 import type { GamePhase } from '../worldRuntimeContracts';
@@ -80,4 +81,13 @@ export function clearPersistedResolutionScale(): void {
 
 export function persistQualityMode(mode: QualityMode): void {
   storeValue(QUALITY_STORAGE_KEY, mode === 'auto' ? 'auto' : String(mode));
+}
+
+export function getStoredDominantHand(): DominantHand {
+  const value = readStoredValue('metsavaikus_dominant_hand');
+  return value === 'left' || value === 'off' ? value : 'right';
+}
+
+export function storeDominantHand(hand: DominantHand): void {
+  storeValue('metsavaikus_dominant_hand', hand);
 }

@@ -274,6 +274,7 @@ export interface DebugSnapshot {
   waterSim: WaterSimDebugSnapshot | null;
   navigationUiStyle: NavigationUiStyle;
   alwaysShowCompass: boolean;
+  dominantHand: import('./strideVeer').DominantHand;
   compassDeclinationEnabled: boolean;
   compassShowNumericBearing: boolean;
   compassBezelDeg: number;
@@ -338,6 +339,7 @@ export interface DebugActions {
   revealFullMap: () => void;
   setNavigationUiStyle: (style: NavigationUiStyle) => void;
   setAlwaysShowCompass: (alwaysShow: boolean) => void;
+  setDominantHand: (hand: import('./strideVeer').DominantHand) => void;
   setCompassDeclinationEnabled: (enabled: boolean) => void;
   setCompassShowNumericBearing: (show: boolean) => void;
   setCompassBezelBearing: (deg: number) => void;

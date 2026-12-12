@@ -145,3 +145,8 @@ Goal: Add the authentic blind-walking circular veering biomechanic last, once al
 - **Phase 4–5**: Unit-test `PaceTracker` distance/slope step counting, deterministic multi-seed 5-leg course placement (dry valid controls + Leg 5 unobstructed sightlines), and `computeDebriefMetrics`.
 - **Phase 6**: Unit-test `computeStrideVeerDeltaYaw` (`'right'` vs `'left'` opposite curvature signs, zero drift when stationary, road `0.25×` vs forest `1.0×` vs bog scaling, bounded per-step delta, and cumulative ~238 m circular path over long blind walks).
 - Run `npm run lint`, `npm test`, and `npm run build` at the completion of each phase before committing.
+
+## Implementation status
+
+- Phase 6 implemented: persisted handedness setup, live F8 Right/Left/Off override, grounded distance-integrated terrain-scaled yaw, and orange stride-affected debrief segments with applied-angle feedback. Drift applies to realistic navigation only.
+- Phase 6 verification: automated curvature/sign/terrain/frame-partition/circle tests; full checks recorded in the phase commit. Physical controller and live GPU/gameplay checks remain separate from these checks.

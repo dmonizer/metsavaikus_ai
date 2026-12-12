@@ -1,3 +1,4 @@
+import { computeStrideVeerDeltaYaw, getStrideTerrainScale } from '../../../game/strideVeer';
 import type { NEUTRAL_GAMEPAD_INPUT } from '../../../game/gamepadInput';
 import * as THREE from 'three';
 import { computeWeightBurden, LocomotionState } from '../../../game/survivalEngine';
@@ -217,6 +218,7 @@ export function stepPlayerLocomotion(
     else locomotion = 'walk';
   }
 
+  const wasGrounded = controller.onGround;
   const prevX = controller.pos.x;
   const prevZ = controller.pos.z;
   const movementSpeedMps = replayInput?.speedMps ?? speedMps * PLAYER_PACE_MULTIPLIER * opts.moveSpeedMult;
@@ -440,6 +442,23 @@ export function stepPlayerLocomotion(
   }
   controller.prevOnGround = controller.onGround;
   controller.prevInWater = postWaterState.isInWater;
+
+  if (moving && wasGrounded && controller.onGround && !jumped && !isSwimming && !postWaterState.isSwimming && !replayInput) {
+    const road = distToRoadDetail(controller.pos.x, controller.pos.z);
+    const crossGrade = getTerrainHeight(
+      controller.pos.x - _move.z / inputMagnitude,
+      controller.pos.z + _move.x / inputMagnitude
+    ) - newRawGroundY;
+    const scale = getStrideTerrainScale(
+      newOnBoardwalk || road.dist < (road.isTrail ? 1.5 : 3.3),
+      postWaterState.isWadingWater || postWaterState.isSwampWading,
+      Math.max(Math.abs(uphillGrade), Math.abs(crossGrade))
+    );
+    const delta = computeStrideVeerDeltaYaw(deps.getStrideHand?.() ?? 'off', frameMovedM, controller.strideDistanceM, scale);
+    controller.yaw += delta;
+    controller.strideVeerTotalRad += delta;
+    controller.strideDistanceM += frameMovedM;
+  }
 
   const invDt = dt > 0.0001 ? 1 / dt : 0;
   controller.playerWaterObstacle = controller.waterWaker.step(

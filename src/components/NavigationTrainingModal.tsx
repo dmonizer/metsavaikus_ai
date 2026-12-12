@@ -1,3 +1,5 @@
+import { getStoredDominantHand, storeDominantHand } from './app/appSettings';
+import type { DominantHand } from '../game/strideVeer';
 import React, { useEffect, useState } from 'react';
 import { Compass, Flag, Map as MapIcon, X } from 'lucide-react';
 import type { NavigationDifficulty } from '../game/navigationCourse';
@@ -57,6 +59,7 @@ export const NavigationTrainingModal: React.FC<NavigationTrainingModalProps> = (
   onClose,
 }) => {
   const { t } = useLanguage();
+  const [hand, setHand] = useState<DominantHand>(() => getStoredDominantHand() === 'left' ? 'left' : 'right');
   const [difficulty, setDifficulty] = useState<NavigationDifficulty>('easy');
   const [config, setConfig] = useState<NavigationCourseConfig>(() => ({
     ...DEFAULT_NAVIGATION_COURSE_CONFIG,
@@ -122,6 +125,18 @@ export const NavigationTrainingModal: React.FC<NavigationTrainingModalProps> = (
           </button>
         </div>
 
+        <label className="flex justify-between gap-3 text-sm">
+          {t('navTraining.handQuestion')}
+          <select data-testid="nav-training-hand" value={hand} className="bg-[#16201a] rounded p-1"
+            onChange={(e) => {
+              const next = e.target.value as DominantHand;
+              setHand(next);
+              storeDominantHand(next);
+            }}>
+            {(['right', 'left'] as const).map((value) =>
+              <option key={value} value={value}>{t(`navTraining.hand.${value}`)}</option>)}
+          </select>
+        </label>
         <div className="space-y-2.5">
           <div className="text-xs font-semibold uppercase tracking-wider text-[#9ec79f] flex items-center gap-1.5">
             <MapIcon className="w-3.5 h-3.5" />
@@ -282,7 +297,7 @@ export const NavigationTrainingModal: React.FC<NavigationTrainingModalProps> = (
               holdMs={0}
               data-testid="start-nav-training-btn"
               disabled={loadingDisabled}
-              onAction={() => onStart(difficulty, config)}
+              onAction={() => { storeDominantHand(hand); onStart(difficulty, config); }}
               className="px-5 py-2 rounded-md bg-[#2f5238] hover:bg-[#3b6646] disabled:opacity-50 disabled:cursor-wait border border-[#78a882]/65 text-xs font-semibold tracking-wide uppercase text-[#f3faf2] cursor-pointer"
             >
               {t('navSetup.start')}

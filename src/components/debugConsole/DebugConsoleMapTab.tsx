@@ -1,4 +1,5 @@
 import React from 'react';
+import { useLanguage } from '../../i18n/i18n';
 import { MapPin } from 'lucide-react';
 import { DebugActions, DebugSnapshot } from '../../game/debugTypes';
 import { NAVIGATION_COURSE_PRESETS } from '../../game/navigationCourseConfig';
@@ -20,6 +21,7 @@ export const DebugConsoleMapTab: React.FC<DebugConsoleMapTabProps> = ({
   onTeleportXChange,
   onTeleportZChange,
 }) => {
+  const { t } = useLanguage();
   const locations = [...snapshot.teleportLocations].sort((a, b) => a.label.localeCompare(b.label));
 
   return (
@@ -79,6 +81,15 @@ export const DebugConsoleMapTab: React.FC<DebugConsoleMapTabProps> = ({
           </div>
         </div>
 
+        <label className="text-xs flex justify-between gap-3">
+          {t('navTraining.dominantHand')}
+          <select data-testid="dominant-hand-override" value={snapshot.dominantHand}
+            onChange={(e) => actions.setDominantHand(e.target.value as 'right' | 'left' | 'off')}
+            className="bg-[#16201a] rounded p-1">
+            {(['right', 'left', 'off'] as const).map((hand) =>
+              <option key={hand} value={hand}>{t(`navTraining.hand.${hand}`)}</option>)}
+          </select>
+        </label>
         {snapshot.navigationUiStyle === 'realistic' && (
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -121,6 +132,15 @@ export const DebugConsoleMapTab: React.FC<DebugConsoleMapTabProps> = ({
           </div>
         )}
 
+        <label className="text-xs flex justify-between gap-3">
+          {t('navTraining.dominantHand')}
+          <select data-testid="dominant-hand-override" value={snapshot.dominantHand}
+            onChange={(e) => actions.setDominantHand(e.target.value as 'right' | 'left' | 'off')}
+            className="bg-[#16201a] rounded p-1">
+            {(['right', 'left', 'off'] as const).map((hand) =>
+              <option key={hand} value={hand}>{t(`navTraining.hand.${hand}`)}</option>)}
+          </select>
+        </label>
         {snapshot.navigationUiStyle === 'realistic' && (
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -160,6 +180,15 @@ export const DebugConsoleMapTab: React.FC<DebugConsoleMapTabProps> = ({
           </div>
         )}
 
+        <label className="text-xs flex justify-between gap-3">
+          {t('navTraining.dominantHand')}
+          <select data-testid="dominant-hand-override" value={snapshot.dominantHand}
+            onChange={(e) => actions.setDominantHand(e.target.value as 'right' | 'left' | 'off')}
+            className="bg-[#16201a] rounded p-1">
+            {(['right', 'left', 'off'] as const).map((hand) =>
+              <option key={hand} value={hand}>{t(`navTraining.hand.${hand}`)}</option>)}
+          </select>
+        </label>
         {snapshot.navigationUiStyle === 'realistic' && (
           <div className="flex items-center justify-between gap-3">
             <div>

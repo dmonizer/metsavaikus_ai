@@ -1,3 +1,5 @@
+import { getStoredDominantHand, storeDominantHand } from '../app/appSettings';
+import type { DominantHand } from '../../game/strideVeer';
 import * as THREE from 'three';
 import {
   DEFAULT_NAVIGATION_DIFFICULTY,
@@ -53,6 +55,13 @@ export interface HudSnapshotInput {
 }
 
 export class HudBridge {
+  dominantHand = getStoredDominantHand();
+
+  setDominantHand(hand: DominantHand): void {
+    this.dominantHand = hand;
+    storeDominantHand(hand);
+  }
+
   private lastBarHealth = -1;
   private lastBarEnergy = -1;
   private lastBarHydration = -1;

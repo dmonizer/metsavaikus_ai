@@ -105,6 +105,13 @@ export const CourseDebriefCard: React.FC<CourseDebriefCardProps> = ({
           </div>
         </div>
 
+        {debrief.breadcrumbs.some((pt) => Math.abs(pt.strideVeerRad ?? 0) > 0.001) && (
+          <p data-testid="stride-drift-feedback" className="text-amber-200 text-[11px]">
+            {t('navTraining.driftFeedback', { degrees: Math.round(
+              Math.abs(debrief.breadcrumbs.reduce((value, pt) => pt.strideVeerRad ?? value, 0)) * 180 / Math.PI
+            ) })}
+          </p>
+        )}
         <div className="text-[10.5px] text-[#9ab4ab] leading-snug">
           {t('navCourse.debriefTrackHint')}
         </div>

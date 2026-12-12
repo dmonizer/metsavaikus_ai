@@ -33,6 +33,8 @@ export function attachWorldControllers(runtime: WorldRuntime): void {
     getWeightThresholds: () => runtime.debugCtrl.weightThresholds,
     getElapsed: () => runtime.elapsed,
     getSimClockMs: () => runtime.simClockMs,
+    getStrideHand: () => runtime.hudBridge.getNavigationUiStyle() === 'realistic'
+      ? runtime.hudBridge.dominantHand : 'off',
     getUiModalOpen: () => runtime.uiModalOpen,
     setUiModalOpen: (open) => {
       runtime.uiModalOpen = open;

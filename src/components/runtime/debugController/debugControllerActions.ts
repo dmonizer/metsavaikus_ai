@@ -378,6 +378,10 @@ export function buildDebugActions(host: DebugActionsHost): DebugActions {
       );
       host.deps.onPushSurvivalSnapshot();
     },
+    setDominantHand: (hand) => {
+      host.deps.hudBridge.setDominantHand(hand);
+      host.deps.onPushSurvivalSnapshot();
+    },
     setCompassDeclinationEnabled: (enabled) => {
       host.deps.hudBridge.setCompassDeclinationEnabled(enabled);
       host.deps.hudBridge.drawMinimapImmediate(

@@ -185,6 +185,7 @@ export class DebugController {
       })(),
       navigationUiStyle: this.deps.hudBridge.getNavigationUiStyle(),
       alwaysShowCompass: this.deps.hudBridge.getAlwaysShowCompass(),
+      dominantHand: this.deps.hudBridge.dominantHand,
       compassDeclinationEnabled: this.deps.hudBridge.compassInstrument.declinationEnabled,
       compassShowNumericBearing: this.deps.hudBridge.compassInstrument.showNumericBearing,
       compassBezelDeg: this.deps.hudBridge.compassInstrument.bezelBearingDeg,

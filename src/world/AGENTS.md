@@ -93,3 +93,5 @@ Generated streams index segments in 16 m cells local to each channel. Keep the f
 Terrain chunk results carry the builder's elapsed wall time from the thread that built the mesh. The replay records accepted chunks with their coordinate/LOD key, vertex count and main/worker source at cache insertion.
 
 Regenerate the embedded module with `npm run build:wasm` after editing Rust. The [kernel build and benchmark guide](../../wasm/README.md) covers the toolchain and byte-parity checks.
+
+Course debrief tracks render stride-affected breadcrumb segments in orange; these annotations are hidden during the active navigation leg.

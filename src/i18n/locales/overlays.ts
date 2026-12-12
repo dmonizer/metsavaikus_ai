@@ -1,4 +1,11 @@
 const en = {
+  "navTraining.handQuestion": "Right-handed or left-handed?",
+  "navTraining.dominantHand": "Dominant Hand",
+  "navTraining.hand.right": "Right",
+  "navTraining.hand.left": "Left",
+  "navTraining.hand.off": "Off",
+  "navTraining.driftFeedback": "Orange segments include stride veering ({degrees}° applied). Pick intermediate trees along your compass line every 40–60 m.",
+
   'pause.ariaLabel': 'Game Paused',
   'pause.title': 'Paused',
   'pause.summary': 'Seed #{seed} · Edible: {edible} · Total: {total} / {max}',
@@ -101,6 +108,13 @@ const en = {
 };
 
 const et: Record<keyof typeof en, string> = {
+  "navTraining.handQuestion": "Kas oled parema- või vasakukäeline?",
+  "navTraining.dominantHand": "Juhtiv käsi",
+  "navTraining.hand.right": "Parem",
+  "navTraining.hand.left": "Vasak",
+  "navTraining.hand.off": "Väljas",
+  "navTraining.driftFeedback": "Oranžidel lõikudel mõjutas sammu kõrvalekalle suunda ({degrees}°). Vali kompassisuunal vahepuud iga 40–60 m järel.",
+
   'pause.ariaLabel': 'Mäng peatatud',
   'pause.title': 'Paus',
   'pause.summary': 'Seeme #{seed} · Söödavaid: {edible} · Kokku: {total} / {max}',

@@ -74,6 +74,7 @@ export interface BreadcrumbPoint {
   x: number;
   z: number;
   tSec: number;
+  strideVeerRad?: number;
 }
 
 export interface LegDebriefSummary {
@@ -193,7 +194,8 @@ export function recordCourseBreadcrumb(
   x: number,
   z: number,
   simElapsedSec: number,
-  force = false
+  force = false,
+  strideVeerRad?: number
 ): boolean {
   if (!state.active || state.completed || state.activeDebrief) return false;
   const dist = Math.hypot(x - state.lastSampleX, z - state.lastSampleZ);
@@ -201,7 +203,7 @@ export function recordCourseBreadcrumb(
     return false;
   }
   const tSec = Math.max(0, simElapsedSec - state.legStartElapsedSec);
-  state.breadcrumbs.push({ x, z, tSec });
+  state.breadcrumbs.push({ x, z, tSec, strideVeerRad });
   state.lastSampleX = x;
   state.lastSampleZ = z;
   return true;
@@ -297,11 +299,12 @@ export function openCurrentLegDebrief(
   state: NavigationCourseState,
   x: number,
   z: number,
-  simElapsedSec: number
+  simElapsedSec: number,
+  strideVeerRad?: number
 ): LegDebriefSummary | null {
   const leg = getActiveCourseLeg(state);
   if (!leg) return null;
-  recordCourseBreadcrumb(state, x, z, simElapsedSec, true);
+  recordCourseBreadcrumb(state, x, z, simElapsedSec, true, strideVeerRad);
   const summary = computeLegDebrief(
     leg,
     state.breadcrumbs,
@@ -319,13 +322,14 @@ export function punchCourseControl(
   code: string,
   x: number,
   z: number,
-  simElapsedSec: number
+  simElapsedSec: number,
+  strideVeerRad?: number
 ): ControlPunchOutcome {
   const leg = getActiveCourseLeg(state);
   if (!leg) return { kind: 'inactive' };
 
   if (code === leg.targetCode) {
-    recordCourseBreadcrumb(state, leg.targetX, leg.targetZ, simElapsedSec, true);
+    recordCourseBreadcrumb(state, leg.targetX, leg.targetZ, simElapsedSec, true, strideVeerRad);
     const debrief = computeLegDebrief(
       leg,
       state.breadcrumbs,

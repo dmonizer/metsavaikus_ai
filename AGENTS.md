@@ -40,3 +40,5 @@ Run `npm run perf:run` for the [production walking replay](docs/perf-replay.md).
 Ground-cover draw culling preserves seeded selection and covers both the player and horizontal mirror cameras. Tree detail compaction preserves shadow casters across fade bands. See [world rendering invariants](src/world/AGENTS.md).
 
 Terrain compute kernel changes use the [Rust build and benchmark guide](wasm/README.md).
+
+Navigation training phase status and verification are tracked in `docs/navigation-training-spec.md`; realistic navigation owns stride veering while arcade movement retains its existing behavior.
