@@ -15,7 +15,7 @@ Introduce realistic Estonian wilderness map-and-compass navigation (`nav_trainin
 | **Phase 3** | Handheld Baseplate & Map Plotting | Full interactive Silva baseplate overlay on `FullMapModal` + damped magnetic needle, manually rotated bezel (*"Red in the Shed"*), RMB sighting, and Estonian declination (`+8.5° E`) |
 | **Phase 4** | Distance Estimation & Pace Beads | Ground double-pace counter, `100 m` calibration posts, tactile ranger pace-beads HUD widget, and map ruler distance scale |
 | **Phase 5** | Orienteering Props, Course & Debrief | Orange-and-white control prism props (+ decoys), deterministic 5-leg training course with Easy / Easy+ / Manual map-marking difficulty levels, and post-leg GPS breadcrumb debrief overlay |
-| **Phase 6** | Handedness Prompt & Subtle Stride Drift | Initial *"Right-handed or left-handed?"* question + subtle distance-coupled circular stride veering (`R ≈ 238 m`) integrated into walking & debrief |
+| **Phase 6** | Handedness Prompt & Subtle Stride Drift | Initial *"Right-handed or left-handed?"* question + subtle distance-coupled circular stride veering (`R ≈ 476 m`) integrated into walking & debrief |
 
 ---
 
@@ -126,12 +126,12 @@ Goal: Add the authentic blind-walking circular veering biomechanic last, once al
     - `'right'` (dominant right leg takes slightly longer strides) → subtle net **leftward / counter-clockwise** yaw bias (`+yaw`).
     - `'left'` (dominant left leg takes slightly longer strides) → subtle net **rightward / clockwise** yaw bias (`-yaw`).
   - **Calibration**:
-    - Reference curvature `baseCurvatureRadPerM = 0.0042 rad/m` (`~0.24°/m`, circle radius `R ≈ 238 m`, `~43°` drift over `180 m`, full circle `~1,495 m`).
-    - Modulated gently by stride phase `(1 + 0.35 * sin(stridePhase))` tied to ground travel distance `ds`, so peak per-frame change at sprint (`~0.028°/frame` at 60 FPS) stays completely smooth and imperceptible while moving, never pulling the camera while stationary.
+    - Reference curvature `baseCurvatureRadPerM = 0.0021 rad/m` (`~0.12°/m`, circle radius `R ≈ 476 m`, `~22°` drift over `180 m`, full circle `~2,992 m`).
+    - Modulated gently by stride phase `(1 + 0.35 * sin(stridePhase))` tied to ground travel distance `ds`, so peak per-frame change at sprint (`~0.014°/frame` at 60 FPS) stays completely smooth and imperceptible while moving, never pulling the camera while stationary.
   - **Terrain Scaling**:
-    - Roads / trails / boardwalks: `0.25×` (even footing + visual corridor limits drift).
-    - Forest / open grass: `1.0×`.
-    - Deep bog / wet mud / steep side-slope: `1.25×–1.45×`.
+    - Roads / trails / boardwalks: `0.02×` (nearly absent drift on even footing and visible corridors).
+    - Forest / open grass: `1.0×`, with at most `+0.1×` from slope.
+    - Deep bog / wet mud / steep side-slope: `1.15×–1.25×`.
     - Active guards: disabled when `noClip`, `seatedTent`, `uiModalOpen`, or stationary; does not override mouse/gamepad look input.
 - **Debrief Integration**:
   - Highlight blind drift segments on the Phase 5 breadcrumb debrief (e.g., *"Right-handed stride drift curved your unchecked forest stretch ~26 m left — pick intermediate trees ahead along your compass line every 40–60 m"*).
@@ -143,7 +143,7 @@ Goal: Add the authentic blind-walking circular veering biomechanic last, once al
 - **Phase 1**: Verify `navigationUiStyle` toggles seamlessly between `'arcade'` and `'realistic'` via F8 (`DebugConsoleMapTab.tsx`), preserving all existing minimap/full-map tests in `'arcade'` mode.
 - **Phase 2–3**: Unit-test map viewport grid/scale/rotation math, baseplate azimuth plotting (`A → B` + grid meridian alignment + declination), and damped compass needle convergence.
 - **Phase 4–5**: Unit-test `PaceTracker` distance/slope step counting, deterministic multi-seed 5-leg course placement (dry valid controls + Leg 5 unobstructed sightlines), and `computeDebriefMetrics`.
-- **Phase 6**: Unit-test `computeStrideVeerDeltaYaw` (`'right'` vs `'left'` opposite curvature signs, zero drift when stationary, road `0.25×` vs forest `1.0×` vs bog scaling, bounded per-step delta, and cumulative ~238 m circular path over long blind walks).
+- **Phase 6**: Unit-test `computeStrideVeerDeltaYaw` (`'right'` vs `'left'` opposite curvature signs, zero drift when stationary, road `0.02×` vs forest `1.0×` vs bog scaling, bounded per-step delta, and cumulative ~476 m circular path over long blind walks).
 - Run `npm run lint`, `npm test`, and `npm run build` at the completion of each phase before committing.
 
 ## Implementation status
@@ -159,3 +159,5 @@ Validation completed for these implementations:
 - Phase 6: 500/500 Node tests, TypeScript checking and production build passed before its commit.
 - Phase 4: 508/508 Node tests, TypeScript checking, production build, navigation browser fixture, shelter/terrain rendering, audio waveform, all water GPU fixtures and Firefox keyboard checks passed. Firefox used geckodriver from `/tmp` without a system installation.
 - A running-game Chrome smoke check passed: Learn Navigation launch, assisted pace increments while walking, counter pause with the full map open, N reset, V manual bead advancement and bead placement beside the compass. Physical-controller handling and human listening were not checked.
+
+Drift tuning: baseline forest veering is half the initial phase 6 implementation. Swamp footing is 15% stronger at the same grade; road/track/boardwalk veering is 2% of the new forest baseline. Slope amplification is capped at 10 percentage points.

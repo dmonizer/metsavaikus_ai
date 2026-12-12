@@ -10,14 +10,16 @@ test('handedness reverses yaw; stationary and disabled veering stay zero', () =>
   assert.equal(computeStrideVeerDeltaYaw('right', 0, 0), 0);
 });
 
-test('corridors quarter curvature while wet and steep terrain increase it within bounds', () => {
-  assert.equal(getStrideTerrainScale(true, true, 0.4), 0.25);
+test('roads nearly eliminate curvature while swamp and slope add only a gentle increase', () => {
+  assert.equal(getStrideTerrainScale(true, true, 0.4), 0.02);
   assert.equal(getStrideTerrainScale(false, false, 0), 1);
-  assert.equal(getStrideTerrainScale(false, true, 0), 1.25);
-  assert.equal(getStrideTerrainScale(false, true, -0.5), 1.45);
+  assert.equal(getStrideTerrainScale(false, false, -0.5), 1.1);
+  assert.equal(STRIDE_CURVATURE_RAD_PER_M, 0.0042 / 2);
+  assert.equal(getStrideTerrainScale(false, true, 0), 1.15);
+  assert.equal(getStrideTerrainScale(false, true, -0.5), 1.25);
   const normal = computeStrideVeerDeltaYaw('right', 1, 0);
-  assert.equal(computeStrideVeerDeltaYaw('right', 1, 0, 0.25), normal * 0.25);
-  assert.ok(Math.abs(computeStrideVeerDeltaYaw('right', 1, 0, 1.45) - normal * 1.45) < 1e-14);
+  assert.equal(computeStrideVeerDeltaYaw('right', 1, 0, 0.02), normal * 0.02);
+  assert.ok(Math.abs(computeStrideVeerDeltaYaw('right', 1, 0, 1.25) - normal * 1.25) < 1e-14);
 });
 
 test('distance integral is independent of frame partitioning and bounded at sprint speed', () => {
@@ -28,10 +30,10 @@ test('distance integral is independent of frame partitioning and bounded at spri
     sum += delta;
   }
   assert.ok(Math.abs(sum - computeStrideVeerDeltaYaw('right', 180, 0)) < 1e-10);
-  assert.ok(Math.abs(sum * 180 / Math.PI - 43.3) < 0.2);
+  assert.ok(Math.abs(sum * 180 / Math.PI - 21.65) < 0.2);
 });
 
-test('long blind walking follows a roughly 238m radius circle', () => {
+test('long blind walking follows a roughly 476m radius circle', () => {
   const radius = 1 / STRIDE_CURVATURE_RAD_PER_M;
   const circumference = 2 * Math.PI * radius;
   let x = 0, z = 0, yaw = 0;
